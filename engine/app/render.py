@@ -1,0 +1,192 @@
+"""Local FFmpeg renderer for Hifield edit decision lists.
+
+The renderer accepts only Hifield-served local media paths, stores job state on disk,
+and runs FFmpeg in a background thread. It is a single-process development worker;
+use a durable queue/database before deploying multiple API workers.
+"""
+import json
+import re
+import shutil
+import subprocess
+import threading
+import time
+import uuid
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from .config import settings
+
+class RenderError(RuntimeError):
+    pass
+
+BASE = Path(__file__).resolve().parent.parent
+MEDIA_ROOT = (BASE / settings.media_dir).resolve()
+JOBS_ROOT = MEDIA_ROOT / "renders"
+JOBS_ROOT.mkdir(parents=True, exist_ok=True)
+_LOCK = threading.Lock()
+_ACTIVE = set()
+_MAX_CLIPS = 80
+_MAX_DURATION = 60 * 60
+_MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024
+
+
+def _safe_source(value: str) -> Path:
+    if not isinstance(value, str) or not value:
+        raise RenderError("Every clip needs a local Hifield media URL.")
+    parsed = urlsplit(value)
+    path = parsed.path if parsed.scheme else value
+    if parsed.scheme and parsed.scheme not in ("http", "https"):
+        raise RenderError("Unsupported media URL scheme.")
+    if not path.startswith("/media/"):
+        raise RenderError("Only local /media/ assets can be rendered.")
+    relative = path[len("/media/"):]
+    candidate = (MEDIA_ROOT / relative).resolve()
+    if MEDIA_ROOT not in candidate.parents or not candidate.is_file():
+        raise RenderError("A referenced media asset is missing or outside the media library.")
+    if candidate.stat().st_size > _MAX_FILE_BYTES:
+        raise RenderError("A source media file exceeds the 2 GB render limit.")
+    return candidate
+
+
+def _job_path(job_id: str) -> Path:
+    if not re.fullmatch(r"[a-f0-9]{32}", job_id or ""):
+        raise FileNotFoundError("Render job not found.")
+    return JOBS_ROOT / f"{job_id}.json"
+
+
+def _write_job(job: dict) -> None:
+    path = _job_path(job["job_id"])
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(job, indent=2), encoding="utf-8")
+    temp.replace(path)
+
+
+def _read_job(job_id: str) -> dict:
+    path = _job_path(job_id)
+    if not path.exists():
+        raise FileNotFoundError("Render job not found.")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _srt_time(seconds: float) -> str:
+    millis = max(0, int(seconds * 1000))
+    hours, rem = divmod(millis, 3600000)
+    minutes, rem = divmod(rem, 60000)
+    secs, ms = divmod(rem, 1000)
+    return f"{hours:02}:{minutes:02}:{secs:02},{ms:03}"
+
+
+def _run_render(job_id: str, edl: dict, title: str, width: int, height: int, fps: int) -> None:
+    job = _read_job(job_id)
+    work = JOBS_ROOT / job_id
+    work.mkdir(parents=True, exist_ok=True)
+    output = JOBS_ROOT / f"{job_id}.mp4"
+    try:
+        ffmpeg = settings.ffmpeg_path
+        if not shutil.which(ffmpeg) and not Path(ffmpeg).is_file():
+            raise RenderError(f"FFmpeg executable '{ffmpeg}' was not found. Install FFmpeg and set HIFIELD_FFMPEG_PATH if needed.")
+        clips = sorted(edl["clips"], key=lambda c: (float(c.get("start", 0)), int(c.get("order", 0))))
+        video_clips = [c for c in clips if c.get("kind") in ("video", "image")]
+        audio_clips = [c for c in clips if c.get("kind") == "voice"]
+        if not video_clips:
+            raise RenderError("Add at least one video or image clip to the V1 track before rendering.")
+        inputs = []
+        video_meta = []
+        cursor = 0.0
+        for clip in video_clips:
+            source = _safe_source(clip.get("url", ""))
+            trim_in = max(0.0, float(clip.get("trimIn", 0)))
+            duration = max(0.1, float(clip.get("duration", 5)) - trim_in - max(0.0, float(clip.get("trimOut", 0))))
+            duration = min(duration, 1800)
+            index = len(inputs)
+            inputs.extend(["-loop", "1", "-t", str(duration), "-i", str(source)] if clip.get("kind") == "image" else ["-ss", str(trim_in), "-t", str(duration), "-i", str(source)])
+            video_meta.append({"index": index, "duration": duration, "start": cursor, "subtitle": str(clip.get("subtitle", "")).strip()})
+            cursor += duration
+        if cursor > _MAX_DURATION:
+            raise RenderError("The assembled picture duration exceeds the one-hour render limit.")
+        for clip in audio_clips:
+            source = _safe_source(clip.get("url", ""))
+            inputs.extend(["-i", str(source)])
+        args = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error"]
+        args.extend(inputs)
+        filters = []
+        vlabels = []
+        for n, meta in enumerate(video_meta):
+            label = f"v{n}"
+            filters.append(f"[{meta['index']}:v]trim=duration={meta['duration']:.3f},setpts=PTS-STARTPTS,scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p[{label}]")
+            vlabels.append(f"[{label}]")
+        filters.append("".join(vlabels) + f"concat=n={len(vlabels)}:v=1:a=0[vout]")
+        audio_labels = []
+        for n, clip in enumerate(audio_clips):
+            input_index = len(video_meta) + n
+            trim_in = max(0.0, float(clip.get("trimIn", 0)))
+            duration = max(0.1, float(clip.get("duration", 5)) - trim_in - max(0.0, float(clip.get("trimOut", 0))))
+            start = max(0.0, float(clip.get("start", 0)))
+            delay = int(start * 1000)
+            volume = max(0.0, min(1.5, float(clip.get("volume", 100)) / 100))
+            label = f"a{n}"
+            filters.append(f"[{input_index}:a]atrim=start={trim_in:.3f}:duration={duration:.3f},asetpts=PTS-STARTPTS,volume={volume:.3f},adelay={delay}|{delay}[{label}]")
+            audio_labels.append(f"[{label}]")
+        if audio_labels:
+            filters.append("".join(audio_labels) + f"amix=inputs={len(audio_labels)}:duration=longest:dropout_transition=2,alimiter=limit=0.95[aout]")
+        subtitle_entries = []
+        for meta in video_meta:
+            if meta["subtitle"]:
+                subtitle_entries.append((meta["start"], meta["start"] + meta["duration"], meta["subtitle"]))
+        if subtitle_entries:
+            srt = work / "captions.srt"
+            srt.write_text("\n\n".join(f"{i+1}\n{_srt_time(start)} --> {_srt_time(end)}\n{text}" for i,(start,end,text) in enumerate(subtitle_entries)), encoding="utf-8")
+            escaped = str(srt).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+            filters.append(f"[vout]subtitles=filename='{escaped}'[vfinal]")
+            video_map = "[vfinal]"
+        else:
+            video_map = "[vout]"
+        args.extend(["-filter_complex", ";".join(filters), "-map", video_map])
+        if audio_labels:
+            args.extend(["-map", "[aout]"])
+        args.extend(["-c:v", "libx264", "-preset", settings.render_preset, "-crf", str(settings.render_crf), "-pix_fmt", "yuv420p", "-r", str(fps), "-movflags", "+faststart"])
+        if audio_labels:
+            args.extend(["-c:a", "aac", "-b:a", "192k"])
+        else:
+            args.append("-an")
+        args.extend(["-t", f"{cursor:.3f}", str(output)])
+        job.update({"status": "processing", "progress": 10, "message": "FFmpeg is assembling picture and sound.", "output_url": None})
+        _write_job(job)
+        result = subprocess.run(args, capture_output=True, text=True, timeout=settings.render_timeout, check=False)
+        if result.returncode != 0:
+            raise RenderError((result.stderr or "FFmpeg render failed.")[-1800:])
+        if not output.exists() or output.stat().st_size < 1024:
+            raise RenderError("FFmpeg completed without producing a valid output file.")
+        job.update({"status": "succeeded", "progress": 100, "message": "Film render completed.", "output_url": f"/media/renders/{job_id}.mp4", "file_size_bytes": output.stat().st_size, "duration_seconds": round(cursor, 2)})
+    except subprocess.TimeoutExpired:
+        job.update({"status": "failed", "message": "Render exceeded the configured time limit."})
+    except Exception as exc:
+        job.update({"status": "failed", "message": str(exc)[:2000]})
+    finally:
+        _write_job(job)
+        with _LOCK:
+            _ACTIVE.discard(job_id)
+
+
+def submit_render(edl: dict, title: str = "Hifield Film", width: int = 1920, height: int = 1080, fps: int = 24) -> dict:
+    clips = edl.get("clips")
+    if not isinstance(clips, list) or not clips or len(clips) > _MAX_CLIPS:
+        raise RenderError(f"EDL must contain between 1 and {_MAX_CLIPS} clips.")
+    if width not in (1280, 1920) or height not in (720, 1080) or fps not in (24, 25, 30):
+        raise RenderError("Choose a supported output profile: 720p/1080p at 24, 25 or 30 fps.")
+    if len(title) > 160:
+        raise RenderError("Film title is too long.")
+    with _LOCK:
+        if len(_ACTIVE) >= settings.render_max_workers:
+            raise RenderError("Render capacity is busy. Try again when another render finishes.")
+        job_id = uuid.uuid4().hex
+        job = {"job_id": job_id, "title": title, "status": "queued", "progress": 0, "message": "Render queued.", "output_url": None, "created_at": time.time()}
+        _write_job(job)
+        _ACTIVE.add(job_id)
+    thread = threading.Thread(target=_run_render, args=(job_id, edl, title, width, height, fps), daemon=True)
+    thread.start()
+    return job
+
+
+def get_render_status(job_id: str) -> dict:
+    return _read_job(job_id)
