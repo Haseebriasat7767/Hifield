@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Activity, ArrowUpRight, Bell, BookOpen, Check, ChevronDown, Clapperboard, ImagePlus,
-  Clock3, Command, Film, FolderOpen, Gauge, Headphones, HelpCircle, Layers3,
+  Clock3, Command, Film, FolderOpen, Gauge, Headphones, HelpCircle, Layers3, Video,
   Menu, MoreHorizontal, Plus, Search, Settings2, Sparkles, Users, WandSparkles,
   X, Zap
 } from "lucide-react";
@@ -26,6 +26,7 @@ const navGroups = [
     { name: "Scene planner", icon: Layers3 },
     { name: "Shot & storyboard", icon: Clapperboard },
     { name: "Media lab", icon: ImagePlus },
+    { name: "Video lab", icon: Video },
     { name: "Voice studio", icon: Headphones },
     { name: "Clip editor", icon: Clapperboard },
     { name: "Film editor", icon: Film },
@@ -108,6 +109,17 @@ function App() {
   const [mediaLoading,setMediaLoading]=useState(false);
   const [mediaError,setMediaError]=useState("");
   useEffect(()=>{try{localStorage.setItem("hifield-media-assets",JSON.stringify(mediaAssets))}catch{}},[mediaAssets]);
+
+
+  const [videoPrompt,setVideoPrompt]=useState("");
+  const [videoDuration,setVideoDuration]=useState(5);
+  const [videoRatio,setVideoRatio]=useState("16:9");
+  const [videoImageUrl,setVideoImageUrl]=useState("");
+  const [videoJobs,setVideoJobs]=useState(()=>{try{return JSON.parse(localStorage.getItem("hifield-video-jobs"))||[]}catch{return[]}});
+  const [videoLoading,setVideoLoading]=useState(false);
+  const [videoError,setVideoError]=useState("");
+  const [videoRefreshing,setVideoRefreshing]=useState("");
+  useEffect(()=>{try{localStorage.setItem("hifield-video-jobs",JSON.stringify(videoJobs))}catch{}},[videoJobs]);
 
   const filtered = useMemo(() => projects.filter(p => p.title.toLowerCase().includes(query.toLowerCase())), [projects, query]);
 
@@ -231,6 +243,35 @@ function App() {
       setMediaAssets(prev=>[asset,...prev]);setToast("Image generated and added to your asset library.");
     }catch(err){setMediaError(err.message||"Could not generate image.");}
     finally{setMediaLoading(false);}
+  }
+
+
+  async function submitVideoGeneration(e){
+    e.preventDefault();
+    if(videoPrompt.trim().length<8){setVideoError("Write a descriptive video prompt.");return;}
+    setVideoLoading(true);setVideoError("");
+    try{
+      const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\/$/,"");
+      const response=await fetch(base+"/api/v1/media/videos",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:videoPrompt.trim(),duration_seconds:Number(videoDuration),aspect_ratio:videoRatio,image_url:videoImageUrl.trim()||null})});
+      const payload=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(payload.detail||"Could not submit video job ("+response.status+").");
+      setVideoJobs(prev=>[{...payload,createdAt:new Date().toISOString()},...prev]);
+      setToast("Video generation job submitted.");
+    }catch(err){setVideoError(err.message||"Video generation request failed.");}
+    finally{setVideoLoading(false);}
+  }
+  async function refreshVideoJob(jobId){
+    setVideoRefreshing(jobId);setVideoError("");
+    try{
+      const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\/$/,"");
+      const response=await fetch(base+"/api/v1/media/videos/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({job_id:jobId})});
+      const payload=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(payload.detail||"Could not refresh video job.");
+      const updated={...payload,video_url:payload.video_url?base+payload.video_url:null};
+      setVideoJobs(prev=>prev.map(job=>job.job_id===jobId?{...job,...updated}:job));
+      if(payload.status==="succeeded")setToast("Your video is ready.");
+    }catch(err){setVideoError(err.message||"Could not refresh video job.");}
+    finally{setVideoRefreshing("");}
   }
 
   function createProject(e) {
@@ -466,6 +507,24 @@ function App() {
               </form>
               <div className="media-gallery"><div className="story-preview-top"><div><div className="eyebrow">ASSET LIBRARY</div><h3>Generated visual assets</h3></div><span className="preview-number">{String(mediaAssets.length).padStart(2,"0")}</span></div>
                 {mediaAssets.length ? <div className="media-grid">{mediaAssets.map(asset=><article className="media-card" key={asset.id}><a href={asset.url} target="_blank" rel="noreferrer"><img src={asset.url} alt={asset.prompt}/></a><div><span>{asset.size} · {asset.quality}</span><p>{asset.prompt}</p><button className="text-button" type="button" onClick={()=>{navigator.clipboard?.writeText(asset.url);setToast("Asset URL copied.")}}>Copy asset URL</button></div></article>)}</div> : <div className="story-placeholder"><div className="placeholder-mark"><ImagePlus size={24}/></div><p>Generated images will appear here. Start with a character reference, location concept or storyboard frame.</p><span>NO MEDIA ASSETS YET</span></div>}
+              </div>
+            </div>
+          </section>
+
+          : active === "Video lab" ? <section className="video-workspace">
+            <div className="story-intro"><div><div className="eyebrow">08 / VIDEO GENERATION</div><h2>Bring approved frames into motion.</h2><p>Submit a text-to-video or image-guided generation job. Hifield tracks the provider job and stores completed clips in your local media library.</p></div><div className="story-orb"><Video size={32}/></div></div>
+            <div className="media-layout">
+              <form className="story-form" onSubmit={submitVideoGeneration}>
+                <div className="story-form-heading"><span>VIDEO GENERATION</span><span className="draft-pill">ASYNC JOB</span></div>
+                <label>DIRECTOR'S PROMPT<textarea required minLength={8} rows={8} value={videoPrompt} onChange={e=>setVideoPrompt(e.target.value)} placeholder="A slow cinematic dolly-in toward the protagonist standing in a rain-soaked observatory. Wind moves the coat, distant lightning reveals the mountain ridge, restrained natural performance, realistic physics..."/></label>
+                <label>REFERENCE IMAGE URL <span className="optional">OPTIONAL</span><input value={videoImageUrl} onChange={e=>setVideoImageUrl(e.target.value)} placeholder="https://..."/></label>
+                <div className="video-options"><label>DURATION<select value={videoDuration} onChange={e=>setVideoDuration(Number(e.target.value))}><option value={5}>5 seconds</option><option value={8}>8 seconds</option><option value={10}>10 seconds</option><option value={15}>15 seconds</option></select></label><label>FRAME<select value={videoRatio} onChange={e=>setVideoRatio(e.target.value)}><option value="16:9">Landscape · 16:9</option><option value="9:16">Portrait · 9:16</option><option value="1:1">Square · 1:1</option></select></label></div>
+                <button className="primary-button story-submit" type="submit" disabled={videoLoading}><Sparkles size={16}/>{videoLoading?"Submitting job...":"Generate video"}<ArrowUpRight size={15}/></button>
+                {videoError&&<div className="engine-error">{videoError}</div>}
+                <p className="story-note">Requires a Replicate API token and a compatible video model configured on the backend. Model input fields vary; the first adapter sends prompt, duration, aspect_ratio and optional image. Provider charges may apply.</p>
+              </form>
+              <div className="media-gallery"><div className="story-preview-top"><div><div className="eyebrow">RENDER QUEUE</div><h3>Video generation jobs</h3></div><span className="preview-number">{String(videoJobs.length).padStart(2,"0")}</span></div>
+                {videoJobs.length? <div className="video-job-list">{videoJobs.map(job=><article className="video-job-card" key={job.job_id}><div className="video-job-head"><span className={"job-state "+(job.status||"starting")}>{job.status||"starting"}</span><button className="text-button" type="button" disabled={videoRefreshing===job.job_id||["succeeded","failed","canceled"].includes(job.status)} onClick={()=>refreshVideoJob(job.job_id)}>{videoRefreshing===job.job_id?"Checking...":"Refresh status"}</button></div><p>{job.prompt}</p><div className="shot-specs"><div><small>MODEL</small><span>{job.model||"Configured provider"}</span></div><div><small>JOB ID</small><span>{job.job_id}</span></div></div>{job.error&&<div className="engine-error">{job.error}</div>}{job.video_url&&<video className="generated-video" controls preload="metadata" src={job.video_url}/>}</article>)}</div>:<div className="story-placeholder"><div className="placeholder-mark"><Video size={24}/></div><p>Your submitted renders and completed clips will appear here. Video generation runs asynchronously.</p><span>NO VIDEO JOBS YET</span></div>}
               </div>
             </div>
           </section>
