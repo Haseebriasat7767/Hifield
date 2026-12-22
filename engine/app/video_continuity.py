@@ -61,6 +61,8 @@ def scan_video(video_url, profiles, sample_interval=2, threshold=65):
         frames=sorted(frame_dir.glob("frame_*.jpg"))
         if not frames: raise VideoContinuityError("FFmpeg did not extract any frames.")
         results=[]
+        semantic_budget = 12
+        semantic_used = 0
         for index,frame in enumerate(frames):
             timestamp=min(index*interval,duration)
             frame_url="/media/continuity_frames/"+scan_id+"/"+frame.name
@@ -69,16 +71,28 @@ def scan_video(video_url, profiles, sample_interval=2, threshold=65):
                 if profile.get("status")!="active": continue
                 try:
                     report=compare_visuals(profile["reference_image_url"],frame_url,profile["name"])
-                    comparisons.append({
+                    comparison = {
                         "profile_id":profile["profile_id"],"entity_type":profile["entity_type"],
                         "entity_name":profile["name"],"similarity_score":report["similarity_score"],
-                        "verdict":report["verdict"],"reference_url":profile["reference_image_url"],
-                        "frame_url":frame_url
-                    })
+                        "perceptual_verdict":report["verdict"],"verdict":report["verdict"],
+                        "reference_url":profile["reference_image_url"],"frame_url":frame_url
+                    }
+                    if semantic_used < semantic_budget:
+                        try:
+                            semantic = compare_semantic_identity(
+                                profile["reference_image_url"], frame_url, profile["name"],
+                                profile.get("description", ""), profile.get("visual_attributes", {})
+                            )
+                            comparison["semantic"] = semantic
+                            comparison["verdict"] = semantic["verdict"]
+                            semantic_used += 1
+                        except SemanticEvaluationError as semantic_exc:
+                            comparison["semantic_error"] = str(semantic_exc)
+                    comparisons.append(comparison)
                 except VisualComparisonError as exc:
                     comparisons.append({"profile_id":profile["profile_id"],"entity_type":profile["entity_type"],"entity_name":profile["name"],"error":str(exc)})
             eligible=[x for x in comparisons if "similarity_score" in x]
-            flags=[x for x in eligible if x["similarity_score"]<threshold]
+            flags=[x for x in eligible if (x.get("semantic", {}).get("identity_match") is False and x.get("semantic", {}).get("confidence", 0) >= 70) or ("semantic" not in x and x["similarity_score"]<threshold)]
             results.append({
                 "frame_index":index,"timestamp_seconds":round(timestamp,2),
                 "timestamp_label":f"{int(timestamp//60):02d}:{int(timestamp%60):02d}",
@@ -91,13 +105,14 @@ def scan_video(video_url, profiles, sample_interval=2, threshold=65):
             "scan_id":scan_id,"video_url":video_url,"duration_seconds":round(duration,2),
             "sample_interval_seconds":interval,"threshold":threshold,
             "frames_sampled":len(results),"profiles_checked":len([p for p in profiles if p.get("status")=="active"]),
+            "semantic_checks_completed":semantic_used,"semantic_check_limit":semantic_budget,
             "flagged_comparisons":flagged,
             "overall_status":"review_required" if flagged else "no_low_similarity_flags",
             "summary":("Potential visual differences found. Review flagged frames manually." if flagged else "No low-similarity flags were found in sampled frames; this does not prove identity continuity."),
             "frames":results,
             "limitations":[
                 "Only sampled frames are checked; changes between sampled frames may be missed.",
-                "The comparison uses low-level perceptual hash and colour distribution, not semantic face or object recognition.",
+                "Up to 12 frame/profile pairs receive vision-model semantic checks; remaining pairs use perceptual hash and colour screening.",
                 "Wide shots, close-ups, different poses, lighting and camera angles can create false flags or false reassurance.",
                 "A frame that resembles a reference does not prove the named entity is present.",
                 "Human review is required before approving continuity."
