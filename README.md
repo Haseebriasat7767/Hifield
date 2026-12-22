@@ -41,7 +41,7 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - FFmpeg assembles video and still-image clips into H.264 MP4, normalizes frame size/rate, supports cross-dissolve, fade-through-black and dip-to-white transitions, burns clip subtitle text where FFmpeg has libass support, and mixes voice clips with volume, delay and fade controls.
 - Render output is saved under `engine/generated/renders` and served at `/media/renders/{job_id}.mp4`.
 - Configure FFmpeg and worker settings with `HIFIELD_FFMPEG_PATH`, `HIFIELD_RENDER_TIMEOUT`, `HIFIELD_RENDER_PRESET` and `HIFIELD_RENDER_CRF` in `engine/.env`.
-- Install FFmpeg with libass support on the engine host (Ubuntu/Debian: `sudo apt-get update && sudo apt-get install -y ffmpeg libass-dev`). Verify with `ffmpeg -version` before starting the API. This first worker uses in-process threads and JSON job files; use a durable queue/database and isolated workers for production. Original audio embedded in source video is not yet mixed, and the current browser editor still uses localStorage for its timeline.
+- Install FFmpeg with libass support on the engine host (Ubuntu/Debian: `sudo apt-get update && sudo apt-get install -y ffmpeg libass-dev`). Verify with `ffmpeg -version` before starting the API. Render jobs use a SQLite-backed single-host queue with restart recovery and bounded manual retries. Configure `HIFIELD_RENDER_DB`, `HIFIELD_RENDER_POLL_INTERVAL` and `HIFIELD_RENDER_MAX_ATTEMPTS`. The worker runs in the API process; use one API worker per database until distributed worker leasing is implemented. Original audio embedded in source video is not yet mixed, and the current browser editor still uses localStorage for its timeline.
 - Rendering is not claimed as live-tested in this repository environment.
 
 ### Film Editor (editable timeline foundation)
@@ -56,6 +56,13 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - Produces a scene-linked cue board for music, ambience, foley, sound effects and silence, plus recurring sonic motifs and mix strategy.
 - Cue approvals are saved locally; the cue sheet can be copied or exported as JSON.
 - This milestone creates production plans and generation prompts only. It does not render original music or sound-effect audio, mix tracks or synchronize audio to video yet.
+
+### Persistent Project Database (initial backend)
+- SQLite project records with title, description, genre, format, lifecycle status and structured project data.
+- Project CRUD endpoints: `POST/GET /api/v1/projects`, `GET/PATCH/DELETE /api/v1/projects/{project_id}`.
+- Project asset catalog endpoints: `POST/GET /api/v1/projects/{project_id}/assets` for characters, worlds, scenes, shots, storyboards, images, video, audio, documents and renders.
+- Project and asset metadata survive browser refreshes and backend restarts. Media bytes remain in the existing local media store; browser localStorage archives are not migrated automatically and cloud object storage is not included.
+- Configure the database file with `HIFIELD_PROJECT_DB` (default `generated/hifield_projects.sqlite3`).
 
 ### Hifield Engine API (new foundation)
 - Python + FastAPI service in `engine/`
@@ -100,6 +107,8 @@ Edit `engine/.env` and set:
 - `HIFIELD_VIDEO_DIR`: local video/job storage folder (default `generated/videos`)
 - `HIFIELD_AUDIO_MODEL`: speech model supported by the configured audio speech endpoint (default `gpt-4o-mini-tts`)
 - `HIFIELD_CORS_ORIGINS`: comma-separated frontend origins
+- `HIFIELD_PROJECT_DB`: SQLite project/asset catalog path (default `generated/hifield_projects.sqlite3`)
+- `HIFIELD_RENDER_DB`: SQLite render-job database path (default `generated/renders/hifield_jobs.sqlite3`)
 
 Start the API from the `engine` directory:
 
@@ -147,7 +156,7 @@ If no model key and model name are configured, the API returns a clear configura
 - API: FastAPI
 - Creative orchestration: Hifield-owned services and typed contracts
 - Model access: replaceable provider adapters
-- Persistence (next): PostgreSQL for projects, versions, character/world bibles and generation records
+- Persistence: SQLite project and asset catalog implemented as a single-host foundation; PostgreSQL, project versions and generation records remain next
 - Memory (next): retrieval-backed continuity store with explicit canonical facts
 - Jobs: SQLite-backed single-host render queue with retry and restart recovery; distributed queue, cancellation and granular progress remain future work
 - Media (next): object storage, FFmpeg render workers and proxy assets
@@ -159,7 +168,7 @@ If no model key and model name are configured, the API returns a clear configura
 1. Studio UX and project foundation — implemented initial slice
 2. Story Architect and screenplay structure — local drafting slice implemented
 3. Hifield Engine API and structured creative generation — API foundation and ten workflow contracts added; configure a provider to generate
-4. Character and World Intelligence frontends connected to the character-bible and world-bible workflows; persistent cross-project continuity memory remains next
+4. Character and World Intelligence frontends connected to the character-bible and world-bible workflows; persistent project/asset catalog API added, browser archive migration and cross-project continuity memory remain next
 5. Scene Intelligence frontend connected to scene breakdown generation
 6. Director's Workbench connected to shot design and storyboard prompt generation; shot design and storyboard prompt generation implemented; first live still-image adapter added in Media Lab
 7. Media Lab image generation and Video Lab async job adapter — implemented initial slices; provider-specific model compatibility must be configured
@@ -167,7 +176,7 @@ If no model key and model name are configured, the API returns a clear configura
 9. Soundstage — scene-aware sound design plan and cue board implemented; standalone music/SFX generation adapters remain next
 10. Production queue, retries and progress events
 11. Film Editor and FFmpeg render engine — editable browser timeline, EDL export, asynchronous local FFmpeg worker, MP4 output, transitions, subtitle burn-in and voice-track mixing implemented as an initial development slice
-12. SQLite durable render queue and restart recovery — implemented initial single-host slice; next: worker isolation, granular FFmpeg progress, project database and source-video audio mixing
+12. SQLite durable render queue and restart recovery — implemented initial single-host slice; project/asset catalog API added; next: worker isolation, granular FFmpeg progress, project versions and source-video audio mixing
 13. Authentication, collaboration, billing, usage metering and deployment hardening
 
 ## Security and limitations
@@ -175,6 +184,6 @@ If no model key and model name are configured, the API returns a clear configura
 - Never commit real API keys. Keep them in `engine/.env` or a deployment secret manager.
 - The current adapter supports providers exposing the OpenAI-compatible chat completions API. It is not yet a proprietary foundation model.
 - The current workflow contracts produce text/JSON plans and prompts. Video and speech use external provider adapters; music and sound-effect rendering plus FFmpeg mixing still require their own adapters/workers. The image and speech adapters call configured external APIs; they are not Hifield-trained foundation models.
-- The current API is a development foundation: authentication, rate limiting, project/asset persistence, audit logs and production deployment hardening remain future work. The render queue persists job state in SQLite on one host; it is not a distributed multi-host queue.
+- The current API is a development foundation: project/asset metadata persistence is implemented as a single-host SQLite API; browser archive migration, authentication, rate limiting, audit logs and production deployment hardening remain future work. The render queue persists job state in SQLite on one host; it is not a distributed multi-host queue.
 - Story Architect, Character Intelligence and World Intelligence are wired to the story-package, character-bible and world-bible endpoints. The browser needs network access to the API; configure CORS origins and the Vite API URL for your deployment. Character archive persistence is currently browser-local; server-side project memory is not yet implemented.
 - Generated image files are stored on the backend filesystem for development. Use persistent object storage before deploying multiple workers or ephemeral hosting. No runtime or production build test is claimed by this repository update.
