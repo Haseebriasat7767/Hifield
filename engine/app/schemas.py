@@ -28,3 +28,12 @@ class GenerationResult(BaseModel):
     generation_type: str
     content: dict
     warnings: list[str] = Field(default_factory=list)
+
+class StudioTaskRequest(BaseModel):
+    task: Literal[
+        "character_bible", "world_bible", "scene_breakdown", "shot_design",
+        "storyboard_prompts", "voice_script", "sound_plan", "video_prompts",
+        "edit_decision_list", "production_plan"
+    ]
+    brief: CreativeBrief
+    context: dict = Field(default_factory=dict)
