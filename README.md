@@ -250,3 +250,12 @@ Configure `HIFIELD_API_KEY`, `HIFIELD_API_BASE`, and `HIFIELD_VISION_MODEL` (def
 ### Temporal continuity analysis
 
 The API exposes `POST /api/v1/projects/{project_id}/temporal-continuity/evaluate` with a `video_url` in the local `/media/` library. Hifield samples five chronologically ordered frames and asks the configured vision model to assess identity persistence, screen-position trajectory, costume/prop state, scene geography and possible discontinuities while considering camera movement, edits, occlusion and lighting as explanations. Analysis is bounded to four active identity profiles per request. This is sampled-frame reasoning, not dense optical-flow or object tracking; fast motion and events between samples can be missed. Human review remains required.
+
+
+### Character motion tracking and spatial continuity
+
+The optional local tracking engine uses Ultralytics YOLO detection with ByteTrack association to extract subject bounding boxes, normalized center positions, observation times, confidence values and per-track screen-space displacement. Reports are saved as JSON under the project's media tracking-reports folder and can be listed through `GET /api/v1/projects/{project_id}/motion-tracking/reports`. Run tracking with `POST /api/v1/projects/{project_id}/motion-tracking/track` and `video_url`, `sample_fps` (0.25–5), `confidence` and `max_frames` (10–1200).
+
+Install this optional feature separately with `pip install -r engine/requirements-tracking.txt`; PyTorch and YOLO weights can be large, and the first run may download the configured model. Set `HIFIELD_TRACKING_MODEL` to choose another Ultralytics-compatible detection model (default `yolo11n.pt`). FFmpeg/ffprobe and a locally accessible Hifield `/media/` video are still required by the video-path resolver.
+
+Track IDs are temporary within a single clip. They are not verified character identities and may switch after cuts, occlusion or similar-looking subjects. This milestone provides object detection and sampled screen-space trajectories; it does not yet provide cross-shot re-identification, 3D world coordinates, dense optical flow or automatic camera-motion compensation. Human review is required.
