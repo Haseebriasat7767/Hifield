@@ -35,7 +35,7 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - Uses `HIFIELD_API_KEY`, `HIFIELD_API_BASE` and `HIFIELD_AUDIO_MODEL` (default `gpt-4o-mini-tts`); audio files are stored under `engine/generated/audio` and served through `/media/audio`.
 - This first slice is speech synthesis only. Music composition, sound-effect generation, multi-speaker dialogue mixing and timeline synchronization are not implemented yet.
 
-### Hifield Engine API (new foundation)
+### Soundstage (sound-design planning workspace)\n- Soundstage calls the existing `sound_plan` creative workflow using the story brief, available scene breakdown, shot design, character voice profiles and generated voice-take metadata.\n- Produces a scene-linked cue board for music, ambience, foley, sound effects and silence, plus recurring sonic motifs and mix strategy.\n- Cue approvals are saved locally; the cue sheet can be copied or exported as JSON.\n- This milestone creates production plans and generation prompts only. It does not render original music or sound-effect audio, mix tracks or synchronize audio to video yet.\n\n### Hifield Engine API (new foundation)
 - Python + FastAPI service in `engine/`
 - Provider-independent adapter boundary (currently an OpenAI-compatible chat API adapter)
 - Secure environment-based model credentials
@@ -141,7 +141,7 @@ If no model key and model name are configured, the API returns a clear configura
 5. Scene Intelligence frontend connected to scene breakdown generation
 6. Director's Workbench connected to shot design and storyboard prompt generation; shot design and storyboard prompt generation implemented; first live still-image adapter added in Media Lab
 7. Media Lab image generation and Video Lab async job adapter — implemented initial slices; provider-specific model compatibility must be configured
-8. Voice Studio speech synthesis — initial adapter and MP3 asset library implemented; music, SFX, multi-speaker and timeline sync remain next
+8. Voice Studio speech synthesis — initial adapter and MP3 asset library implemented\n9. Soundstage — scene-aware sound design plan and cue board implemented; music/SFX rendering and audio mixing remain next
 9. Production queue, retries and progress events
 10. Timeline editing, compositing, audio mix and export
 11. Authentication, collaboration, billing, usage metering and deployment hardening
@@ -150,7 +150,7 @@ If no model key and model name are configured, the API returns a clear configura
 
 - Never commit real API keys. Keep them in `engine/.env` or a deployment secret manager.
 - The current adapter supports providers exposing the OpenAI-compatible chat completions API. It is not yet a proprietary foundation model.
-- The current workflow contracts produce text/JSON plans and prompts. Video and speech use external provider adapters; music, sound-effect generation and FFmpeg rendering still require their own adapters/workers. The image and speech adapters call configured external APIs; they are not Hifield-trained foundation models.
+- The current workflow contracts produce text/JSON plans and prompts. Video and speech use external provider adapters; music and sound-effect rendering plus FFmpeg mixing still require their own adapters/workers. The image and speech adapters call configured external APIs; they are not Hifield-trained foundation models.
 - The current API is a development foundation: authentication, rate limiting, persistent storage, job queueing, audit logs and production deployment hardening remain future work.
 - Story Architect, Character Intelligence and World Intelligence are wired to the story-package, character-bible and world-bible endpoints. The browser needs network access to the API; configure CORS origins and the Vite API URL for your deployment. Character archive persistence is currently browser-local; server-side project memory is not yet implemented.
 - Generated image files are stored on the backend filesystem for development. Use persistent object storage before deploying multiple workers or ephemeral hosting. No runtime or production build test is claimed by this repository update.
