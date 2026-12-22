@@ -183,6 +183,7 @@ function App() {
   const [choreoLoading,setChoreoLoading]=useState(false);
   const [choreoError,setChoreoError]=useState("");
   const [choreoShot,setChoreoShot]=useState("two_shot");
+  const [choreoPreviewTime,setChoreoPreviewTime]=useState(0);
 
 
   const [repairTarget, setRepairTarget] = useState(null);
@@ -1445,7 +1446,22 @@ function App() {
                     <label>DIALOGUE LINE<input value={choreoDialogue} onChange={e=>setChoreoDialogue(e.target.value)}/></label>
                     <button className="outline-button" type="button" onClick={generateChoreography} disabled={choreoLoading||!activeProjectId}>{choreoLoading?"Choreographing actors...":"Generate multi-character choreography"} <ArrowUpRight size={14}/></button>
                     {choreoError&&<div className="engine-error">{choreoError}</div>}
-                    {choreoResult&&<><div className="supervisor-summary"><div><span>ACTORS</span><b>{choreoResult.actors?.length||0}</b></div><div><span>DIALOGUE CUES</span><b>{choreoResult.dialogue_cues?.length||0}</b></div><div><span>DURATION</span><b>{choreoResult.duration_seconds}s</b></div></div><p>{choreoResult.camera_staging?.shot_type} · {choreoResult.camera_staging?.focal_length_mm}mm · stage span {choreoResult.camera_staging?.horizontal_stage_span_metres}m</p><div className="animation-export-links"><a className="text-button" href={apiBase+choreoResult.report_url} target="_blank" rel="noreferrer">Download choreography JSON</a><a className="text-button" href={choreoResult.blender_script_url} target="_blank" rel="noreferrer">Get Blender importer</a></div><p className="story-note">{(choreoResult.limitations||[]).join(" ")}</p></>}
+                    {choreoResult&&<><div className="supervisor-summary"><div><span>ACTORS</span><b>{choreoResult.actors?.length||0}</b></div><div><span>DIALOGUE CUES</span><b>{choreoResult.dialogue_cues?.length||0}</b></div><div><span>DURATION</span><b>{choreoResult.duration_seconds}s</b></div></div>
+                    <div className="stage-preview-card">
+                      <div className="stage-preview-head"><div><span className="section-kicker">DIRECTOR'S STAGE · TOP VIEW</span><h4>Blocking preview</h4></div><span className="stage-live-pill">SCENE MAP</span></div>
+                      <svg className="stage-preview-svg" viewBox="0 0 720 300" role="img" aria-label="Top-down scene blocking preview showing actor positions and camera framing">
+                        <defs><pattern id="stageGrid" width="36" height="36" patternUnits="userSpaceOnUse"><path d="M 36 0 L 0 0 0 36" fill="none" stroke="#283646" strokeWidth="1"/></pattern></defs>
+                        <rect x="18" y="16" width="684" height="268" rx="12" fill="#0b131d" stroke="#344354"/><rect x="19" y="17" width="682" height="266" rx="11" fill="url(#stageGrid)"/>
+                        <path d="M360 28 V272 M30 150 H690" stroke="#607285" strokeDasharray="4 6" opacity=".35"/>
+                        <rect x="115" y="54" width="490" height="192" rx="8" fill="none" stroke="#ff9a7b" strokeDasharray="8 5" opacity=".7"/>
+                        <text x="128" y="44" fill="#ffb39b" fontSize="10">CAMERA SAFE FRAME · {choreoResult.camera_staging?.shot_type?.replaceAll("_"," ").toUpperCase()}</text>
+                        {(choreoResult.actors||[]).map((actor,index)=>{const frames=actor.keyframes||[];let frame=frames[0]||{};for(let j=0;j<frames.length;j++){if(Number(frames[j].time_seconds||0)<=choreoPreviewTime)frame=frames[j];else break;}const pos=frame.stage_position||actor.initial_stage_position||{x:index?1.1:-1.1,z:0};const cx=Math.max(48,Math.min(672,360+Number(pos.x||0)*64));const cy=Math.max(42,Math.min(258,150+Number(pos.z||0)*48));const speaking=frame.dialogue_state==="speaking";return <g key={actor.character_name}><circle cx={cx} cy={cy} r="19" fill={index===0?"#ff795c":"#8b7cf6"} opacity=".2"/><circle cx={cx} cy={cy} r="10" fill={index===0?"#ff9a7b":"#a99bff"} stroke="#f3f5f8" strokeWidth="1.5"/><path d={`M ${cx} ${cy-15} l -5 -8 h 10 z`} fill={index===0?"#ffb39b":"#c7bdff"}/><text x={cx} y={cy+34} textAnchor="middle" fill="#eef2f7" fontSize="12" fontWeight="600">{actor.character_name}</text>{speaking&&<text x={cx} y={cy-28} textAnchor="middle" fill="#ffb39b" fontSize="10">SPEAKING</text>}</g>})}
+                        <path d="M360 270 l-9 12 h18 z" fill="#d9e2ee"/><text x="360" y="264" textAnchor="middle" fill="#aab8c8" fontSize="9">CAMERA</text>
+                      </svg>
+                      <div className="stage-preview-controls"><label>PREVIEW TIME <strong>{Number(choreoPreviewTime).toFixed(1)}s</strong></label><input type="range" min="0" max={Math.max(0.1,Number(choreoResult.duration_seconds)||5)} step="0.1" value={Math.min(choreoPreviewTime,Number(choreoResult.duration_seconds)||5)} onChange={e=>setChoreoPreviewTime(Number(e.target.value))}/><button className="text-button" type="button" onClick={()=>setChoreoPreviewTime(0)}>Reset</button></div>
+                      <p className="story-note">Top-down blocking preview from generated stage coordinates and keyframes. This is a 2D planning visual, not a live 3D viewport or rendered animation.</p>
+                    </div>
+                    <p>{choreoResult.camera_staging?.shot_type} · {choreoResult.camera_staging?.focal_length_mm}mm · stage span {choreoResult.camera_staging?.horizontal_stage_span_metres}m</p><div className="animation-export-links"><a className="text-button" href={apiBase+choreoResult.report_url} target="_blank" rel="noreferrer">Download choreography JSON</a><a className="text-button" href={choreoResult.blender_script_url} target="_blank" rel="noreferrer">Get Blender importer</a></div><p className="story-note">{(choreoResult.limitations||[]).join(" ")}</p></>}
                   </div>
                   {audioAlignedAnimation&&<div className="supervisor-report">
                     <div className="supervisor-summary"><div><span>ALIGNED WORDS</span><b>{audioAlignedAnimation.aligned_words?.length||0}</b></div><div><span>KEYFRAMES</span><b>{audioAlignedAnimation.keyframe_count}</b></div><div><span>FPS</span><b>{audioAlignedAnimation.fps}</b></div></div>
