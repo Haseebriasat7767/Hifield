@@ -291,3 +291,20 @@ Run `POST /api/v1/projects/{project_id}/motion-retargeting/retarget` with `perfo
 The response includes a `hifield_2d_skeletal_animation_v1` JSON file at `/media/retargeted_animations/{project_id}/{animation_id}.json`. It includes named COCO-17 joints, normalized image coordinates, confidence values, source timestamps, keyframe count, and linear interpolation guidance. The frontend offers a one-click retarget action after a performance analysis.
 
 This milestone is intentionally a 2D retargeting foundation. It does not generate 3D depth, a humanoid rig, FBX/BVH/glTF, game-engine-ready animation, or automatic binding to a particular character mesh. A compatible 2D puppet/rig adapter and human review are required. Person indices can change after occlusion or cuts, and linear interpolation should not cross edit boundaries.
+
+
+### Character Animation Studio: Preview, Smoothing & Blender Bridge
+
+The Character Animation Studio workspace now previews retargeted 2D skeleton keyframes in the browser. Select a detected subject, generate a retargeted animation, and scrub the sampled keyframes in the interactive skeleton viewer.
+
+Optional moving-average smoothing is supported with windows of 1 (off), 3, or 5 sampled keyframes. Use the default setting for clips containing cuts or fast gestures: the current performance report does not carry a reliable shot-cut map, so smoothing cannot yet protect edit boundaries automatically.
+
+A Blender helper is available at `engine/tools/hifield_blender_import.py`. Download the script and run it from Blender's Scripting workspace or with:
+
+```bash
+blender --background --python engine/tools/hifield_blender_import.py -- path/to/animation.json
+```
+
+The helper builds a basic 2D armature in the XY plane and inserts sampled rotation keyframes from a Hifield animation JSON file. It is a starter bridge for technical review and further rig work, not a production-ready character rig or universal animation interchange exporter. Review bone orientation, parenting, timing, proportions and deformations in Blender before using the result.
+
+The browser preview is a 2D keyframe viewer. There is not yet a real-time 3D viewport, mesh skinning/weight painting, automatic rig binding, FBX/BVH/glTF export, or Unity/Unreal/Godot adapter. Those require separate rig and engine-specific integrations.
