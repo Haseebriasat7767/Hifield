@@ -135,6 +135,27 @@ function App() {
   const [soundLoading,setSoundLoading]=useState(false);
   const [soundError,setSoundError]=useState("");
   const [soundCues,setSoundCues]=useState(()=>{try{return JSON.parse(localStorage.getItem("hifield-sound-cues"))||[]}catch{return[]}});
+  const [timeline,setTimeline]=useState(()=>{try{return JSON.parse(localStorage.getItem("hifield-timeline"))||[]}catch{return[]}});
+  const [subtitleDraft,setSubtitleDraft]=useState("");
+  const [selectedTimelineId,setSelectedTimelineId]=useState("");
+  useEffect(()=>{try{localStorage.setItem("hifield-timeline",JSON.stringify(timeline))}catch{}},[timeline]);
+  const timelineAssets=[
+    ...videoJobs.filter(j=>j.status==="succeeded"&&(j.video_url||j.url)).map(j=>({id:"video-"+j.job_id,label:j.prompt||"Generated video",kind:"video",url:j.video_url||j.url,duration:Number(j.duration)||5,meta:"VIDEO LAB"})),
+    ...voiceAssets.filter(a=>a.url).map(a=>({id:"voice-"+(a.id||a.createdAt),label:(a.text||"Voice take").slice(0,72),kind:"voice",url:a.url,duration:Math.max(1,Math.ceil((a.character_count||a.text?.length||80)/14)),meta:"VOICE STUDIO"})),
+    ...mediaAssets.filter(a=>a.url).map(a=>({id:"image-"+(a.id||a.createdAt),label:a.prompt||"Generated still",kind:"image",url:a.url,duration:5,meta:"MEDIA LAB"}))
+  ];
+  const selectedTimelineClip=timeline.find(c=>c.id===selectedTimelineId)||null;
+  function addTimelineAsset(asset){
+    const clip={id:"clip-"+Date.now()+"-"+Math.random().toString(36).slice(2,7),assetId:asset.id,label:asset.label,kind:asset.kind,url:asset.url,track:asset.kind==="voice"?"A1":"V1",start:timeline.reduce((n,c)=>Math.max(n,c.start+(c.duration-c.trimIn-c.trimOut)),0),duration:asset.duration,trimIn:0,trimOut:0,transition:"cut",volume:100,fadeIn:0,fadeOut:0,subtitle:""};
+    setTimeline(prev=>[...prev,clip]);setSelectedTimelineId(clip.id);setToast("Asset added to timeline.");
+  }
+  function updateTimelineClip(id,patch){setTimeline(prev=>prev.map(c=>c.id===id?{...c,...patch}:c))}
+  function moveTimelineClip(id,delta){setTimeline(prev=>{const index=prev.findIndex(c=>c.id===id),next=index+delta;if(index<0||next<0||next>=prev.length)return prev;const copy=[...prev];[copy[index],copy[next]]=[copy[next],copy[index]];return copy.map((c,i)=>({...c,start:copy.slice(0,i).reduce((n,x)=>n+x.duration-x.trimIn-x.trimOut,0)}));});}
+  function exportTimeline(){
+    const edl={format:"HIFIELD_EDL_V1",title:engineResult?.working_title||projects[0]?.title||"Untitled film",created_at:new Date().toISOString(),render_status:"edit_decision_list_only",tracks:["V1","A1"],clips:timeline.map((c,i)=>({order:i+1,...c,source_in:c.trimIn,source_out:c.duration-c.trimOut,visible_duration:Math.max(0,c.duration-c.trimIn-c.trimOut)})),sound_cues:soundCues.filter(c=>c.approved),notes:"This file describes the edit. It is not a rendered movie."};
+    const blob=new Blob([JSON.stringify(edl,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="hifield-edit-decision-list.json";a.click();URL.revokeObjectURL(url);setToast("Edit decision list exported.");
+  }
+
   useEffect(()=>{try{localStorage.setItem("hifield-sound-plan",JSON.stringify(soundResult))}catch{}},[soundResult]);
   useEffect(()=>{try{localStorage.setItem("hifield-sound-cues",JSON.stringify(soundCues))}catch{}},[soundCues]);
 
@@ -623,6 +644,40 @@ function App() {
                 <div className="sound-export-row"><button type="button" className="outline-button" onClick={()=>{navigator.clipboard?.writeText(JSON.stringify({sound_plan:soundResult,cues:soundCues},null,2));setToast("Sound plan copied.")}}>Copy cue sheet <ArrowUpRight size={13}/></button><button type="button" className="outline-button" onClick={()=>{const blob=new Blob([JSON.stringify({sound_plan:soundResult,cues:soundCues},null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="hifield-sound-plan.json";a.click();URL.revokeObjectURL(url)}}>Export JSON</button></div></>:<div className="story-placeholder"><div className="placeholder-mark"><Music size={24}/></div><p>Generate a sound plan to create scene-linked music, ambience, foley, effects and silence cues.</p><span>NO SOUND PLAN YET</span></div>}
               </div>
             </div>
+          </section>
+
+          : active === "Film editor" ? <section className="film-editor-workspace">
+            <div className="story-intro"><div><div className="eyebrow">11 / POST-PRODUCTION</div><h2>Assemble the final cut.</h2><p>Arrange generated footage, voice performances and stills; shape timing, transitions, audio levels and subtitle cues in one editable sequence.</p></div><div className="story-orb"><Film size={32}/></div></div>
+            <div className="editor-toolbar"><div><span className="editor-live-dot"/><b>{timeline.length} timeline clips</b><small>{timeline.reduce((n,c)=>n+Math.max(0,c.duration-c.trimIn-c.trimOut),0).toFixed(1)} sec assembled</small></div><div className="sound-export-row"><button className="outline-button" type="button" onClick={exportTimeline} disabled={!timeline.length}>Export edit decision list <ArrowUpRight size={13}/></button><button className="primary-button" type="button" onClick={()=>setActive("Video lab")}>Generate more footage <Video size={14}/></button></div></div>
+            <div className="film-editor-layout">
+              <aside className="editor-assets">
+                <div className="story-form-heading"><span>PROJECT MEDIA</span><span className="draft-pill">{timelineAssets.length} ASSETS</span></div>
+                {timelineAssets.length?timelineAssets.map(asset=><article className="editor-asset" key={asset.id}><div className={"editor-asset-icon "+asset.kind}>{asset.kind==="video"?<Video size={16}/>:asset.kind==="voice"?<Headphones size={16}/>:<ImagePlus size={16}/>}</div><div><b>{asset.label}</b><small>{asset.meta} · {asset.duration}s</small></div><button className="icon-button small" type="button" onClick={()=>addTimelineAsset(asset)} aria-label={"Add "+asset.label}><Plus size={16}/></button></article>):<div className="story-placeholder compact"><p>Generated video, voice and image assets will appear here. Create them in the production labs, then add them to this timeline.</p><span>MEDIA BIN EMPTY</span></div>}
+                {soundCues.length>0&&<div className="editor-cue-note"><b>{soundCues.filter(c=>c.approved).length} approved sound cues</b><small>Approved cues are included in the EDL export as editorial references.</small></div>}
+              </aside>
+              <div className="editor-main">
+                <div className="timeline-ruler"><span>SEQUENCE TIMELINE</span><span>00:00 ─────────────────────────────────── {Math.floor(timeline.reduce((n,c)=>n+c.duration-c.trimIn-c.trimOut,0)/60)}:{String(Math.round(timeline.reduce((n,c)=>n+c.duration-c.trimIn-c.trimOut,0)%60)).padStart(2,"0")}</span></div>
+                <div className="timeline-track-label"><b>V1</b><span>VIDEO / IMAGE</span></div>
+                <div className="timeline-lane">{timeline.filter(c=>c.track==="V1").map(c=><button type="button" key={c.id} className={"timeline-clip "+c.kind+(selectedTimelineId===c.id?" selected":"")} onClick={()=>setSelectedTimelineId(c.id)}><b>{c.label}</b><small>{Math.max(0,c.duration-c.trimIn-c.trimOut).toFixed(1)}s · {c.transition}</small></button>)}{!timeline.some(c=>c.track==="V1")&&<span className="lane-empty">Add video or image assets from the media bin</span>}</div>
+                <div className="timeline-track-label"><b>A1</b><span>DIALOGUE / AUDIO</span></div>
+                <div className="timeline-lane audio-lane">{timeline.filter(c=>c.track==="A1").map(c=><button type="button" key={c.id} className={"timeline-clip voice"+(selectedTimelineId===c.id?" selected":"")} onClick={()=>setSelectedTimelineId(c.id)}><b>{c.label}</b><small>{Math.max(0,c.duration-c.trimIn-c.trimOut).toFixed(1)}s · {c.volume}% volume</small></button>)}{!timeline.some(c=>c.track==="A1")&&<span className="lane-empty">Add voice takes to the audio lane</span>}</div>
+                <div className="timeline-track-label"><b>SFX</b><span>SOUND CUE REFERENCES</span></div>
+                <div className="timeline-lane cue-lane">{soundCues.filter(c=>c.approved).map(c=><div className="timeline-cue" key={c.id}><b>{c.id}</b><small>{c.description}</small></div>)}{!soundCues.some(c=>c.approved)&&<span className="lane-empty">Approve cues in Soundstage to include them here</span>}</div>
+                {selectedTimelineClip?<div className="clip-inspector"><div className="story-form-heading"><span>CLIP INSPECTOR</span><span className="draft-pill">{selectedTimelineClip.track} · {selectedTimelineClip.kind.toUpperCase()}</span></div><h3>{selectedTimelineClip.label}</h3><div className="clip-controls">
+                  <label>TRACK<select value={selectedTimelineClip.track} onChange={e=>updateTimelineClip(selectedTimelineClip.id,{track:e.target.value})}><option value="V1">V1 · Video</option><option value="A1">A1 · Audio</option></select></label>
+                  <label>TRIM IN (SEC)<input type="number" min="0" max={Math.max(0,selectedTimelineClip.duration-selectedTimelineClip.trimOut-.1)} step=".1" value={selectedTimelineClip.trimIn} onChange={e=>updateTimelineClip(selectedTimelineClip.id,{trimIn:Math.min(Math.max(0,Number(e.target.value)||0),Math.max(0,selectedTimelineClip.duration-selectedTimelineClip.trimOut-.1))})}/></label>
+                  <label>TRIM OUT (SEC)<input type="number" min="0" max={Math.max(0,selectedTimelineClip.duration-selectedTimelineClip.trimIn-.1)} step=".1" value={selectedTimelineClip.trimOut} onChange={e=>updateTimelineClip(selectedTimelineClip.id,{trimOut:Math.min(Math.max(0,Number(e.target.value)||0),Math.max(0,selectedTimelineClip.duration-selectedTimelineClip.trimIn-.1))})}/></label>
+                  <label>TRANSITION<select value={selectedTimelineClip.transition} onChange={e=>updateTimelineClip(selectedTimelineClip.id,{transition:e.target.value})}><option value="cut">Hard cut</option><option value="cross-dissolve">Cross dissolve</option><option value="fade-through-black">Fade through black</option><option value="dip-to-white">Dip to white</option></select></label>
+                  <label>VOLUME · {selectedTimelineClip.volume}%<input type="range" min="0" max="150" value={selectedTimelineClip.volume} onChange={e=>updateTimelineClip(selectedTimelineClip.id,{volume:Number(e.target.value)})}/></label>
+                  <label>FADE IN · {selectedTimelineClip.fadeIn}s<input type="range" min="0" max="5" step=".1" value={selectedTimelineClip.fadeIn} onChange={e=>updateTimelineClip(selectedTimelineClip.id,{fadeIn:Number(e.target.value)})}/></label>
+                  <label>FADE OUT · {selectedTimelineClip.fadeOut}s<input type="range" min="0" max="5" step=".1" value={selectedTimelineClip.fadeOut} onChange={e=>updateTimelineClip(selectedTimelineClip.id,{fadeOut:Number(e.target.value)})}/></label>
+                  <label className="subtitle-field">SUBTITLE / EDITORIAL NOTE<input value={selectedTimelineClip.subtitle} onChange={e=>updateTimelineClip(selectedTimelineClip.id,{subtitle:e.target.value})} placeholder="Enter subtitle text or editor note"/></label>
+                </div><div className="clip-actions"><button type="button" className="outline-button" onClick={()=>moveTimelineClip(selectedTimelineClip.id,-1)}>Move earlier</button><button type="button" className="outline-button" onClick={()=>moveTimelineClip(selectedTimelineClip.id,1)}>Move later</button><button type="button" className="text-button character-remove" onClick={()=>{setTimeline(prev=>prev.filter(c=>c.id!==selectedTimelineClip.id));setSelectedTimelineId("");}}>Remove clip</button></div></div>:<div className="clip-inspector empty-inspector"><p>Select a clip on either track to edit trims, transition, volume, fades and subtitle text.</p></div>}
+                <div className="editor-footer-note"><Check size={14}/> Timeline and clip settings save automatically in this browser. Export creates an EDL JSON for the future render worker.</div>
+              </div>
+            </div>
+            <div className="editor-preview"><div><div className="eyebrow">PROGRAM MONITOR</div><h3>Selected source preview</h3></div>{selectedTimelineClip?.kind==="video"?<video controls src={selectedTimelineClip.url}/>:selectedTimelineClip?.kind==="voice"?<audio controls src={selectedTimelineClip.url}/>:selectedTimelineClip?.kind==="image"?<div className="editor-still"><img src={selectedTimelineClip.url} alt={selectedTimelineClip.label}/></div>:<div className="story-placeholder compact"><p>Select a timeline clip to preview its source media.</p><span>NO CLIP SELECTED</span></div>}</div>
+            <p className="story-note">Editing foundation only: this version stores the edit decision list and previews source assets. It does not yet render a combined MP4, composite transitions, burn subtitles or mix audio. FFmpeg render workers are the next technical milestone.</p>
           </section>
  : <section className="empty-workspace"><div className="empty-icon"><WandSparkles size={25}/></div><div className="eyebrow">COMING INTO FOCUS</div><h2>{active}</h2><p>This workspace is part of the Hifield production roadmap. Phase 1 establishes the studio foundation; this module will become active as the engine grows.</p><button className="outline-button" onClick={() => setActive("Overview")}>Back to overview <ArrowUpRight size={14}/></button></section>}
         </div>
