@@ -1,7 +1,10 @@
 from fastapi import FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
+from pathlib import Path
 from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
-from .schemas import StoryPackageRequest, StudioTaskRequest, GenerationResult
+from .schemas import StoryPackageRequest, StudioTaskRequest, GenerationResult, ImageGenerationRequest
+from .media import generate_image, MediaProviderError
 from .creative_engine import build_story_package
 from .providers import EngineConfigurationError, ModelProviderError
 from .workflows import run_studio_task
@@ -11,6 +14,10 @@ app = FastAPI(
     version="0.1.0",
     description="Hifield's provider-independent creative orchestration API."
 )
+MEDIA_PATH = Path(__file__).resolve().parent.parent / settings.media_dir
+MEDIA_PATH.mkdir(parents=True, exist_ok=True)
+app.mount("/media", StaticFiles(directory=str(MEDIA_PATH)), name="media")
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(settings.cors_origins),
@@ -68,3 +75,13 @@ def run_studio_workflow(request: StudioTaskRequest):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail="Unexpected creative engine failure.") from exc
+
+
+@app.post("/api/v1/media/images")
+def create_image(request: ImageGenerationRequest):
+    try:
+        return generate_image(request.prompt, request.size, request.quality)
+    except EngineConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except MediaProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
