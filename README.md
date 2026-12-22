@@ -339,3 +339,11 @@ The browser preview is a 2D keyframe viewer. There is not yet a real-time 3D vie
 - Saves a native `.blend` project and attempts a binary glTF `.glb` export when the Blender glTF exporter is available.
 - Run: `blender --background --python engine/tools/hifield_blender_character_reconstruct.py -- path/to/character_mesh_manifest.json output_character.blend`.
 - This is procedural stylized reconstruction/blockout, not AI photogrammetry or photorealistic mesh reconstruction. Voxel remeshing can soften detail; automatic weights need inspection; facial controls and costume geometry are starter approximations. Blender runtime and GLB export have not been validated in this repository environment.
+
+
+### Facial Performance & Dialogue Lip Sync
+- `POST /api/v1/projects/{project_id}/facial-animation/generate` creates a project-scoped facial animation JSON timeline from dialogue, requested duration, FPS, expression preset and delivery style.
+- The planner emits per-frame simplified viseme channels (jaw open, mouth wide/round/closed, teeth cue), expression channels (smile, brow raise) and blink cues.
+- `engine/tools/hifield_blender_facial_animation.py` applies the timeline to matching shape keys in a reconstructed Blender character.
+- The character reconstruction script creates starter jaw, mouth-wide, mouth-round, smile and brow shape keys, plus blink keys on eye objects.
+- Timing currently uses estimated grapheme allocation and punctuation pauses. It is not speech recognition, phoneme forced alignment, waveform analysis or audio-driven lip sync. For production synchronization, add a forced-aligner or speech model adapter and align the generated voice take before applying the animation.
