@@ -271,7 +271,7 @@ function App() {
     if (!job.video_url || job.status !== "succeeded" || !job.repair_context) return;
     const assetId = "repair-" + job.job_id;
     if (!timeline.some(clip => clip.assetId === assetId)) {
-      const duration = Number(job.request?.duration_seconds || repairDuration || 5);
+      const duration = Number(job.repair_context.duration_seconds || 5);
       const clip = {
         id: "clip-" + assetId, assetId, label: "Approved repair · " + (job.repair_context.profile_name || "replacement shot"),
         kind: "video", url: job.video_url, track: "V1",
@@ -1024,7 +1024,7 @@ function App() {
                   {repairError&&<div className="engine-error">{repairError}</div>}
                   <p className="story-note">The sampled frame identifies the repair target and timestamp. The provider receives the written repair prompt and canonical identity notes; local frame pixels are not sent as a reference image.</p>
                 </form>}
-                {videoJobs.filter(job=>job.repair_context?.project_id===activeProjectId).length>0&&<div className="repair-job-list"><div className="eyebrow">REPLACEMENT SHOTS</div>{videoJobs.filter(job=>job.repair_context?.project_id===activeProjectId).map(job=><article className="video-job-card" key={job.job_id}><div className="video-job-head"><span className={"job-state "+(job.status||"starting")}>{job.status||"starting"}</span><small>{job.repair_context.profile_name} · {Number(job.repair_context.timestamp_seconds).toFixed(1)}s target</small></div><p>{job.prompt}</p>{job.video_url&&<video className="generated-video" controls preload="metadata" src={job.video_url}/ >}{job.error&&<div className="engine-error">{job.error}</div>}{job.status==="succeeded"&&<button className="primary-button" type="button" disabled={job.repair_approved} onClick={()=>approveRepairToTimeline(job)}>{job.repair_approved?"Approved · in Film Editor":"Approve replacement & add to timeline"}</button>}</article>)}</div>}
+                {videoJobs.filter(job=>job.repair_context?.project_id===activeProjectId).length>0&&<div className="repair-job-list"><div className="eyebrow">REPLACEMENT SHOTS</div>{videoJobs.filter(job=>job.repair_context?.project_id===activeProjectId).map(job=><article className="video-job-card" key={job.job_id}><div className="video-job-head"><span className={"job-state "+(job.status||"starting")}>{job.status||"starting"}</span><small>{job.repair_context.profile_name} · {Number(job.repair_context.timestamp_seconds).toFixed(1)}s target</small></div><p>{job.prompt}</p>{job.video_url&&<video className="generated-video" controls preload="metadata" src={job.video_url}/>}{job.error&&<div className="engine-error">{job.error}</div>}{job.status==="succeeded"&&<button className="primary-button" type="button" disabled={job.repair_approved} onClick={()=>approveRepairToTimeline(job)}>{job.repair_approved?"Approved · in Film Editor":"Approve replacement & add to timeline"}</button>}</article>)}</div>}
               </div>}
               {continuityScanHistory.length>0&&<div className="visual-method"><span>PROJECT SCAN HISTORY</span>{continuityScanHistory.slice(0,10).map(scan=><p key={scan.scan_id}>{new Date(scan.created_at*1000).toLocaleString()} · {scan.flagged_comparisons} flags · {scan.overall_status.replaceAll("_"," ")}</p>)}</div>}
             </div>
