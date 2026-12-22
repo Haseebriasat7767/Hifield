@@ -530,7 +530,7 @@ def retarget_project_motion(project_id: str, request: MotionRetargetRequest):
     try:
         return retarget_performance_report(
             project_id, request.performance_id,
-            request.target_proportions, request.subject_index
+            request.target_proportions, request.subject_index, request.smoothing_window
         )
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
