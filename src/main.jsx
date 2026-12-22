@@ -1257,7 +1257,7 @@ function App() {
                     {characterMesh&&<div className="supervisor-report">
                       <div className="supervisor-summary"><div><span>MESH PARTS</span><b>{characterMesh.part_count}</b></div><div><span>BINDING</span><b>ARMATURE</b></div><div><span>STYLE</span><b>{characterMesh.style}</b></div></div>
                       <p>{characterMesh.character_name} · per-segment vertex groups · Armature modifiers.</p>
-                      <div className="animation-export-links"><a className="text-button" href={apiBase+characterMesh.mesh_manifest_url} target="_blank" rel="noreferrer">Download character mesh manifest</a><a className="text-button" href="https://raw.githubusercontent.com/Haseebriasat7767/Hifield/main/engine/tools/hifield_blender_character_import.py" target="_blank" rel="noreferrer">Get Blender character builder</a></div>
+                      <div className="animation-export-links"><a className="text-button" href={apiBase+characterMesh.mesh_manifest_url} target="_blank" rel="noreferrer">Download character mesh manifest</a><a className="text-button" href="https://raw.githubusercontent.com/Haseebriasat7767/Hifield/main/engine/tools/hifield_blender_character_import.py" target="_blank" rel="noreferrer">Get Blender character builder</a><a className="text-button" href="https://raw.githubusercontent.com/Haseebriasat7767/Hifield/main/engine/tools/hifield_blender_character_reconstruct.py" target="_blank" rel="noreferrer">Get unified mesh + auto-skinning builder</a></div>
                       <p className="story-note">{(characterMesh.limitations||[]).join(" ")}</p>
                     </div>}
                   </div>
