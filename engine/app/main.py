@@ -14,7 +14,8 @@ from .workflows import run_studio_task
 from .render import submit_render, get_render_status, retry_render, start_render_worker, RenderError
 from .render_schemas import RenderRequest
 from .projects import initialize_projects, create_project, list_projects, get_project, update_project, delete_project, add_asset, list_assets, get_workspace, save_workspace, initialize_continuity, list_continuity_facts, create_continuity_fact, update_continuity_fact, delete_continuity_fact, continuity_context
-from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate
+from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest
+from .visual_consistency import compare_visuals, VisualComparisonError
 
 app = FastAPI(
     title="Hifield Engine API",
@@ -277,3 +278,11 @@ def remove_continuity(project_id: str, fact_id: str):
         return delete_continuity_fact(project_id, fact_id)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Continuity fact not found.") from exc
+
+
+@app.post("/api/v1/visual/compare")
+def compare_visual_consistency(request: VisualCompareRequest):
+    try:
+        return compare_visuals(request.reference_url, request.candidate_url, request.entity_name)
+    except VisualComparisonError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
