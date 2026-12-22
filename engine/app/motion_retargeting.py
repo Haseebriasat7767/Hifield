@@ -37,12 +37,14 @@ def _safe_project_id(project_id):
 
 def retarget_performance_report(project_id: str, performance_id: str,
                                 target_proportions: dict | None = None,
-                                subject_index: int = 0) -> dict:
+                                subject_index: int = 0, smoothing_window: int = 1) -> dict:
     _safe_project_id(project_id)
     if not re.fullmatch(r"[a-f0-9]{32}",str(performance_id)):
         raise MotionRetargetError("Invalid performance report identifier.")
     if not 0 <= subject_index <= 30:
         raise MotionRetargetError("subject_index must be between 0 and 30.")
+    if smoothing_window not in (1, 3, 5):
+        raise MotionRetargetError("smoothing_window must be 1, 3, or 5.")
     base=(Path(__file__).resolve().parent.parent/settings.media_dir/"performance_reports"/project_id).resolve()
     source=(base/(performance_id+".json")).resolve()
     if base not in source.parents or not source.is_file():
@@ -112,11 +114,28 @@ def retarget_performance_report(project_id: str, performance_id: str,
                        "source_joint_angles_degrees":person.get("joint_angles_degrees",{})})
     if not frames:
         raise MotionRetargetError("No usable poses found for this subject. Choose a detected subject index or analyze a clearer clip.")
+    # Moving-average smoothing across sampled keyframes. Keep window=1 for
+    # montage footage because source reports do not yet include a cut map.
+    if smoothing_window > 1 and len(frames) > 2:
+        radius=smoothing_window//2
+        smoothed=[]
+        for index, frame in enumerate(frames):
+            updated={name:(dict(point) if point else None) for name,point in frame["joints"].items()}
+            for name, point in frame["joints"].items():
+                if point is None:
+                    continue
+                neighbors=[frames[j]["joints"].get(name) for j in range(max(0,index-radius),min(len(frames),index+radius+1))]
+                neighbors=[item for item in neighbors if item is not None]
+                if neighbors:
+                    updated[name]["x"]=round(sum(item["x"] for item in neighbors)/len(neighbors),5)
+                    updated[name]["y"]=round(sum(item["y"] for item in neighbors)/len(neighbors),5)
+            smoothed.append({**frame,"joints":updated})
+        frames=smoothed
     animation_id=uuid.uuid4().hex
     result={"animation_id":animation_id,"project_id":project_id,"source_performance_id":performance_id,
         "created_at":datetime.now(timezone.utc).isoformat(),"format":"hifield_2d_skeletal_animation_v1",
         "coordinate_space":"normalized 2D image coordinates; origin at top-left",
-        "subject_index":subject_index,"joint_names":JOINT_NAMES,"target_proportion_scales":scales,
+        "subject_index":subject_index,"joint_names":JOINT_NAMES,"target_proportion_scales":scales,"smoothing_window":smoothing_window,
         "frames":frames,"keyframe_count":len(frames),"source_frames_skipped":missing,
         "interpolation":"linear interpolation between sampled keyframes; do not interpolate across shot cuts",
         "rig_binding":{"status":"unbound","note":"Bind these named 2D joints to a compatible 2D puppet/rig. A target rig adapter is required for a specific animation package."},
