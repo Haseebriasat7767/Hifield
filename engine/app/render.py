@@ -12,6 +12,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
+from .render_queue import initialize_queue, create_job, get_job, update_job, claim_next_job, retry_job
 from urllib.parse import urlsplit
 
 from .config import settings
@@ -55,17 +56,11 @@ def _job_path(job_id: str) -> Path:
 
 
 def _write_job(job: dict) -> None:
-    path = _job_path(job["job_id"])
-    temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps(job, indent=2), encoding="utf-8")
-    temp.replace(path)
+    update_job(job)
 
 
 def _read_job(job_id: str) -> dict:
-    path = _job_path(job_id)
-    if not path.exists():
-        raise FileNotFoundError("Render job not found.")
-    return json.loads(path.read_text(encoding="utf-8"))
+    return get_job(job_id)
 
 
 def _srt_time(seconds: float) -> str:
@@ -195,8 +190,37 @@ def _run_render(job_id: str, edl: dict, title: str, width: int, height: int, fps
         job.update({"status": "failed", "message": str(exc)[:2000]})
     finally:
         _write_job(job)
-        with _LOCK:
-            _ACTIVE.discard(job_id)
+
+
+def _worker_loop() -> None:
+    initialize_queue()
+    while True:
+        item = claim_next_job()
+        if item is None:
+            time.sleep(max(0.2, settings.render_poll_interval))
+            continue
+        payload = item["payload"]
+        _run_render(item["job_id"], payload["edl"], payload["title"], payload["width"], payload["height"], payload["fps"])
+
+
+_WORKER_THREAD = None
+_WORKER_START_LOCK = threading.Lock()
+
+
+def start_render_worker() -> None:
+    global _WORKER_THREAD
+    with _WORKER_START_LOCK:
+        if _WORKER_THREAD and _WORKER_THREAD.is_alive():
+            return
+        initialize_queue()
+        _WORKER_THREAD = threading.Thread(target=_worker_loop, name="hifield-render-worker", daemon=True)
+        _WORKER_THREAD.start()
+
+
+def retry_render(job_id: str) -> dict:
+    if not retry_job(job_id):
+        raise RenderError("This render cannot be retried. It must be failed and below the retry limit.")
+    return get_job(job_id)
 
 
 def submit_render(edl: dict, title: str = "Hifield Film", width: int = 1920, height: int = 1080, fps: int = 24) -> dict:
@@ -207,16 +231,10 @@ def submit_render(edl: dict, title: str = "Hifield Film", width: int = 1920, hei
         raise RenderError("Choose a supported output profile: 720p/1080p at 24, 25 or 30 fps.")
     if len(title) > 160:
         raise RenderError("Film title is too long.")
-    with _LOCK:
-        if len(_ACTIVE) >= settings.render_max_workers:
-            raise RenderError("Render capacity is busy. Try again when another render finishes.")
-        job_id = uuid.uuid4().hex
-        job = {"job_id": job_id, "title": title, "status": "queued", "progress": 0, "message": "Render queued.", "output_url": None, "created_at": time.time()}
-        _write_job(job)
-        _ACTIVE.add(job_id)
-    thread = threading.Thread(target=_run_render, args=(job_id, edl, title, width, height, fps), daemon=True)
-    thread.start()
-    return job
+    job_id = uuid.uuid4().hex
+    job = {"job_id": job_id, "title": title, "status": "queued", "progress": 0, "message": "Render queued.", "output_url": None, "created_at": time.time()}
+    payload = {"edl": edl, "title": title, "width": width, "height": height, "fps": fps}
+    return create_job(job, payload)
 
 
 def get_render_status(job_id: str) -> dict:
