@@ -323,3 +323,11 @@ The browser preview is a 2D keyframe viewer. There is not yet a real-time 3D vie
 - Character Mesh API creates a low-poly body-blockout manifest from a saved humanoid rig, with one ellipsoid segment per deform bone and a starter facial-control schema.
 - Blender helper `engine/tools/hifield_blender_character_import.py` builds an armature plus mesh segments and binds each segment to its matching bone using vertex groups and Armature modifiers.
 - This is a rigidly weighted mannequin/blockout workflow, not photorealistic character generation or production smooth skinning. Facial controls are declared but not yet implemented as working shape keys; detailed hands, clothing, hair and eyes are future work.
+
+
+### Advanced Character Creator (concept-to-canon)
+- Project-scoped Character Creator endpoint composes a controlled turnaround prompt and calls the configured Images API adapter.
+- Generated concept image is saved under the media library and registered as an active `character` visual identity profile, making it available to Hifield's continuity and cross-shot identity tools.
+- Frontend includes character name, description, visual style, costume and palette controls, plus a preview of the generated reference.
+- Requires the configured image provider credentials and model. Image generation may produce imperfect view-to-view consistency; review the reference before treating it as final canon.
+- Output is a 2D design reference, not a reconstructed 3D mesh. A separate mesh reconstruction, topology, facial geometry and production skinning pipeline is still required.
