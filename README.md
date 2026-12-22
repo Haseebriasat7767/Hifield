@@ -317,3 +317,9 @@ The browser preview is a 2D keyframe viewer. There is not yet a real-time 3D vie
 - The workspace displays the generated bone hierarchy and links to the manifest JSON and Blender importer at `engine/tools/hifield_blender_rig_import.py`.
 - Blender importer usage: `blender --background --python engine/tools/hifield_blender_rig_import.py -- rig_manifest.json`. It creates an armature in rest pose.
 - This stage does not create or skin a character mesh, infer depth from 2D footage, solve inverse kinematics, animate fingers/facial controls, or export a production FBX/glTF character. 2D-to-3D motion requires depth estimation and calibration; the current Z coordinates are neutral rest-pose assumptions. The joint limits are starter values, not validated anatomical constraints.
+
+
+### Procedural Character Mesh & Skinning Blockout
+- Character Mesh API creates a low-poly body-blockout manifest from a saved humanoid rig, with one ellipsoid segment per deform bone and a starter facial-control schema.
+- Blender helper `engine/tools/hifield_blender_character_import.py` builds an armature plus mesh segments and binds each segment to its matching bone using vertex groups and Armature modifiers.
+- This is a rigidly weighted mannequin/blockout workflow, not photorealistic character generation or production smooth skinning. Facial controls are declared but not yet implemented as working shape keys; detailed hands, clothing, hair and eyes are future work.
