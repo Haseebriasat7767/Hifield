@@ -107,3 +107,93 @@ def scan_video(video_url, profiles, sample_interval=2, threshold=65):
     except subprocess.CalledProcessError as exc:
         detail=(exc.stderr or "FFmpeg failed")[-1000:]
         raise VideoContinuityError("FFmpeg could not extract frames: "+detail) from exc
+
+
+def prepare_repair_references(video_url, timestamp, profile_id, profile_reference_url, public_base_url):
+    """Extract a short editable source segment plus boundary stills for Kling Omni."""
+    source = _video_path(video_url)
+    duration = _duration(source)
+    clip_duration = min(8.0, duration)
+    start = max(0.0, min(float(timestamp) - clip_duration / 2, duration - clip_duration))
+    end = start + clip_duration
+    ffmpeg = shutil.which(settings.ffmpeg_path) or shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise VideoContinuityError("FFmpeg is required to prepare model-specific repair references.")
+    repair_id = uuid.uuid4().hex
+    root = (MEDIA_ROOT / "repair_inputs" / repair_id).resolve()
+    root.mkdir(parents=True, exist_ok=False)
+    video_path = root / "source_segment.mp4"
+    try:
+        subprocess.run([ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{start:.3f}", "-i", str(source), "-t", f"{clip_duration:.3f}", "-an", "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-movflags", "+faststart", str(video_path)], capture_output=True, text=True, timeout=180, check=True)
+        points = [max(0.0, start - 0.5), min(duration, end + 0.5)]
+        still_urls = []
+        for index, point in enumerate(points):
+            still = root / f"neighbor_{index + 1}.jpg"
+            subprocess.run([ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{point:.3f}", "-i", str(source), "-frames:v", "1", "-vf", "scale=1024:1024:force_original_aspect_ratio=decrease", str(still)], capture_output=True, text=True, timeout=45, check=True)
+            still_urls.append("/media/repair_inputs/" + repair_id + "/" + still.name)
+        video_ref = "/media/repair_inputs/" + repair_id + "/" + video_path.name
+        # The flagged scan frame is a useful additional reference, but the edited source
+        # segment itself is the motion/base input.
+        return {
+            "reference_video_url": public_base_url + video_ref,
+            "reference_image_urls": [public_base_url + profile_reference_url, *[public_base_url + u for u in still_urls]],
+            "source_segment_url": video_ref,
+            "neighbor_frame_urls": still_urls,
+            "segment_start_seconds": round(start, 3),
+            "segment_duration_seconds": round(clip_duration, 3),
+        }
+    except subprocess.TimeoutExpired as exc:
+        raise VideoContinuityError("Preparing repair reference footage timed out.") from exc
+    except subprocess.CalledProcessError as exc:
+        raise VideoContinuityError("Could not extract the source segment and neighboring reference frames.") from exc
+
+
+def evaluate_replacement_video(video_url, profiles, neighbor_reference_urls=None, threshold=65):
+    """Screen replacement frames against canonical identities and original neighboring context."""
+    path = _video_path(video_url)
+    duration = _duration(path)
+    ffmpeg = shutil.which(settings.ffmpeg_path) or shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise VideoContinuityError("FFmpeg is required to evaluate replacement footage.")
+    scan_id = uuid.uuid4().hex
+    folder = (MEDIA_ROOT / "continuity_frames" / ("repair_" + scan_id)).resolve()
+    folder.mkdir(parents=True, exist_ok=False)
+    samples = sorted(set([0.25, duration / 2, max(0.0, duration - 0.25)]))
+    frames = []
+    for i, point in enumerate(samples):
+        target = folder / f"frame_{i:02d}.jpg"
+        try:
+            subprocess.run([ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{point:.3f}", "-i", str(path), "-frames:v", "1", "-vf", "scale=640:640:force_original_aspect_ratio=decrease", str(target)], capture_output=True, text=True, timeout=45, check=True)
+        except Exception as exc:
+            raise VideoContinuityError("Could not extract replacement evaluation frames.") from exc
+        frames.append((point, "/media/continuity_frames/repair_" + scan_id + "/" + target.name))
+    identity_results = []
+    for point, frame_url in frames:
+        for profile in profiles:
+            if profile.get("status") != "active":
+                continue
+            try:
+                report = compare_visuals(profile["reference_image_url"], frame_url, profile["name"])
+                identity_results.append({"timestamp_seconds": round(point, 2), "profile_id": profile["profile_id"], "entity_name": profile["name"], "similarity_score": report["similarity_score"], "verdict": report["verdict"]})
+            except VisualComparisonError as exc:
+                identity_results.append({"timestamp_seconds": round(point, 2), "profile_id": profile["profile_id"], "entity_name": profile["name"], "error": str(exc)})
+    boundary_results = []
+    refs = neighbor_reference_urls or []
+    if refs:
+        for idx, (point, frame_url) in enumerate((frames[0], frames[-1])):
+            ref_url = refs[min(idx, len(refs)-1)]
+            try:
+                report = compare_visuals(ref_url, frame_url, "Neighboring footage boundary")
+                boundary_results.append({"boundary": "opening" if idx == 0 else "closing", "similarity_score": report["similarity_score"], "verdict": report["verdict"], "reference_url": ref_url, "candidate_url": frame_url})
+            except VisualComparisonError as exc:
+                boundary_results.append({"boundary": "opening" if idx == 0 else "closing", "error": str(exc)})
+    scores = [x["similarity_score"] for x in identity_results if "similarity_score" in x]
+    flagged = [x for x in identity_results if x.get("similarity_score", 100) < threshold]
+    return {
+        "evaluation_id": scan_id, "replacement_video_url": video_url, "frames_sampled": len(frames),
+        "identity_checks": identity_results, "neighbor_boundary_checks": boundary_results,
+        "average_identity_similarity": round(sum(scores)/len(scores), 1) if scores else None,
+        "flagged_identity_checks": len(flagged),
+        "status": "review_required" if flagged or not scores else "screened",
+        "limitations": ["Perceptual hash and coarse colour similarity are screening signals, not semantic face/object recognition.", "Neighbor boundary similarity is not a substitute for motion-aware temporal analysis.", "Human approval remains required."]
+    }
