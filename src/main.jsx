@@ -46,6 +46,10 @@ function App() {
   const [storyTone, setStoryTone] = useState("Atmospheric");
   const [storyFormat, setStoryFormat] = useState("Feature film");
   const [storyBrief, setStoryBrief] = useState(null);
+  const [engineResult, setEngineResult] = useState(() => { try { return JSON.parse(localStorage.getItem("hifield-engine-story")) || null; } catch { return null; } });
+  const [engineLoading, setEngineLoading] = useState(false);
+  const [engineError, setEngineError] = useState("");
+  const [engineHealth, setEngineHealth] = useState("unknown");
   const [screenplayMode, setScreenplayMode] = useState(false);
   const [leadName, setLeadName] = useState("");
   const [leadGoal, setLeadGoal] = useState("");
@@ -55,6 +59,26 @@ function App() {
   useEffect(() => { try { if (outline) localStorage.setItem("hifield-screenplay", JSON.stringify(outline)); } catch {} }, [outline]);
 
   const filtered = useMemo(() => projects.filter(p => p.title.toLowerCase().includes(query.toLowerCase())), [projects, query]);
+
+  async function generateStoryPackage() {
+    if (storyPremise.trim().length < 10) { setEngineError("Please describe your story in at least 10 characters."); return; }
+    setEngineLoading(true); setEngineError(""); setEngineResult(null);
+    try {
+      const base = (import.meta.env.VITE_HIFIELD_API_URL || "http://localhost:8000").replace(/\\/$/, "");
+      const response = await fetch(`${base}/api/v1/story/package`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ premise: storyPremise.trim(), genre: storyGenre, format: storyFormat, tone: storyTone, target_audience: "General audience", language: "English", duration_minutes: storyFormat === "Short film" ? 15 : 100, creative_constraints: [], characters: [], include_screenplay_sample: true }) });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || `Engine request failed (${response.status}).`);
+      setEngineResult(payload.content); localStorage.setItem("hifield-engine-story", JSON.stringify(payload.content));
+      setStoryBrief({ premise: storyPremise.trim(), genre: storyGenre, tone: storyTone, format: storyFormat });
+      setToast("Hifield generated a story package.");
+    } catch (error) { setEngineError(error.message || "Could not connect to Hifield Engine."); }
+    finally { setEngineLoading(false); }
+  }
+
+  useEffect(() => {
+    const base = (import.meta.env.VITE_HIFIELD_API_URL || "http://localhost:8000").replace(/\\/$/, "");
+    fetch(`${base}/health`).then(r => r.ok ? r.json() : Promise.reject()).then(data => setEngineHealth(data.provider_configured ? "ready" : "needs-key")).catch(() => setEngineHealth("offline"));
+  }, []);
 
   function createProject(e) {
     e.preventDefault();
@@ -155,7 +179,7 @@ function App() {
           </> : active === "My projects" ? <section className="projects-view"><div className="projects-toolbar"><div><h2>All projects</h2><p>Keep every story and production in one place.</p></div><button className="primary-button" onClick={() => setShowCreate(true)}><Plus size={16}/> New project</button></div><div className="project-grid">{filtered.map(project => <ProjectCard key={project.id} project={project} onOpen={() => setToast(`Opened ${project.title}`)}/>) }<button className="add-project-card" onClick={() => setShowCreate(true)}><div className="add-circle"><Plus size={19}/></div><b>Create a new project</b><span>Start with an idea, build a film.</span></button></div></section> : active === "Story architect" && !screenplayMode ? <section className="story-workspace">
             <div className="story-intro"><div><div className="eyebrow">01 / STORY DEVELOPMENT</div><h2>Every great film begins with an idea.</h2><p>Shape the foundations of your story before moving into characters, scenes and production.</p></div><div className="story-orb"><BookOpen size={32}/></div></div>
             <div className="story-layout">
-              <form className="story-form" onSubmit={e => {e.preventDefault();setStoryBrief({premise:storyPremise.trim(),genre:storyGenre,tone:storyTone,format:storyFormat});}}>
+              <form className="story-form" onSubmit={e => {e.preventDefault();generateStoryPackage();}}>
                 <div className="story-form-heading"><span>YOUR STORY DNA</span><span className="draft-pill">DRAFT WORKSPACE</span></div>
                 <label>THE CORE IDEA<textarea required rows={6} value={storyPremise} onChange={e => setStoryPremise(e.target.value)} placeholder="What happens in your story? Describe the world, the conflict, or even a single image that sparked your imagination..."/></label>
                 <div className="story-fields"><label>GENRE<select value={storyGenre} onChange={e => setStoryGenre(e.target.value)}><option>Science fiction</option><option>Action thriller</option><option>Fantasy</option><option>Drama</option><option>Horror</option><option>Adventure</option><option>Romance</option><option>Documentary</option></select></label><label>FORMAT<select value={storyFormat} onChange={e => setStoryFormat(e.target.value)}><option>Feature film</option><option>Short film</option><option>Series pilot</option><option>Mini-series</option></select></label></div>
@@ -166,7 +190,7 @@ function App() {
               <div className="story-preview">
                 <div className="story-preview-top"><div><div className="eyebrow">THE CREATIVE BLUEPRINT</div><h3>{storyBrief ? "Your story brief" : "Your story will take shape here"}</h3></div><span className="preview-number">01</span></div>
                 {storyBrief ? <div className="brief-result"><div className="brief-tags"><span>{storyBrief.genre}</span><span>{storyBrief.format}</span><span>{storyBrief.tone}</span></div><h4>Premise</h4><p>{storyBrief.premise}</p><div className="brief-divider"/><h4>Development pillars</h4><div className="brief-pillar"><b>01 / THE WORLD</b><span>Define the rules, setting and visual identity of this story.</span></div><div className="brief-pillar"><b>02 / THE CENTRAL CONFLICT</b><span>Identify what stands in the protagonist's way and what is at stake.</span></div><div className="brief-pillar"><b>03 / THE EMOTIONAL JOURNEY</b><span>Decide how the lead character changes by the final scene.</span></div><div className="brief-divider"/><button className="outline-button" type="button" onClick={() => {setStoryBrief(null);setToast("Brief cleared.");}}>Clear brief</button></div> : <div className="story-placeholder"><div className="placeholder-mark"><WandSparkles size={24}/></div><p>Your premise, genre and creative direction will be gathered into a working brief here.</p><div className="placeholder-lines"><i/><i/><i/></div><span>READY WHEN YOU ARE</span></div>}
-                <div className="story-preview-foot"><span><span className="status-dot"/> WORKSPACE READY</span><span>HIFIELD / STORY 001</span></div>
+                <div className="story-preview-foot"><span><span className="status-dot"/> WORKSPACE READY</span><span>HIFIELD / STORY 001</span></div>\n                {engineResult && <div className="engine-output"><div className="engine-output-head"><div><div className="eyebrow">ENGINE OUTPUT</div><h3>{engineResult.working_title || "Generated story package"}</h3></div><button className="outline-button" type="button" onClick={() => { navigator.clipboard?.writeText(JSON.stringify(engineResult, null, 2)); setToast("Story package copied."); }}>Copy JSON</button></div><p className="engine-logline">{engineResult.logline}</p><div className="engine-output-scroll"><pre>{JSON.stringify(engineResult, null, 2)}</pre></div></div> }
                 <button className="outline-button screenplay-launch" type="button" onClick={() => setScreenplayMode(v => !v)}><Film size={14}/>{screenplayMode ? "Back to story brief" : "Open screenplay room"} <ArrowUpRight size={13}/></button>
               </div>
             </div>
