@@ -83,3 +83,9 @@ class ShotRepairRequest(BaseModel):
     prompt: str = Field(min_length=8, max_length=3900)
     duration_seconds: int = Field(default=5, ge=3, le=15)
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
+
+
+class ShotRepairEvaluationRequest(BaseModel):
+    scan_id: str = Field(min_length=1, max_length=100)
+    profile_id: str = Field(min_length=1, max_length=100)
+    replacement_video_url: str = Field(min_length=8, max_length=2000)
