@@ -1,0 +1,99 @@
+"""Project-scoped visual identity profiles and comparison history."""
+import json, sqlite3, time, uuid
+from pathlib import Path
+from .config import settings
+from .visual_consistency import _resolve_media
+
+DB_PATH=(Path(__file__).resolve().parent.parent / settings.project_db).resolve()
+
+class VisualProfileError(ValueError): pass
+
+def _db():
+    conn=sqlite3.connect(str(DB_PATH),timeout=30)
+    conn.row_factory=sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA busy_timeout=30000")
+    return conn
+
+def initialize_visual_profiles():
+    with _db() as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS visual_identity_profiles(
+          profile_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, entity_type TEXT NOT NULL,
+          name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', reference_image_url TEXT NOT NULL,
+          visual_attributes TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'active',
+          version INTEGER NOT NULL DEFAULT 1, created_at REAL NOT NULL, updated_at REAL NOT NULL,
+          FOREIGN KEY(project_id) REFERENCES projects(project_id) ON DELETE CASCADE)""")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_visual_profiles_project ON visual_identity_profiles(project_id,status,entity_type)")
+        db.execute("""CREATE TABLE IF NOT EXISTS visual_identity_checks(
+          check_id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, project_id TEXT NOT NULL,
+          candidate_image_url TEXT NOT NULL, similarity_score REAL NOT NULL, verdict TEXT NOT NULL,
+          report TEXT NOT NULL, created_at REAL NOT NULL,
+          FOREIGN KEY(profile_id) REFERENCES visual_identity_profiles(profile_id) ON DELETE CASCADE,
+          FOREIGN KEY(project_id) REFERENCES projects(project_id) ON DELETE CASCADE)""")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_visual_checks_profile ON visual_identity_checks(profile_id,created_at DESC)")
+
+def _profile(row):
+    item=dict(row); item["visual_attributes"]=json.loads(item["visual_attributes"]); return item
+
+def list_visual_profiles(project_id):
+    with _db() as db:
+        if not db.execute("SELECT 1 FROM projects WHERE project_id=?",(project_id,)).fetchone(): raise FileNotFoundError("Project not found.")
+        rows=db.execute("SELECT * FROM visual_identity_profiles WHERE project_id=? ORDER BY entity_type,name",(project_id,)).fetchall()
+    return [_profile(x) for x in rows]
+
+def create_visual_profile(project_id,payload):
+    _resolve_media(payload["reference_image_url"])
+    now=time.time(); profile_id=uuid.uuid4().hex
+    with _db() as db:
+        if not db.execute("SELECT 1 FROM projects WHERE project_id=?",(project_id,)).fetchone(): raise FileNotFoundError("Project not found.")
+        exists=db.execute("SELECT 1 FROM visual_identity_profiles WHERE project_id=? AND entity_type=? AND lower(name)=lower(?) AND status='active'",(project_id,payload["entity_type"],payload["name"])).fetchone()
+        if exists: raise VisualProfileError("An active identity profile with this type and name already exists.")
+        db.execute("""INSERT INTO visual_identity_profiles(profile_id,project_id,entity_type,name,description,reference_image_url,visual_attributes,status,version,created_at,updated_at)
+          VALUES(?,?,?,?,?,?,?,'active',1,?,?)""",(profile_id,project_id,payload["entity_type"],payload["name"],payload.get("description",""),payload["reference_image_url"],json.dumps(payload.get("visual_attributes",{})),now,now))
+        row=db.execute("SELECT * FROM visual_identity_profiles WHERE profile_id=?",(profile_id,)).fetchone()
+    return _profile(row)
+
+def get_visual_profile(project_id,profile_id):
+    with _db() as db:
+        row=db.execute("SELECT * FROM visual_identity_profiles WHERE project_id=? AND profile_id=?",(project_id,profile_id)).fetchone()
+    if row is None: raise FileNotFoundError("Visual identity profile not found.")
+    return _profile(row)
+
+def update_visual_profile(project_id,profile_id,payload):
+    allowed={"name","description","reference_image_url","visual_attributes","status"}
+    fields={k:v for k,v in payload.items() if k in allowed and v is not None}
+    if "reference_image_url" in fields: _resolve_media(fields["reference_image_url"])
+    if "visual_attributes" in fields: fields["visual_attributes"]=json.dumps(fields["visual_attributes"])
+    fields["version_increment"]=None
+    with _db() as db:
+        row=db.execute("SELECT * FROM visual_identity_profiles WHERE project_id=? AND profile_id=?",(project_id,profile_id)).fetchone()
+        if row is None: raise FileNotFoundError("Visual identity profile not found.")
+        if not fields: return _profile(row)
+        fields.pop("version_increment")
+        assignments=", ".join(f"{k}=?" for k in fields)
+        db.execute(f"UPDATE visual_identity_profiles SET {assignments},version=version+1,updated_at=? WHERE project_id=? AND profile_id=?",
+          [*fields.values(),time.time(),project_id,profile_id])
+        updated=db.execute("SELECT * FROM visual_identity_profiles WHERE profile_id=?",(profile_id,)).fetchone()
+    return _profile(updated)
+
+def delete_visual_profile(project_id,profile_id):
+    with _db() as db:
+        cur=db.execute("DELETE FROM visual_identity_profiles WHERE project_id=? AND profile_id=?",(project_id,profile_id))
+        if cur.rowcount!=1: raise FileNotFoundError("Visual identity profile not found.")
+    return {"profile_id":profile_id,"deleted":True}
+
+def save_visual_check(project_id,profile_id,candidate_url,report):
+    now=time.time(); check_id=uuid.uuid4().hex
+    with _db() as db:
+        db.execute("""INSERT INTO visual_identity_checks(check_id,profile_id,project_id,candidate_image_url,similarity_score,verdict,report,created_at)
+          VALUES(?,?,?,?,?,?,?,?)""",(check_id,profile_id,project_id,candidate_url,report["similarity_score"],report["verdict"],json.dumps(report),now))
+    return {"check_id":check_id,"profile_id":profile_id,"project_id":project_id,"candidate_image_url":candidate_url,"similarity_score":report["similarity_score"],"verdict":report["verdict"],"report":report,"created_at":now}
+
+def list_visual_checks(project_id,profile_id=None):
+    with _db() as db:
+        if not db.execute("SELECT 1 FROM projects WHERE project_id=?",(project_id,)).fetchone(): raise FileNotFoundError("Project not found.")
+        if profile_id:
+            rows=db.execute("SELECT * FROM visual_identity_checks WHERE project_id=? AND profile_id=? ORDER BY created_at DESC LIMIT 100",(project_id,profile_id)).fetchall()
+        else:
+            rows=db.execute("SELECT * FROM visual_identity_checks WHERE project_id=? ORDER BY created_at DESC LIMIT 100",(project_id,)).fetchall()
+    return [{**dict(x),"report":json.loads(x["report"])} for x in rows]
