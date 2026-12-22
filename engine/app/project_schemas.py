@@ -144,3 +144,10 @@ class FacialAnimationRequest(BaseModel):
     fps: Literal[12, 24, 30] = 12
     emotion: Literal["neutral", "happy", "sad", "angry", "fearful", "surprised"] = "neutral"
     delivery: Literal["whisper", "natural", "projected", "shout", "singing"] = "natural"
+
+
+class AudioAlignedFacialAnimationRequest(BaseModel):
+    character_name: str = Field(min_length=1, max_length=120)
+    audio_url: str = Field(min_length=8, max_length=500)
+    fps: Literal[12, 24, 30] = 24
+    emotion: Literal["neutral", "happy", "sad", "angry", "fearful", "surprised"] = "neutral"
