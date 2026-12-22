@@ -4,7 +4,7 @@ Builds a unified voxel-remeshed body from a Hifield humanoid rig + mesh manifest
 adds starter facial geometry and shape keys, and uses Blender automatic weights.
 
 Run:
-  blender --background --python hifield_blender_character_reconstruct.py -- mesh_manifest.json
+  blender --background --python hifield_blender_character_reconstruct.py -- mesh_manifest.json output_character.blend
 
 Requires Blender 3.6+ with the built-in Remesh and Armature operators.
 This is a stylized production blockout, not photorealistic neural reconstruction.
@@ -55,7 +55,9 @@ def bind_rigid(obj, arm, bone_name):
 def main():
     args = sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
     if not args: raise SystemExit("Pass a Hifield character mesh manifest JSON after --")
-    data = json.loads(Path(args[0]).expanduser().resolve().read_text(encoding="utf-8"))
+    manifest_path = Path(args[0]).expanduser().resolve()
+    output_path = Path(args[1]).expanduser().resolve() if len(args) > 1 else manifest_path.with_name("hifield_character.blend")
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
     if data.get("format") != "hifield_character_mesh_v1":
         raise SystemExit("Unsupported Hifield mesh manifest.")
     rig = data.get("rig") or {}
@@ -168,7 +170,15 @@ def main():
         bind_rigid(jacket,arm,"spine")
 
     arm.select_set(True); bpy.context.view_layer.objects.active=arm
+    bpy.ops.wm.save_as_mainfile(filepath=str(output_path))
+    glb_path = output_path.with_suffix(".glb")
+    try:
+        bpy.ops.export_scene.gltf(filepath=str(glb_path), export_format="GLB")
+        print("GLB exported:", glb_path)
+    except Exception as exc:
+        print("GLB export unavailable in this Blender build:", exc)
     print("Hifield character blockout created: unified body, auto weights, face starter, costume shell.")
+    print("Blend project saved:", output_path)
     print("Note: stylized base mesh only; refine topology, skinning, facial shapes and materials before production.")
 
 if __name__ == "__main__":
