@@ -56,7 +56,7 @@ cp .env.example .env
 Edit `engine/.env` and set:
 - `HIFIELD_API_BASE`: provider API base URL, ending before `/chat/completions`
 - `HIFIELD_API_KEY`: secret API key
-- ``HIFIELD_MODEL`: model identifier supported by that provider
+- `HIFIELD_MODEL`: model identifier supported by that provider
 - `HIFIELD_IMAGE_MODEL`: image model supported by the configured Images API (default `gpt-image-1`)
 - `HIFIELD_CORS_ORIGINS`: comma-separated frontend origins
 
