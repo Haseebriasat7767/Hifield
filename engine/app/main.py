@@ -30,6 +30,7 @@ app.mount("/media", StaticFiles(directory=str(MEDIA_PATH)), name="media")
 def start_background_workers():
     initialize_projects()
     initialize_continuity()
+    initialize_visual_profiles()
     start_render_worker()
 
 
