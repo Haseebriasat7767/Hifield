@@ -13,6 +13,8 @@ from .providers import EngineConfigurationError, ModelProviderError
 from .workflows import run_studio_task
 from .render import submit_render, get_render_status, retry_render, start_render_worker, RenderError
 from .render_schemas import RenderRequest
+from .projects import initialize_projects, create_project, list_projects, get_project, update_project, delete_project, add_asset, list_assets
+from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate
 
 app = FastAPI(
     title="Hifield Engine API",
@@ -25,6 +27,7 @@ app.mount("/media", StaticFiles(directory=str(MEDIA_PATH)), name="media")
 
 @app.on_event("startup")
 def start_background_workers():
+    initialize_projects()
     start_render_worker()
 
 
@@ -32,7 +35,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=list(settings.cors_origins),
     allow_credentials=True,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["Content-Type", "Authorization"],
 )
 
@@ -155,3 +158,55 @@ def retry_render_job(job_id: str):
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Render job not found.") from exc
+
+
+@app.post("/api/v1/projects", status_code=201)
+def create_project_record(request: ProjectCreate):
+    return create_project(request.model_dump())
+
+
+@app.get("/api/v1/projects")
+def get_project_records():
+    return list_projects()
+
+
+@app.get("/api/v1/projects/{project_id}")
+def get_project_record(project_id: str):
+    try:
+        project = get_project(project_id)
+        project["assets"] = list_assets(project_id)
+        return project
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+
+
+@app.patch("/api/v1/projects/{project_id}")
+def patch_project_record(project_id: str, request: ProjectUpdate):
+    try:
+        return update_project(project_id, request.model_dump(exclude_unset=True))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+
+
+@app.delete("/api/v1/projects/{project_id}")
+def remove_project_record(project_id: str):
+    try:
+        return delete_project(project_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+
+
+@app.post("/api/v1/projects/{project_id}/assets", status_code=201)
+def create_project_asset(project_id: str, request: ProjectAssetCreate):
+    try:
+        return add_asset(project_id, request.model_dump())
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+
+
+@app.get("/api/v1/projects/{project_id}/assets")
+def get_project_assets(project_id: str):
+    try:
+        return list_assets(project_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
