@@ -17,7 +17,8 @@ from .workflows import run_studio_task
 from .render import submit_render, get_render_status, retry_render, start_render_worker, RenderError
 from .render_schemas import RenderRequest
 from .projects import initialize_projects, create_project, list_projects, get_project, update_project, delete_project, add_asset, list_assets, get_workspace, save_workspace, initialize_continuity, list_continuity_facts, create_continuity_fact, update_continuity_fact, delete_continuity_fact, continuity_context
-from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest, VideoContinuityScanRequest, ShotRepairRequest, ShotRepairEvaluationRequest, TemporalContinuityRequest, MotionTrackingRequest, CharacterPerformanceRequest, MotionRetargetRequest, Rig3DCreateRequest, CharacterMeshCreateRequest, CharacterConceptRequest
+from .facial_animation import generate_facial_animation
+from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest, VideoContinuityScanRequest, ShotRepairRequest, ShotRepairEvaluationRequest, TemporalContinuityRequest, MotionTrackingRequest, CharacterPerformanceRequest, MotionRetargetRequest, Rig3DCreateRequest, CharacterMeshCreateRequest, CharacterConceptRequest, FacialAnimationRequest
 from .visual_consistency import compare_visuals, VisualComparisonError
 from .video_continuity import scan_video, VideoContinuityError, prepare_repair_references, evaluate_replacement_video
 from .temporal_continuity import evaluate_temporal_continuity
@@ -541,6 +542,30 @@ def retarget_project_motion(project_id: str, request: MotionRetargetRequest):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+
+
+@app.post("/api/v1/projects/{project_id}/facial-animation/generate", status_code=201)
+def generate_project_facial_animation(project_id: str, request: FacialAnimationRequest):
+    """Create a project-scoped dialogue-to-viseme animation timeline."""
+    try:
+        from .projects import get_project
+        get_project(project_id)
+        result = generate_facial_animation(
+            project_id, request.character_name, request.dialogue,
+            request.duration_seconds, request.fps, request.emotion, request.delivery
+        )
+        output_dir = MEDIA_PATH / "facial_animations" / project_id
+        output_dir.mkdir(parents=True, exist_ok=True)
+        output_path = output_dir / (result["animation_id"] + ".json")
+        output_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+        result["animation_url"] = "/media/facial_animations/" + project_id + "/" + result["animation_id"] + ".json"
+        output_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+        result["blender_script_url"] = "https://raw.githubusercontent.com/Haseebriasat7767/Hifield/main/engine/tools/hifield_blender_facial_animation.py"
+        return result
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.post("/api/v1/projects/{project_id}/character-creator/generate", status_code=201)
