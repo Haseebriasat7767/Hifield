@@ -80,6 +80,15 @@ function App() {
   const [worldLoading, setWorldLoading] = useState(false);
   const [worldError, setWorldError] = useState("");
   useEffect(() => { try { localStorage.setItem("hifield-worlds", JSON.stringify(worlds)); } catch {} }, [worlds]);
+  const [scenes, setScenes] = useState(() => { try { return JSON.parse(localStorage.getItem("hifield-scenes")) || []; } catch { return []; } });
+  const [sceneCount, setSceneCount] = useState("12–16 scenes");
+  const [sceneFocus, setSceneFocus] = useState("");
+  const [sceneConstraints, setSceneConstraints] = useState("");
+  const [sceneResult, setSceneResult] = useState(null);
+  const [sceneLoading, setSceneLoading] = useState(false);
+  const [sceneError, setSceneError] = useState("");
+  useEffect(() => { try { localStorage.setItem("hifield-scenes", JSON.stringify(scenes)); } catch {} }, [scenes]);
+
 
   const filtered = useMemo(() => projects.filter(p => p.title.toLowerCase().includes(query.toLowerCase())), [projects, query]);
 
@@ -145,6 +154,25 @@ function App() {
     finally { setWorldLoading(false); }
   }
 
+  async function generateSceneBreakdown(e) {
+    e.preventDefault();
+    if (!storyPremise.trim() && !engineResult) { setSceneError("Create a story premise in Story Architect first so scenes follow an approved story."); return; }
+    setSceneLoading(true); setSceneError(""); setSceneResult(null);
+    try {
+      const base = (import.meta.env.VITE_HIFIELD_API_URL || "http://localhost:8000").replace(/\\/$/, "");
+      const brief = { premise: storyPremise.trim() || engineResult?.logline || engineResult?.working_title || "An original cinematic story.", genre: storyGenre, format: storyFormat, tone: storyTone, target_audience: "General audience", language: "English", duration_minutes: storyFormat === "Short film" ? 15 : 100, creative_constraints: ["Build a causally connected, filmable sequence.", "Every scene must change action, information, conflict or emotion."] };
+      const context = { scene_count_target: sceneCount, scene_focus: sceneFocus.trim(), production_constraints: sceneConstraints.trim(), approved_story_package: engineResult || null, approved_characters: characters, approved_worlds: worlds.map(w => w.content), output_requirements: ["Return a numbered scene breakdown with slugline, purpose, story beat, characters, action, conflict, emotional turn, entry and exit state, location, props and continuity notes.", "Maintain character and world continuity.", "Make scene transitions causal; avoid repetitive scenes.", "Include interior/exterior and time-of-day in every slugline.", "Do not claim media assets have been generated."] };
+      const response = await fetch(base + "/api/v1/studio/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task: "scene_breakdown", brief, context }) });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || "Engine request failed (" + response.status + ").");
+      setSceneResult(payload.content);
+      const record = { id: String(Date.now()), name: payload.content.title || engineResult?.working_title || "Scene breakdown", content: payload.content, savedAt: new Date().toISOString() };
+      setScenes(prev => [record, ...prev]);
+      setToast("Scene breakdown generated and saved.");
+    } catch (error) { setSceneError(error.message || "Could not generate the scene breakdown."); }
+    finally { setSceneLoading(false); }
+  }
+
   function createProject(e) {
     e.preventDefault();
     if (!projectTitle.trim()) return;
@@ -178,7 +206,7 @@ function App() {
         <nav className="main-nav">
           {navGroups.map(group => <div className="nav-group" key={group.label}>
             <div className="nav-label">{group.label}</div>
-            {group.items.map(item => <button key={item.name} onClick={() => {setActive(item.name);setShowMobileNav(false);}} className={`nav-item ${active === item.name ? "active" : ""}`}><item.icon size={17}/>{item.name}{item.name === "Characters" && <span className="nav-count">{characters.length}</span>}</button>)}
+            {group.items.map(item => <button key={item.name} onClick={() => {setActive(item.name);setShowMobileNav(false);}} className={`nav-item ${active === item.name ? "active" : ""}`}><item.icon size={17}/>{item.name}{item.name === "Characters" && <span className="nav-count">{characters.length}</span>}{item.name === "Scene planner" && <span className="nav-count">{scenes.length}</span>}</button>)}
           </div>)}
         </nav>
         <div className="sidebar-bottom">
@@ -319,6 +347,26 @@ function App() {
                 <div className="story-preview-top"><div><div className="eyebrow">WORLD ARCHIVE</div><h3>Worlds & locations</h3></div><span className="preview-number">{String(worlds.length).padStart(2,"0")}</span></div>
                 {worlds.length ? worlds.map(w=><article className="world-card" key={w.id}><div className="world-card-head"><div><h4>{w.name}</h4><span>{(w.content.locations || []).length} LOCATIONS · WORLD BIBLE</span></div><button className="text-button" type="button" onClick={()=>setWorldResult(w.content)}>Open</button></div><p>{w.content.world_logline || "A world bible saved to your archive."}</p><details><summary>Explore world bible</summary><pre>{JSON.stringify(w.content,null,2)}</pre></details><button className="text-button world-remove" type="button" onClick={()=>setWorlds(prev=>prev.filter(x=>x.id!==w.id))}>Remove from archive</button></article>) : <div className="story-placeholder"><div className="placeholder-mark"><Layers3 size={24}/></div><p>Your generated worlds, locations and continuity rules will be collected here.</p><span>NO WORLDS SAVED YET</span></div>}
                 {worldResult && <div className="engine-output"><div className="engine-output-head"><div><div className="eyebrow">LATEST ENGINE RESPONSE</div><h3>{worldResult.world_name || "World bible"}</h3></div><button className="outline-button" type="button" onClick={()=>{navigator.clipboard?.writeText(JSON.stringify(worldResult,null,2));setToast("World bible copied.");}}>Copy JSON</button></div><div className="engine-output-scroll"><pre>{JSON.stringify(worldResult,null,2)}</pre></div></div>}
+              </div>
+            </div>
+          </section> : active === "Scene planner" ? <section className="scene-workspace">
+            <div className="story-intro"><div><div className="eyebrow">05 / SCENE INTELLIGENCE</div><h2>Turn the story into filmable scenes.</h2><p>Build a causal scene sequence with character movement, conflict, emotional turns and continuity — ready for shot design.</p></div><div className="story-orb"><Clapperboard size={32}/></div></div>
+            <div className="scene-layout">
+              <form className="story-form" onSubmit={generateSceneBreakdown}>
+                <div className="story-form-heading"><span>SCENE BLUEPRINT</span><span className="draft-pill">ENGINE WORKFLOW</span></div>
+                <div className="engine-status"><i/> STORY {engineResult ? "PACKAGE CONNECTED" : storyPremise.trim() ? "PREMISE AVAILABLE" : "INPUT REQUIRED"}</div>
+                <label>SCENE COUNT TARGET<select value={sceneCount} onChange={e=>setSceneCount(e.target.value)}><option>6–8 scenes</option><option>12–16 scenes</option><option>20–30 scenes</option><option>Full feature sequence</option><option>One sequence only</option></select></label>
+                <label>SCENE FOCUS / SEQUENCE <textarea rows={4} value={sceneFocus} onChange={e=>setSceneFocus(e.target.value)} placeholder="Optional: focus on the opening, a turning point, a chase, a confrontation, or the full story..."/></label>
+                <label>PRODUCTION CONSTRAINTS <textarea rows={3} value={sceneConstraints} onChange={e=>setSceneConstraints(e.target.value)} placeholder="Optional: limited locations, small cast, practical effects, budget or runtime constraints..."/></label>
+                <button className="primary-button story-submit" type="submit" disabled={sceneLoading}><Sparkles size={16}/>{sceneLoading ? "Breaking down scenes..." : "Generate scene breakdown"} <ArrowUpRight size={15}/></button>
+                <div className={"engine-status " + engineHealth}><i/>{engineHealth === "ready" ? "ENGINE CONNECTED" : engineHealth === "needs-key" ? "ENGINE ONLINE · PROVIDER KEY REQUIRED" : engineHealth === "offline" ? "ENGINE OFFLINE · START API SERVER" : "CHECKING ENGINE"}</div>
+                {sceneError && <div className="engine-error">{sceneError}</div>}
+                <p className="story-note">Uses the approved story package, saved characters and world bibles as context. Output is a written production breakdown; it does not generate footage.</p>
+              </form>
+              <div className="scene-results">
+                <div className="story-preview-top"><div><div className="eyebrow">SCENE ARCHIVE</div><h3>Production-ready breakdowns</h3></div><span className="preview-number">{String(scenes.length).padStart(2,"0")}</span></div>
+                {scenes.length ? scenes.map(record=><article className="scene-archive-card" key={record.id}><div className="world-card-head"><div><h4>{record.name}</h4><span>{(record.content.scenes || []).length} SCENES · BREAKDOWN</span></div><button className="text-button" type="button" onClick={()=>setSceneResult(record.content)}>Open</button></div><p>{record.content.story_summary || "A saved scene sequence ready for review."}</p><button className="text-button world-remove" type="button" onClick={()=>setScenes(prev=>prev.filter(x=>x.id!==record.id))}>Remove from archive</button></article>) : <div className="story-placeholder"><div className="placeholder-mark"><Clapperboard size={24}/></div><p>Your generated scenes will appear here with sluglines, story purpose, action, conflict and continuity notes.</p><span>NO SCENE BREAKDOWNS YET</span></div>}
+                {sceneResult && <div className="engine-output"><div className="engine-output-head"><div><div className="eyebrow">LATEST ENGINE RESPONSE</div><h3>Scene breakdown · {(sceneResult.scenes || []).length} scenes</h3></div><button className="outline-button" type="button" onClick={()=>{navigator.clipboard?.writeText(JSON.stringify(sceneResult,null,2));setToast("Scene breakdown copied.");}}>Copy JSON</button></div><div className="scene-list">{(sceneResult.scenes || []).map((scene,index)=><article className="scene-card" key={scene.scene_number || index}><div className="scene-card-top"><span>SCENE {String(scene.scene_number || index+1).padStart(2,"0")}</span><b>{scene.slugline || scene.location || "UNTITLED SCENE"}</b></div><p>{scene.action_summary || scene.story_beat}</p><div className="scene-detail-grid"><div><small>PURPOSE</small><span>{scene.purpose || "—"}</span></div><div><small>CONFLICT</small><span>{scene.conflict || "—"}</span></div><div><small>EMOTIONAL TURN</small><span>{scene.emotional_turn || "—"}</span></div><div><small>CHARACTERS</small><span>{(scene.characters || []).join(", ") || "—"}</span></div></div><details><summary>Continuity & production notes</summary><pre>{JSON.stringify({entry_state:scene.entry_state,exit_state:scene.exit_state,props:scene.props,continuity_notes:scene.continuity_notes},null,2)}</pre></details></article>)}</div><button className="outline-button" type="button" onClick={()=>{const blob=new Blob([JSON.stringify(sceneResult,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="hifield-scene-breakdown.json";a.click();URL.revokeObjectURL(url);}}>Export scene JSON</button></div>}
               </div>
             </div>
           </section> : <section className="empty-workspace"><div className="empty-icon"><WandSparkles size={25}/></div><div className="eyebrow">COMING INTO FOCUS</div><h2>{active}</h2><p>This workspace is part of the Hifield production roadmap. Phase 1 establishes the studio foundation; this module will become active as the engine grows.</p><button className="outline-button" onClick={() => setActive("Overview")}>Back to overview <ArrowUpRight size={14}/></button></section>}
