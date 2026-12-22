@@ -24,6 +24,7 @@ const navGroups = [
   ]},
   { label: "PRODUCTION", items: [
     { name: "Scene planner", icon: Layers3 },
+    { name: "Shot & storyboard", icon: Clapperboard },
     { name: "Voice studio", icon: Headphones },
     { name: "Clip editor", icon: Clapperboard },
     { name: "Film editor", icon: Film },
@@ -88,6 +89,14 @@ function App() {
   const [sceneLoading, setSceneLoading] = useState(false);
   const [sceneError, setSceneError] = useState("");
   useEffect(() => { try { localStorage.setItem("hifield-scenes", JSON.stringify(scenes)); } catch {} }, [scenes]);
+  const [shotPlans,setShotPlans]=useState(()=>{try{return JSON.parse(localStorage.getItem("hifield-shot-plans"))||[]}catch{return[]}});
+  const [shotResult,setShotResult]=useState(null),[shotLoading,setShotLoading]=useState(false),[shotError,setShotError]=useState("");
+  const [shotStyle,setShotStyle]=useState("Cinematic naturalism"),[coverage,setCoverage]=useState("Balanced coverage");
+  const [storyboardResult,setStoryboardResult]=useState(null),[storyboardLoading,setStoryboardLoading]=useState(false),[storyboardError,setStoryboardError]=useState("");
+  const [storyboardArchive,setStoryboardArchive]=useState(()=>{try{return JSON.parse(localStorage.getItem("hifield-storyboards"))||[]}catch{return[]}});
+  useEffect(()=>{try{localStorage.setItem("hifield-shot-plans",JSON.stringify(shotPlans))}catch{}},[shotPlans]);
+  useEffect(()=>{try{localStorage.setItem("hifield-storyboards",JSON.stringify(storyboardArchive))}catch{}},[storyboardArchive]);
+
 
 
   const filtered = useMemo(() => projects.filter(p => p.title.toLowerCase().includes(query.toLowerCase())), [projects, query]);
@@ -171,6 +180,31 @@ function App() {
       setToast("Scene breakdown generated and saved.");
     } catch (error) { setSceneError(error.message || "Could not generate the scene breakdown."); }
     finally { setSceneLoading(false); }
+  }
+
+
+  async function generateShotPlan(e){
+    e.preventDefault();const selected=sceneResult?.scenes?.length?sceneResult:scenes[0]?.content;
+    if(!selected?.scenes?.length){setShotError("Generate a scene breakdown in Scene Planner first.");return;}
+    setShotLoading(true);setShotError("");setShotResult(null);setStoryboardResult(null);
+    try{
+      const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\\/$/,"");
+      const brief={premise:storyPremise.trim()||engineResult?.logline||engineResult?.working_title||"An original cinematic story.",genre:storyGenre,format:storyFormat,tone:storyTone,target_audience:"General audience",language:"English",duration_minutes:storyFormat==="Short film"?15:100,creative_constraints:["Preserve approved scene action and continuity.","Design practical coverage for generation and editing."]};
+      const context={approved_scene_breakdown:selected,approved_characters:characters,approved_worlds:worlds.map(w=>w.content),visual_style:shotStyle,coverage_strategy:coverage,output_requirements:["Create a numbered shootable shot list for every supplied scene.","Specify shot size, angle, camera movement, lens intent, composition, lighting, performance, duration, transition and continuity constraints.","Maintain screen direction, geography, eyelines, character appearance and lighting.","Do not claim media has been generated."]};
+      const r=await fetch(base+"/api/v1/studio/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({task:"shot_design",brief,context})});const p=await r.json().catch(()=>({}));if(!r.ok)throw new Error(p.detail||"Shot design failed ("+r.status+").");
+      setShotResult(p.content);setShotPlans(prev=>[{id:String(Date.now()),name:engineResult?.working_title||"Shot plan",content:p.content},...prev]);setToast("Shot plan generated and saved.");
+    }catch(err){setShotError(err.message||"Could not generate shot plan.");}finally{setShotLoading(false);}
+  }
+  async function generateStoryboard(){
+    const selected=shotResult?.shots?.length?shotResult:shotPlans[0]?.content;if(!selected?.shots?.length){setStoryboardError("Generate a shot plan first.");return;}
+    setStoryboardLoading(true);setStoryboardError("");
+    try{
+      const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\\/$/,"");
+      const brief={premise:storyPremise.trim()||engineResult?.logline||engineResult?.working_title||"An original cinematic story.",genre:storyGenre,format:storyFormat,tone:storyTone,target_audience:"General audience",language:"English",duration_minutes:storyFormat==="Short film"?15:100,creative_constraints:["Preserve approved shot design and character identity."]};
+      const context={approved_shot_plan:selected,approved_scene_breakdown:sceneResult||scenes[0]?.content||null,approved_characters:characters,approved_worlds:worlds.map(w=>w.content),visual_style:shotStyle,output_requirements:["Create storyboard frame prompts mapped to approved shot IDs.","Include frame ID, scene number, shot ID, detailed image prompt and composition.","Lock character appearance, costume, props, geography, screen direction, time of day and lighting.","Include negative constraints for identity drift and continuity errors.","Prompts are not rendered images."]};
+      const r=await fetch(base+"/api/v1/studio/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({task:"storyboard_prompts",brief,context})});const p=await r.json().catch(()=>({}));if(!r.ok)throw new Error(p.detail||"Storyboard generation failed ("+r.status+").");
+      setStoryboardResult(p.content);setStoryboardArchive(prev=>[{id:String(Date.now()),name:engineResult?.working_title||"Storyboard prompts",content:p.content},...prev]);setToast("Storyboard prompts generated and saved.");
+    }catch(err){setStoryboardError(err.message||"Could not generate storyboard prompts.");}finally{setStoryboardLoading(false);}
   }
 
   function createProject(e) {
@@ -369,6 +403,27 @@ function App() {
                 {sceneResult && <div className="engine-output"><div className="engine-output-head"><div><div className="eyebrow">LATEST ENGINE RESPONSE</div><h3>Scene breakdown · {(sceneResult.scenes || []).length} scenes</h3></div><button className="outline-button" type="button" onClick={()=>{navigator.clipboard?.writeText(JSON.stringify(sceneResult,null,2));setToast("Scene breakdown copied.");}}>Copy JSON</button></div><div className="scene-list">{(sceneResult.scenes || []).map((scene,index)=><article className="scene-card" key={scene.scene_number || index}><div className="scene-card-top"><span>SCENE {String(scene.scene_number || index+1).padStart(2,"0")}</span><b>{scene.slugline || scene.location || "UNTITLED SCENE"}</b></div><p>{scene.action_summary || scene.story_beat}</p><div className="scene-detail-grid"><div><small>PURPOSE</small><span>{scene.purpose || "—"}</span></div><div><small>CONFLICT</small><span>{scene.conflict || "—"}</span></div><div><small>EMOTIONAL TURN</small><span>{scene.emotional_turn || "—"}</span></div><div><small>CHARACTERS</small><span>{(scene.characters || []).join(", ") || "—"}</span></div></div><details><summary>Continuity & production notes</summary><pre>{JSON.stringify({entry_state:scene.entry_state,exit_state:scene.exit_state,props:scene.props,continuity_notes:scene.continuity_notes},null,2)}</pre></details></article>)}</div><button className="outline-button" type="button" onClick={()=>{const blob=new Blob([JSON.stringify(sceneResult,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="hifield-scene-breakdown.json";a.click();URL.revokeObjectURL(url);}}>Export scene JSON</button></div>}
               </div>
             </div>
+          </section> : active === "Shot & storyboard" ? <section className="shot-workspace">
+            <div className="story-intro"><div><div className="eyebrow">06 / DIRECTOR'S WORKBENCH</div><h2>Design every frame before production.</h2><p>Turn approved scenes into a directed shot list, then prepare consistent storyboard prompts for each camera setup.</p></div><div className="story-orb"><Clapperboard size={32}/></div></div>
+            <div className="pipeline-steps"><div className="pipeline-step complete"><span>01</span><b>Story & world</b><small>Creative foundations</small></div><div className="pipeline-step complete"><span>02</span><b>Scene breakdown</b><small>{sceneResult?.scenes?.length||scenes[0]?.content?.scenes?.length||0} scenes</small></div><div className="pipeline-step active"><span>03</span><b>Shot design</b><small>Camera & lighting</small></div><div className="pipeline-step"><span>04</span><b>Storyboard</b><small>Frame prompts</small></div></div>
+            <div className="shot-layout"><form className="story-form" onSubmit={generateShotPlan}>
+              <div className="story-form-heading"><span>DIRECTOR'S SHOT PLAN</span><span className="draft-pill">SHOT DESIGN</span></div>
+              <div className="engine-status"><i/>{sceneResult?.scenes?.length||scenes[0]?.content?.scenes?.length?"SCENE BREAKDOWN CONNECTED":"SCENE BREAKDOWN REQUIRED"}</div>
+              <label>VISUAL LANGUAGE<select value={shotStyle} onChange={e=>setShotStyle(e.target.value)}><option>Cinematic naturalism</option><option>Epic anamorphic cinema</option><option>Handheld documentary</option><option>Stylized animation</option><option>Noir high contrast</option><option>Dreamlike surrealism</option><option>Retro-futurist</option></select></label>
+              <label>COVERAGE STRATEGY<select value={coverage} onChange={e=>setCoverage(e.target.value)}><option>Balanced coverage</option><option>Lean coverage · low budget</option><option>Highly detailed · premium</option><option>Dynamic action coverage</option><option>Intimate performance-led</option></select></label>
+              <button className="primary-button story-submit" disabled={shotLoading} type="submit"><Sparkles size={16}/>{shotLoading?"Designing shots...":"Generate shot list"} <ArrowUpRight size={15}/></button>{shotError&&<div className="engine-error">{shotError}</div>}
+              <div className="brief-divider"/><div className="story-form-heading"><span>STORYBOARD PROMPTS</span><span className="draft-pill">FRAME DESIGN</span></div><p className="story-note">Generate frame-by-frame prompts from the latest shot plan.</p>
+              <button className="outline-button" type="button" disabled={storyboardLoading} onClick={generateStoryboard}>{storyboardLoading?"Writing prompts...":"Generate storyboard prompts"} <ArrowUpRight size={14}/></button>{storyboardError&&<div className="engine-error">{storyboardError}</div>}
+              <div className={"engine-status "+engineHealth}><i/>{engineHealth==="ready"?"ENGINE CONNECTED":engineHealth==="needs-key"?"ENGINE ONLINE · PROVIDER KEY REQUIRED":engineHealth==="offline"?"ENGINE OFFLINE · START API SERVER":"CHECKING ENGINE"}</div>
+              <p className="story-note">These workflows create production specifications and image prompts, not rendered images or footage.</p>
+            </form>
+            <div className="shot-results"><div className="story-preview-top"><div><div className="eyebrow">DIRECTOR'S PRODUCTION BOARD</div><h3>Shot list & storyboard</h3></div><span className="preview-number">{String(shotPlans.length).padStart(2,"0")}</span></div>
+              {shotPlans.map(p=><article className="scene-archive-card" key={p.id}><div className="world-card-head"><div><h4>{p.name}</h4><span>{(p.content.shots||[]).length} SHOTS</span></div><button className="text-button" type="button" onClick={()=>setShotResult(p.content)}>Open</button></div></article>)}
+              {shotResult&&<div className="engine-output"><div className="engine-output-head"><div><div className="eyebrow">SHOT DESIGN</div><h3>{(shotResult.shots||[]).length} camera setups</h3></div><button className="outline-button" type="button" onClick={()=>navigator.clipboard?.writeText(JSON.stringify(shotResult,null,2))}>Copy JSON</button></div><div className="shot-list">{(shotResult.shots||[]).map((v,i)=><article className="shot-card" key={v.shot_id||i}><div className="shot-card-head"><span>{v.shot_id||"SHOT "+(i+1)}</span><b>SCENE {v.scene_number||"—"} · {v.duration_seconds||"—"}s</b></div><h4>{v.shot_size||"Shot"} · {v.angle||"Camera angle"}</h4><p>{v.action_and_performance||"Performance direction pending."}</p><div className="shot-specs"><div><small>CAMERA</small><span>{v.camera_movement||"—"} · {v.lens_intent||"—"}</span></div><div><small>COMPOSITION</small><span>{v.composition||"—"}</span></div><div><small>LIGHTING</small><span>{v.lighting||"—"}</span></div><div><small>TRANSITION</small><span>{v.transition||"—"}</span></div></div><details><summary>Continuity constraints</summary><pre>{JSON.stringify(v.continuity_constraints||[],null,2)}</pre></details></article>)}</div></div>}
+              {storyboardResult&&<div className="engine-output"><div className="engine-output-head"><div><div className="eyebrow">STORYBOARD FRAME PROMPTS</div><h3>{(storyboardResult.frames||[]).length} frames prepared</h3></div><button className="outline-button" type="button" onClick={()=>navigator.clipboard?.writeText(JSON.stringify(storyboardResult,null,2))}>Copy JSON</button></div><div className="frame-list">{(storyboardResult.frames||[]).map((v,i)=><article className="frame-card" key={v.frame_id||i}><div className="shot-card-head"><span>{v.frame_id||"FRAME "+(i+1)}</span><b>SCENE {v.scene_number||"—"} · {v.shot_id||"SHOT PENDING"}</b></div><p>{v.image_prompt||"Prompt pending."}</p><div className="shot-specs"><div><small>COMPOSITION</small><span>{v.composition||"—"}</span></div><div><small>CHARACTER LOCKS</small><span>{(v.character_reference_notes||[]).join(" · ")||"—"}</span></div></div><details><summary>Continuity & negative constraints</summary><pre>{JSON.stringify({continuity:v.continuity_lock,negative:v.negative_constraints},null,2)}</pre></details></article>)}</div></div>}
+              {storyboardArchive.length>0&&<p className="story-note">{storyboardArchive.length} storyboard prompt set(s) saved in this browser.</p>}
+              {!shotResult&&!storyboardResult&&<div className="story-placeholder"><div className="placeholder-mark"><Clapperboard size={24}/></div><p>Generate a scene breakdown, then create its shot list and storyboard prompts here.</p><span>DIRECTOR'S WORKBENCH READY</span></div>}
+            </div></div>
           </section> : <section className="empty-workspace"><div className="empty-icon"><WandSparkles size={25}/></div><div className="eyebrow">COMING INTO FOCUS</div><h2>{active}</h2><p>This workspace is part of the Hifield production roadmap. Phase 1 establishes the studio foundation; this module will become active as the engine grows.</p><button className="outline-button" onClick={() => setActive("Overview")}>Back to overview <ArrowUpRight size={14}/></button></section>}
         </div>
         <footer className="footer"><span>HIFIELD / CREATIVE SYSTEM <i/> BUILD 001</span><span>A film begins with a feeling.</span></footer>
