@@ -17,7 +17,7 @@ from .workflows import run_studio_task
 from .render import submit_render, get_render_status, retry_render, start_render_worker, RenderError
 from .render_schemas import RenderRequest
 from .projects import initialize_projects, create_project, list_projects, get_project, update_project, delete_project, add_asset, list_assets, get_workspace, save_workspace, initialize_continuity, list_continuity_facts, create_continuity_fact, update_continuity_fact, delete_continuity_fact, continuity_context
-from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest, VideoContinuityScanRequest, ShotRepairRequest, ShotRepairEvaluationRequest, TemporalContinuityRequest, MotionTrackingRequest, CharacterPerformanceRequest, MotionRetargetRequest, Rig3DCreateRequest
+from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest, VideoContinuityScanRequest, ShotRepairRequest, ShotRepairEvaluationRequest, TemporalContinuityRequest, MotionTrackingRequest, CharacterPerformanceRequest, MotionRetargetRequest, Rig3DCreateRequest, CharacterMeshCreateRequest
 from .visual_consistency import compare_visuals, VisualComparisonError
 from .video_continuity import scan_video, VideoContinuityError, prepare_repair_references, evaluate_replacement_video
 from .temporal_continuity import evaluate_temporal_continuity
@@ -540,6 +540,29 @@ def retarget_project_motion(project_id: str, request: MotionRetargetRequest):
     except MotionRetargetError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+
+
+@app.post("/api/v1/projects/{project_id}/character-mesh/create")
+def create_project_character_mesh(project_id: str, request: CharacterMeshCreateRequest):
+    try:
+        rig_dir = MEDIA_PATH / "rig_manifests" / project_id
+        rig_path = rig_dir / (request.rig_manifest_id + ".json")
+        if not rig_path.is_file():
+            raise HTTPException(status_code=404, detail="Rig manifest not found.")
+        rig = json.loads(rig_path.read_text(encoding="utf-8"))
+        from .character_mesh import create_character_mesh_manifest
+        mesh = create_character_mesh_manifest(project_id, rig, request.style)
+        mesh_id = uuid.uuid4().hex
+        mesh_dir = MEDIA_PATH / "character_meshes" / project_id
+        mesh_dir.mkdir(parents=True, exist_ok=True)
+        mesh["mesh_id"] = mesh_id
+        mesh["mesh_manifest_url"] = "/media/character_meshes/" + project_id + "/" + mesh_id + ".json"
+        mesh["rig_manifest_url"] = "/media/rig_manifests/" + project_id + "/" + request.rig_manifest_id + ".json"
+        mesh["rig_manifest_path"] = str(rig_path)
+        (mesh_dir / (mesh_id + ".json")).write_text(json.dumps(mesh, indent=2), encoding="utf-8")
+        return mesh
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 @app.post("/api/v1/projects/{project_id}/rigging-3d/create")
 def create_project_3d_rig(project_id: str, request: Rig3DCreateRequest):
