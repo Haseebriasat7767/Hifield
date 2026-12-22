@@ -1,0 +1,100 @@
+"""Replicate video prediction adapter. Model input schemas differ; configure a model compatible with prompt, duration, aspect_ratio and optional image."""
+import json
+import re
+import urllib.error
+import urllib.request
+import uuid
+from pathlib import Path
+from .config import settings
+from .providers import EngineConfigurationError
+
+class VideoProviderError(RuntimeError):
+    pass
+
+def _request(url: str, method: str = "GET", payload: dict | None = None, wait: bool = False):
+    headers = {"Authorization": f"Bearer {settings.video_api_key}", "Content-Type": "application/json"}
+    if wait:
+        headers["Prefer"] = "wait=5"
+    req = urllib.request.Request(url, data=json.dumps(payload).encode() if payload is not None else None, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=settings.request_timeout) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:1200]
+        raise VideoProviderError(f"Video provider returned HTTP {exc.code}: {detail}") from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise VideoProviderError(f"Could not reach video provider: {exc}") from exc
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise VideoProviderError("Video provider returned invalid JSON.") from exc
+
+def _jobs_dir() -> Path:
+    path = Path(__file__).resolve().parent.parent / settings.video_dir
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+def _safe_job_id(value: str) -> str:
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}", value):
+        raise FileNotFoundError(value)
+    return value
+
+def _normalise(prediction: dict, local_id: str, request_data: dict | None = None) -> dict:
+    status = prediction.get("status", "starting")
+    output = prediction.get("output")
+    output_url = output[-1] if isinstance(output, list) and output else output if isinstance(output, str) else None
+    result = {
+        "job_id": local_id, "provider_job_id": prediction.get("id"),
+        "status": status, "error": prediction.get("error"),
+        "progress": 100 if status == "succeeded" else 0,
+        "video_url": None, "prompt": (request_data or {}).get("prompt", ""),
+        "model": settings.video_model
+    }
+    if status == "succeeded" and isinstance(output_url, str) and output_url.startswith(("https://", "http://")):
+        result["provider_output_url"] = output_url
+    return result
+
+def submit_video_job(data: dict) -> dict:
+    if not settings.video_api_key or not settings.video_model:
+        raise EngineConfigurationError("Video generation is not configured. Set HIFIELD_VIDEO_API_KEY and HIFIELD_VIDEO_MODEL in engine/.env.")
+    model = settings.video_model.strip()
+    if "/" not in model or any(part in model for part in ("..", "?", "#")):
+        raise EngineConfigurationError("HIFIELD_VIDEO_MODEL must be a Replicate model slug in owner/name format.")
+    inputs = {"prompt": data["prompt"], "duration": data["duration_seconds"], "aspect_ratio": data["aspect_ratio"]}
+    if data.get("image_url"):
+        inputs["image"] = data["image_url"]
+    prediction = _request(f"{settings.video_api_base}/v1/models/{model}/predictions", "POST", {"input": inputs}, True)
+    local_id = uuid.uuid4().hex
+    record = _normalise(prediction, local_id, data)
+    record["status_url"] = prediction.get("urls", {}).get("get")
+    record["request"] = data
+    (_jobs_dir() / f"{local_id}.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
+    return {k: v for k, v in record.items() if k not in ("request", "status_url")}
+
+def refresh_video_job(job_id: str) -> dict:
+    safe_id = _safe_job_id(job_id)
+    path = _jobs_dir() / f"{safe_id}.json"
+    if not path.exists():
+        raise FileNotFoundError(job_id)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    if record.get("status") not in ("succeeded", "failed", "canceled"):
+        status_url = record.get("status_url")
+        if not status_url or not status_url.startswith(settings.video_api_base + "/"):
+            raise VideoProviderError("Saved provider status URL is missing or outside the configured provider host.")
+        prediction = _request(status_url)
+        updated = _normalise(prediction, safe_id, record.get("request"))
+        updated["status_url"] = status_url
+        updated["request"] = record.get("request", {})
+        provider_url = updated.pop("provider_output_url", None)
+        if updated["status"] == "succeeded" and provider_url:
+            try:
+                with urllib.request.urlopen(provider_url, timeout=settings.request_timeout) as response:
+                    body = response.read()
+                if not body.startswith(b"\x00\x00\x00") and b"ftyp" not in body[:32]:
+                    raise VideoProviderError("Provider output did not look like an MP4 video.")
+                filename = f"{safe_id}.mp4"
+                (_jobs_dir() / filename).write_bytes(body)
+                updated["video_url"] = f"/media/videos/{filename}"
+            except (urllib.error.URLError, TimeoutError) as exc:
+                raise VideoProviderError(f"Could not download generated video: {exc}") from exc
+        record = updated
+        path.write_text(json.dumps(record, indent=2), encoding="utf-8")
+    return {k: v for k, v in record.items() if k not in ("request", "status_url", "provider_job_id")}
