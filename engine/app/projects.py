@@ -157,3 +157,15 @@ def list_assets(project_id: str):
             (project_id,),
         ).fetchall()
     return [_asset(row) for row in rows]
+
+
+def get_workspace(project_id: str):
+    project = get_project(project_id)
+    return project.get("data", {}).get("workspace", {})
+
+
+def save_workspace(project_id: str, workspace: dict):
+    project = get_project(project_id)
+    data = project.get("data", {})
+    data["workspace"] = workspace
+    return update_project(project_id, {"data": data})
