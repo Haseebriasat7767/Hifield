@@ -143,6 +143,27 @@ function App() {
   const [renderError,setRenderError]=useState("");
   const [renderPoll,setRenderPoll]=useState(false);
   const apiBase=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\\/$/,"");
+  useEffect(() => {
+    let activeRequest = true;
+    fetch(apiBase + "/api/v1/projects")
+      .then(response => { if (!response.ok) throw new Error("Project service unavailable"); return response.json(); })
+      .then(records => {
+        if (!activeRequest || !Array.isArray(records) || records.length === 0) return;
+        setProjects(records.map(record => ({
+          id: record.project_id,
+          title: record.title,
+          genre: (record.genre || "Drama").toUpperCase(),
+          updated: "Updated " + new Date(record.updated_at * 1000).toLocaleString(),
+          progress: record.status === "completed" ? 100 : 5,
+          status: (record.status || "development").replaceAll("-", " "),
+          logline: record.description || "",
+          tone: "violet",
+          initials: record.title.split(/\\s+/).map(word => word[0]).slice(0, 2).join("").toUpperCase()
+        })));
+      })
+      .catch(() => {});
+    return () => { activeRequest = false; };
+  }, [apiBase]);
   async function startFilmRender(){
     if(!timeline.some(c=>c.track==="V1"&&(c.kind==="video"||c.kind==="image"))){setRenderError("Add at least one video or image clip to the V1 track.");return;}
     setRenderLoading(true);setRenderError("");
@@ -383,16 +404,33 @@ function App() {
     finally{setSoundLoading(false);}
   }
 
-  function createProject(e) {
+  async function createProject(e) {
     e.preventDefault();
     if (!projectTitle.trim()) return;
-    const next = { id: Date.now(), title: projectTitle.trim(), genre: genre.toUpperCase(), updated: "Created just now", progress: 5, status: "New project", logline: logline.trim(), tone: "green", initials: projectTitle.trim().split(/\s+/).map(w => w[0]).slice(0,2).join("").toUpperCase() };
-    setProjects(prev => [next, ...prev]);
+    const title = projectTitle.trim();
+    const description = logline.trim();
+    let next = { id: Date.now(), title, genre: genre.toUpperCase(), updated: "Created just now", progress: 5, status: "development", logline: description, tone: "violet", initials: title.split(/\\s+/).map(w => w[0]).slice(0,2).join("").toUpperCase() };
+    try {
+      const response = await fetch(apiBase + "/api/v1/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, description, genre, format: "Feature film", data: { origin: "Hifield Studio" } })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (response.ok) {
+        next = { ...next, id: payload.project_id, updated: "Saved to project database" };
+      } else {
+        throw new Error(payload.detail || "Project database unavailable");
+      }
+    } catch (error) {
+      setToast("Project created locally. Connect the Hifield Engine to sync it.");
+    }
+    setProjects(prev => [next, ...prev.filter(project => project.id !== next.id)]);
     setShowCreate(false);
     setActive("My projects");
     setProjectTitle("");
     setLogline("");
-    setToast("Your project workspace is ready.");
+    if (!toast) setToast("Your project workspace is ready.");
     window.setTimeout(() => setToast(""), 3200);
   }
 
