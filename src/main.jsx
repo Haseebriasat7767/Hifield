@@ -188,7 +188,7 @@ function App() {
     if(!selected?.scenes?.length){setShotError("Generate a scene breakdown in Scene Planner first.");return;}
     setShotLoading(true);setShotError("");setShotResult(null);setStoryboardResult(null);
     try{
-      const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\\/$/,"");
+      const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\/$/,"");
       const brief={premise:storyPremise.trim()||engineResult?.logline||engineResult?.working_title||"An original cinematic story.",genre:storyGenre,format:storyFormat,tone:storyTone,target_audience:"General audience",language:"English",duration_minutes:storyFormat==="Short film"?15:100,creative_constraints:["Preserve approved scene action and continuity.","Design practical coverage for generation and editing."]};
       const context={approved_scene_breakdown:selected,approved_characters:characters,approved_worlds:worlds.map(w=>w.content),visual_style:shotStyle,coverage_strategy:coverage,output_requirements:["Create a numbered shootable shot list for every supplied scene.","Specify shot size, angle, camera movement, lens intent, composition, lighting, performance, duration, transition and continuity constraints.","Maintain screen direction, geography, eyelines, character appearance and lighting.","Do not claim media has been generated."]};
       const r=await fetch(base+"/api/v1/studio/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({task:"shot_design",brief,context})});const p=await r.json().catch(()=>({}));if(!r.ok)throw new Error(p.detail||"Shot design failed ("+r.status+").");
@@ -199,7 +199,7 @@ function App() {
     const selected=shotResult?.shots?.length?shotResult:shotPlans[0]?.content;if(!selected?.shots?.length){setStoryboardError("Generate a shot plan first.");return;}
     setStoryboardLoading(true);setStoryboardError("");
     try{
-      const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\\/$/,"");
+      const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\/$/,"");
       const brief={premise:storyPremise.trim()||engineResult?.logline||engineResult?.working_title||"An original cinematic story.",genre:storyGenre,format:storyFormat,tone:storyTone,target_audience:"General audience",language:"English",duration_minutes:storyFormat==="Short film"?15:100,creative_constraints:["Preserve approved shot design and character identity."]};
       const context={approved_shot_plan:selected,approved_scene_breakdown:sceneResult||scenes[0]?.content||null,approved_characters:characters,approved_worlds:worlds.map(w=>w.content),visual_style:shotStyle,output_requirements:["Create storyboard frame prompts mapped to approved shot IDs.","Include frame ID, scene number, shot ID, detailed image prompt and composition.","Lock character appearance, costume, props, geography, screen direction, time of day and lighting.","Include negative constraints for identity drift and continuity errors.","Prompts are not rendered images."]};
       const r=await fetch(base+"/api/v1/studio/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({task:"storyboard_prompts",brief,context})});const p=await r.json().catch(()=>({}));if(!r.ok)throw new Error(p.detail||"Storyboard generation failed ("+r.status+").");
