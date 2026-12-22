@@ -16,12 +16,12 @@ from .config import settings
 JOINT_NAMES = ["nose","left_eye","right_eye","left_ear","right_ear","left_shoulder","right_shoulder",
                "left_elbow","right_elbow","left_wrist","right_wrist","left_hip","right_hip",
                "left_knee","right_knee","left_ankle","right_ankle"]
-PARENTS = {0:None,1:0,2:0,3:1,4:2,5:0,6:0,7:5,8:6,9:7,10:8,11:None,12:None,13:11,14:12,15:13,16:14}
+PARENTS = {0:5,1:0,2:0,3:1,4:2,5:11,6:12,7:5,8:6,9:7,10:8,11:None,12:None,13:11,14:12,15:13,16:14}
 DEFAULT_LENGTH_SCALE = {
     "head":0.95,"upper_arm":1.0,"forearm":1.0,"torso":1.0,
     "hip_offset":1.0,"thigh":1.0,"shin":1.0,"face":1.0
 }
-BONE_GROUP = {1:"face",2:"face",3:"face",4:"face",5:"head",6:"head",
+BONE_GROUP = {1:"face",2:"face",3:"face",4:"face",5:"torso",6:"torso",
               7:"upper_arm",8:"upper_arm",9:"forearm",10:"forearm",
               11:"hip_offset",12:"hip_offset",13:"thigh",14:"thigh",15:"shin",16:"shin"}
 
