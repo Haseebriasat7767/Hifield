@@ -210,3 +210,6 @@
 .animation-preview-footer{font-variant-numeric:tabular-nums}
 .animation-export-links{display:flex;flex-wrap:wrap;gap:16px;margin:10px 0}
 @media(max-width:560px){.hifield-animation-preview{padding:9px}.animation-export-links{display:grid;gap:8px}}
+
+
+.rigging-3d-panel{margin-top:16px}.rigging-3d-panel label{display:grid;gap:7px;margin:12px 0;color:#91a0b3;font-size:9px;letter-spacing:1px;font-weight:700}.rigging-3d-panel input{width:100%;border:1px solid var(--line);border-radius:8px;background:#0c131d;color:var(--text);padding:11px 12px;font-size:12px;letter-spacing:0}.rig-bone-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:7px;margin:13px 0}.rig-bone-list span{display:flex;justify-content:space-between;gap:8px;padding:8px 9px;border:1px solid #263342;border-radius:7px;background:#0d1520;color:#d9e1eb;font-size:10px}.rig-bone-list small{color:#8392a5;font-size:9px}
