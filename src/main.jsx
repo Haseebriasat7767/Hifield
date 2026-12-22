@@ -57,6 +57,17 @@ function App() {
   const [stakes, setStakes] = useState("");
   const [outline, setOutline] = useState(() => { try { return JSON.parse(localStorage.getItem("hifield-screenplay")) || null; } catch { return null; } });
   useEffect(() => { try { if (outline) localStorage.setItem("hifield-screenplay", JSON.stringify(outline)); } catch {} }, [outline]);
+  const [characters, setCharacters] = useState(() => { try { return JSON.parse(localStorage.getItem("hifield-characters")) || []; } catch { return []; } });
+  const [characterName, setCharacterName] = useState("");
+  const [characterRole, setCharacterRole] = useState("Protagonist");
+  const [characterGoal, setCharacterGoal] = useState("");
+  const [characterFlaw, setCharacterFlaw] = useState("");
+  const [characterBackstory, setCharacterBackstory] = useState("");
+  const [characterStyle, setCharacterStyle] = useState("Grounded cinematic realism");
+  const [characterResult, setCharacterResult] = useState(null);
+  const [characterLoading, setCharacterLoading] = useState(false);
+  const [characterError, setCharacterError] = useState("");
+  useEffect(() => { try { localStorage.setItem("hifield-characters", JSON.stringify(characters)); } catch {} }, [characters]);
 
   const filtered = useMemo(() => projects.filter(p => p.title.toLowerCase().includes(query.toLowerCase())), [projects, query]);
 
@@ -79,6 +90,27 @@ function App() {
     const base = (import.meta.env.VITE_HIFIELD_API_URL || "http://localhost:8000").replace(/\/$/, "");
     fetch(`${base}/health`).then(r => r.ok ? r.json() : Promise.reject()).then(data => setEngineHealth(data.provider_configured ? "ready" : "needs-key")).catch(() => setEngineHealth("offline"));
   }, []);
+
+
+  async function generateCharacterBible(e) {
+    e.preventDefault();
+    if (characterName.trim().length < 2) { setCharacterError("Enter a character name (at least 2 characters)."); return; }
+    if (!storyPremise.trim() && !engineResult) { setCharacterError("Add a story premise in Story Architect first so the character fits your film."); return; }
+    setCharacterLoading(true); setCharacterError(""); setCharacterResult(null);
+    try {
+      const base = (import.meta.env.VITE_HIFIELD_API_URL || "http://localhost:8000").replace(/\/$/, "");
+      const brief = { premise: storyPremise.trim() || engineResult?.logline || engineResult?.working_title || "An original cinematic story.", genre: storyGenre, format: storyFormat, tone: storyTone, target_audience: "General audience", language: "English", duration_minutes: storyFormat === "Short film" ? 15 : 100, creative_constraints: ["Maintain a distinctive, original character identity.", "Avoid stereotypes and contradictory traits."] };
+      const context = { seed_character: { name: characterName.trim(), role: characterRole, goal: characterGoal.trim(), flaw: characterFlaw.trim(), backstory: characterBackstory.trim() }, visual_direction: characterStyle, existing_characters: characters, approved_story_package: engineResult || null, output_requirements: ["Create a detailed character bible.", "Include a stable visual identity prompt for image/reference-sheet generation.", "Define voice, emotional behaviour, relationships and arc.", "List immutable continuity locks and allowed changes.", "Do not claim any image or voice asset has been generated."] };
+      const response = await fetch(base + "/api/v1/studio/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task: "character_bible", brief, context }) });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || "Engine request failed (" + response.status + ").");
+      setCharacterResult(payload.content);
+      const created = (payload.content.characters || []).map((c, i) => ({ ...c, id: String(Date.now()) + "-" + i, savedAt: new Date().toISOString() }));
+      if (created.length) setCharacters(prev => [...created, ...prev]);
+      setToast("Character bible generated and saved.");
+    } catch (error) { setCharacterError(error.message || "Could not generate the character bible."); }
+    finally { setCharacterLoading(false); }
+  }
 
   function createProject(e) {
     e.preventDefault();
@@ -113,7 +145,7 @@ function App() {
         <nav className="main-nav">
           {navGroups.map(group => <div className="nav-group" key={group.label}>
             <div className="nav-label">{group.label}</div>
-            {group.items.map(item => <button key={item.name} onClick={() => {setActive(item.name);setShowMobileNav(false);}} className={`nav-item ${active === item.name ? "active" : ""}`}><item.icon size={17}/>{item.name}{item.name === "Characters" && <span className="nav-count">0</span>}</button>)}
+            {group.items.map(item => <button key={item.name} onClick={() => {setActive(item.name);setShowMobileNav(false);}} className={`nav-item ${active === item.name ? "active" : ""}`}><item.icon size={17}/>{item.name}{item.name === "Characters" && <span className="nav-count">{characters.length}</span>}</button>)}
           </div>)}
         </nav>
         <div className="sidebar-bottom">
@@ -208,6 +240,29 @@ function App() {
               </form>
               <div className="outline-panel"><div className="story-preview-top"><div><div className="eyebrow">SCREENPLAY BLUEPRINT</div><h3>{outline ? outline.title : "Your act structure"}</h3></div><span className="preview-number">02</span></div>
                 {outline ? <><div className="brief-tags"><span>{outline.genre}</span><span>THREE ACTS</span><span>EDITABLE DRAFT</span></div><div className="outline-summary"><b>{outline.lead}</b><p>Wants to {outline.goal}. The central obstacle: {outline.obstacle}. Stakes: {outline.stakes}.</p></div>{outline.acts.map((act,i)=><div className="act-block" key={act.name}><div className="act-title"><span>{act.name}</span><small>{String(i+1).padStart(2,"0")}</small></div>{act.beats.map(([name,desc],j)=><div className="beat-row" key={name}><b>{name}</b><p>{desc}</p></div>)}</div>)}<button className="outline-button" onClick={()=>{setOutline(null);localStorage.removeItem("hifield-screenplay");}}>Clear structure</button></> : <div className="story-placeholder"><div className="placeholder-mark"><Film size={24}/></div><p>Complete the character and conflict fields to create a first-pass three-act structure.</p><span>SCREENPLAY ROOM / READY</span></div>}
+              </div>
+            </div>
+          </section>
+ : active === "Characters" ? <section className="characters-workspace">
+            <div className="story-intro"><div><div className="eyebrow">03 / CHARACTER INTELLIGENCE</div><h2>Build characters who feel real.</h2><p>Create a cast bible with visual identity, psychology, voice direction and continuity rules that travel with every scene.</p></div><div className="story-orb"><Users size={32}/></div></div>
+            <div className="character-layout">
+              <form className="story-form" onSubmit={generateCharacterBible}>
+                <div className="story-form-heading"><span>CHARACTER DNA</span><span className="draft-pill">ENGINE WORKFLOW</span></div>
+                <label>CHARACTER NAME<input required minLength={2} value={characterName} onChange={e=>setCharacterName(e.target.value)} placeholder="e.g. Mara Voss"/></label>
+                <label>STORY ROLE<select value={characterRole} onChange={e=>setCharacterRole(e.target.value)}><option>Protagonist</option><option>Antagonist</option><option>Supporting lead</option><option>Mentor</option><option>Ally</option><option>Comic relief</option><option>Ensemble character</option></select></label>
+                <label>EXTERNAL GOAL<input value={characterGoal} onChange={e=>setCharacterGoal(e.target.value)} placeholder="What are they trying to achieve?"/></label>
+                <label>FATAL FLAW / INNER CONFLICT<textarea rows={3} value={characterFlaw} onChange={e=>setCharacterFlaw(e.target.value)} placeholder="What belief or weakness holds them back?"/></label>
+                <label>BACKSTORY<textarea rows={4} value={characterBackstory} onChange={e=>setCharacterBackstory(e.target.value)} placeholder="The experiences that shaped them..."/></label>
+                <label>VISUAL DIRECTION<select value={characterStyle} onChange={e=>setCharacterStyle(e.target.value)}><option>Grounded cinematic realism</option><option>Stylized animation</option><option>Photorealistic science fiction</option><option>Mythic fantasy</option><option>Graphic novel aesthetic</option><option>Period drama authenticity</option></select></label>
+                <button className="primary-button story-submit" type="submit" disabled={characterLoading}><Sparkles size={16}/>{characterLoading ? "Building character bible..." : "Generate character bible"} <ArrowUpRight size={15}/></button>
+                <div className={"engine-status " + engineHealth}><i/>{engineHealth === "ready" ? "ENGINE CONNECTED" : engineHealth === "needs-key" ? "ENGINE ONLINE · PROVIDER KEY REQUIRED" : engineHealth === "offline" ? "ENGINE OFFLINE · START API SERVER" : "CHECKING ENGINE"}</div>
+                {characterError && <div className="engine-error">{characterError}</div>}
+                <p className="story-note">Uses the Hifield character_bible workflow. A configured language-model provider is required. This creates character specifications and reference prompts, not rendered images or voice recordings.</p>
+              </form>
+              <div className="character-results">
+                <div className="story-preview-top"><div><div className="eyebrow">CAST & CONTINUITY</div><h3>Your character archive</h3></div><span className="preview-number">{String(characters.length).padStart(2,"0")}</span></div>
+                {characters.length ? characters.map((c,i)=><article className="character-card" key={c.id || i}><div className="character-card-top"><div className="character-avatar">{(c.name || "C").slice(0,1).toUpperCase()}</div><div><h4>{c.name}</h4><span>{c.story_role || c.role || "Character"}</span></div></div><p>{c.arc || c.internal_need || c.external_goal || "Character profile saved."}</p><div className="character-tags">{(c.personality || []).slice(0,3).map(t=><span key={t}>{t}</span>)}</div><details><summary>Visual identity & continuity</summary><pre>{JSON.stringify({visual_identity:c.visual_identity,voice_profile:c.voice_profile,continuity_rules:c.continuity_rules},null,2)}</pre></details><button className="text-button character-remove" type="button" onClick={()=>setCharacters(prev=>prev.filter(x=>x.id!==c.id))}>Remove from archive</button></article>) : <div className="story-placeholder"><div className="placeholder-mark"><Users size={24}/></div><p>Your generated cast profiles will appear here and remain saved in this browser.</p><span>NO CHARACTERS SAVED YET</span></div>}
+                {characterResult && <div className="engine-output"><div className="engine-output-head"><div><div className="eyebrow">LATEST ENGINE RESPONSE</div><h3>Character bible</h3></div><button className="outline-button" type="button" onClick={()=>{navigator.clipboard?.writeText(JSON.stringify(characterResult,null,2));setToast("Character bible copied.");}}>Copy JSON</button></div><div className="engine-output-scroll"><pre>{JSON.stringify(characterResult,null,2)}</pre></div></div>}
               </div>
             </div>
           </section> : <section className="empty-workspace"><div className="empty-icon"><WandSparkles size={25}/></div><div className="eyebrow">COMING INTO FOCUS</div><h2>{active}</h2><p>This workspace is part of the Hifield production roadmap. Phase 1 establishes the studio foundation; this module will become active as the engine grows.</p><button className="outline-button" onClick={() => setActive("Overview")}>Back to overview <ArrowUpRight size={14}/></button></section>}
