@@ -77,35 +77,31 @@ def create_humanoid_rig_manifest(
         "hip.R": [-hip_x, hip_y, 0], "knee.R": [-hip_x, shin, 0], "ankle.R": [-hip_x, 0.10, 0], "foot.R": [-hip_x, 0.07, foot * 0.45],
     }
     bones = [
-        ("root", "pelvis", None, "root", [0, 0, 0]),
-        ("pelvis", "spine", "root", "hips", [0, 0, 0]),
-        ("spine", "chest", "pelvis", "spine", [0, 0, 0]),
-        ("chest", "neck", "spine", "spine", [0, 0, 0]),
-        ("neck", "head", "chest", "head", [0, 0, 0]),
+        ("root", None, "pelvis", None, "root"),
+        ("pelvis", "pelvis", "spine", "root", "hips"),
+        ("spine", "spine", "chest", "pelvis", "spine"),
+        ("neck", "chest", "neck", "spine", "neck"),
+        ("head", "neck", "head", "neck", "head"),
     ]
     for side in ("L", "R"):
         bones.extend([
-            (f"chest", f"shoulder.{side}", "chest", "clavicle", [0, 0, 0]),
-            (f"shoulder.{side}", f"elbow.{side}", f"chest", "upper_arm", [0, 0, 0]),
-            (f"elbow.{side}", f"wrist.{side}", f"shoulder.{side}", "forearm", [0, 0, 0]),
-            (f"wrist.{side}", f"hand.{side}", f"elbow.{side}", "hand", [0, 0, 0]),
-            (f"pelvis", f"hip.{side}", "pelvis", "hip", [0, 0, 0]),
-            (f"hip.{side}", f"knee.{side}", "pelvis", "thigh", [0, 0, 0]),
-            (f"knee.{side}", f"ankle.{side}", f"hip.{side}", "shin", [0, 0, 0]),
-            (f"ankle.{side}", f"foot.{side}", f"knee.{side}", "foot", [0, 0, 0]),
+            (f"clavicle.{side}", "chest", f"shoulder.{side}", "spine", "clavicle"),
+            (f"upper_arm.{side}", f"shoulder.{side}", f"elbow.{side}", f"clavicle.{side}", "shoulder"),
+            (f"forearm.{side}", f"elbow.{side}", f"wrist.{side}", f"upper_arm.{side}", "elbow"),
+            (f"hand.{side}", f"wrist.{side}", f"hand.{side}", f"forearm.{side}", "hand"),
+            (f"hip.{side}", "pelvis", f"hip.{side}", "pelvis", "hip"),
+            (f"thigh.{side}", f"hip.{side}", f"knee.{side}", f"hip.{side}", "thigh"),
+            (f"shin.{side}", f"knee.{side}", f"ankle.{side}", f"thigh.{side}", "knee"),
+            (f"foot.{side}", f"ankle.{side}", f"foot.{side}", f"shin.{side}", "foot"),
         ])
     rig_bones = []
-    for name, tail_joint, parent, kind, _ in bones:
-        head_joint = name if name in joints else None
-        if head_joint is None:
-            head_pos = [0, 0, 0]
-        else:
-            head_pos = joints[head_joint]
+    for bone_name, head_joint, tail_joint, parent, kind in bones:
+        head_pos = joints.get(head_joint, [0, 0, 0]) if head_joint else [0, 0, 0]
         tail_pos = joints.get(tail_joint, [0, 0.08, 0])
         rig_bones.append({
-            "name": name if name != "root" else "root",
-            "head": head_pos, "tail": tail_pos, "parent": parent,
-            "kind": kind, "deform": kind not in ("root", "clavicle"),
+            "name": bone_name, "head": head_pos, "tail": tail_pos,
+            "parent": parent, "kind": kind,
+            "deform": kind not in ("root", "clavicle"),
             "limits_degrees": {
                 "hip": {"x": [-120, 45], "y": [-45, 45], "z": [-35, 35]},
                 "knee": {"x": [-5, 150], "y": [-10, 10], "z": [-10, 10]},
