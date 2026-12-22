@@ -37,3 +37,9 @@ class StudioTaskRequest(BaseModel):
     ]
     brief: CreativeBrief
     context: dict = Field(default_factory=dict)
+
+
+class ImageGenerationRequest(BaseModel):
+    prompt: str = Field(min_length=8, max_length=4000)
+    size: Literal["1024x1024", "1536x1024", "1024x1536"] = "1536x1024"
+    quality: Literal["low", "medium", "high"] = "medium"
