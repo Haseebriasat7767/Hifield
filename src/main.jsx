@@ -19,7 +19,8 @@ const navGroups = [
     { name: "Overview", icon: Gauge },
     { name: "My projects", icon: FolderOpen },
     { name: "Story architect", icon: BookOpen },
-    { name: "Characters", icon: Users },\n    { name: "World builder", icon: Layers3 }
+    { name: "Characters", icon: Users },
+    { name: "World builder", icon: Layers3 }
   ]},
   { label: "PRODUCTION", items: [
     { name: "Scene planner", icon: Layers3 },
