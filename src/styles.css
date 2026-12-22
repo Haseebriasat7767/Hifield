@@ -268,3 +268,6 @@
 .facial-animation-panel textarea, .facial-animation-panel input, .facial-animation-panel select { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; background: rgba(255,255,255,.035); color: var(--text); font: inherit; font-size: 13px; letter-spacing: 0; }
 .facial-animation-panel textarea { resize: vertical; line-height: 1.5; }
 .facial-animation-panel .character-creator-grid { margin-top: 2px; }
+
+.facial-animation-panel select { color-scheme: dark; }
+.facial-animation-panel select option { background: #17191f; color: #f3f1ed; }
