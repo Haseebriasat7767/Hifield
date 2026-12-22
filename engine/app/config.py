@@ -12,6 +12,10 @@ class Settings:
     model: str = os.getenv("HIFIELD_MODEL", "")
     image_model: str = os.getenv("HIFIELD_IMAGE_MODEL", "gpt-image-1")
     media_dir: str = os.getenv("HIFIELD_MEDIA_DIR", "generated")
+    video_api_base: str = os.getenv("HIFIELD_VIDEO_API_BASE", "https://api.replicate.com") .rstrip("/")
+    video_api_key: str = os.getenv("HIFIELD_VIDEO_API_KEY", "")
+    video_model: str = os.getenv("HIFIELD_VIDEO_MODEL", "")
+    video_dir: str = os.getenv("HIFIELD_VIDEO_DIR", "generated/videos")
     request_timeout: int = int(os.getenv("HIFIELD_REQUEST_TIMEOUT", "120"))
     max_output_tokens: int = int(os.getenv("HIFIELD_MAX_OUTPUT_TOKENS", "6000"))
     cors_origins: tuple[str, ...] = tuple(
