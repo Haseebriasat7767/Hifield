@@ -318,11 +318,11 @@ function App() {
     try {
       const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/motion-retargeting/retarget", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ performance_id: performanceReport.performance_id, subject_index: Number(retargetSubject), target_proportions: {} })
+        body: JSON.stringify({ performance_id: performanceReport.performance_id, subject_index: Number(retargetSubject), target_proportions: {}, smoothing_window: Number(retargetSmoothing) })
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.detail || "Motion retargeting failed.");
-      setRetargetResult(payload); setToast("Reusable 2D animation data created.");
+      setRetargetResult(payload); setRetargetPreviewIndex(0); setToast("Reusable 2D animation data created.");
     } catch (error) { setRetargetError(error.message || "Motion retargeting failed."); }
     finally { setRetargetLoading(false); }
   }
@@ -1164,6 +1164,7 @@ function App() {
                     </div></article>)}
                     <div className="retargeting-controls">
                       <label>SUBJECT TO RETARGET<select value={retargetSubject} onChange={e=>setRetargetSubject(Number(e.target.value))}>{[...new Set((performanceReport.frames||[]).flatMap(f=>(f.people||[]).map(p=>p.person_index)))].sort((a,b)=>a-b).map(index=><option key={index} value={index}>Detected subject {index+1}</option>)}</select></label>
+                      <label>KEYFRAME SMOOTHING<select value={retargetSmoothing} onChange={e=>setRetargetSmoothing(Number(e.target.value))}><option value={1}>Off — preserve original motion</option><option value={3}>Light — 3-frame average</option><option value={5}>Strong — 5-frame average</option></select></label>
                       <button className="outline-button" type="button" onClick={runMotionRetargeting} disabled={retargetLoading||!performanceReport.performance_id}>{retargetLoading?"Retargeting motion...":"Create reusable 2D animation"} <ArrowUpRight size={14}/></button>
                       {retargetError&&<div className="engine-error">{retargetError}</div>}
                       {retargetResult&&<div className="supervisor-report"><div className="supervisor-summary"><div><span>KEYFRAMES</span><b>{retargetResult.keyframe_count}</b></div><div><span>SKIPPED</span><b>{retargetResult.source_frames_skipped}</b></div><div><span>FORMAT</span><b>2D SKELETON</b></div></div><p>Animation data is ready for binding to a compatible 2D puppet rig. It preserves sampled joint directions and applies target proportion scales.</p>
