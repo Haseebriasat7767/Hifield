@@ -166,8 +166,9 @@ If no model key and model name are configured, the API returns a clear configura
 8. Voice Studio speech synthesis — initial adapter and MP3 asset library implemented
 9. Soundstage — scene-aware sound design plan and cue board implemented; standalone music/SFX generation adapters remain next
 10. Production queue, retries and progress events
-11. Film Editor timeline and EDL export — initial browser-local editing foundation implemented; FFmpeg rendering, compositing and final audio mix remain next
-12. Production render queue, retries, progress events and FFmpeg workers\n13. Authentication, collaboration, billing, usage metering and deployment hardening
+11. Film Editor and FFmpeg render engine — editable browser timeline, EDL export, asynchronous local FFmpeg worker, MP4 output, transitions, subtitle burn-in and voice-track mixing implemented as an initial development slice
+12. Durable render queue, worker isolation, real progress events, project database and source-video audio mixing
+13. Authentication, collaboration, billing, usage metering and deployment hardening
 
 ## Security and limitations
 
