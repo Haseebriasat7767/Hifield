@@ -10,6 +10,7 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - Story brief builder
 - Editable three-act screenplay structure workspace
 - Character Intelligence workspace with character DNA inputs, cast-bible generation, visual identity and voice profiles, continuity details, and browser-local character archive
+- World Intelligence workspace with world DNA inputs, world-bible generation, location design, cultures, rules, visual motifs, continuity constraints and browser-local world archive
 
 ### Hifield Engine API (new foundation)
 - Python + FastAPI service in `engine/`
@@ -104,7 +105,7 @@ If no model key and model name are configured, the API returns a clear configura
 1. Studio UX and project foundation — implemented initial slice
 2. Story Architect and screenplay structure — local drafting slice implemented
 3. Hifield Engine API and structured creative generation — API foundation and ten workflow contracts added; configure a provider to generate
-4. Character Intelligence frontend connected to the character-bible workflow; world bible and persistent cross-project continuity memory remain next
+4. Character and World Intelligence frontends connected to the character-bible and world-bible workflows; persistent cross-project continuity memory remains next
 5. Scene breakdown, shot design and storyboard generation
 6. Voice, dialogue, sound and music workflows
 7. Image/video generation adapters and production queue
@@ -116,5 +117,5 @@ If no model key and model name are configured, the API returns a clear configura
 - Never commit real API keys. Keep them in `engine/.env` or a deployment secret manager.
 - The current adapter supports providers exposing the OpenAI-compatible chat completions API. It is not yet a proprietary foundation model.
 - The current workflow contracts produce text/JSON plans and prompts. Actual image, video, voice, music generation and FFmpeg rendering require their own media-provider adapters and workers.\n- The current API is a development foundation: authentication, rate limiting, persistent storage, job queueing, audit logs and production deployment hardening remain future work.
-- Story Architect and Character Intelligence are wired to the story-package and character-bible endpoints. The browser needs network access to the API; configure CORS origins and the Vite API URL for your deployment. Character archive persistence is currently browser-local; server-side project memory is not yet implemented.
+- Story Architect, Character Intelligence and World Intelligence are wired to the story-package, character-bible and world-bible endpoints. The browser needs network access to the API; configure CORS origins and the Vite API URL for your deployment. Character archive persistence is currently browser-local; server-side project memory is not yet implemented.
 - No runtime or production build test is claimed by this repository update.
