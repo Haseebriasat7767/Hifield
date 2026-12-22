@@ -52,7 +52,7 @@ def _dhash(image):
 
 def _histogram(image):
     thumb = ImageOps.fit(image, (64, 64)).convert("RGB")
-    bins = [0] * 48
+    bins = [0] * 12
     for r, g, b in thumb.getdata():
         bins[(r // 64)] += 1
         bins[4 + (g // 64)] += 1
@@ -86,7 +86,7 @@ def compare_visuals(reference_url: str, candidate_url: str, entity_name: str):
         "colour_distribution_similarity": round(histogram_similarity * 100, 1),
         "verdict": verdict,
         "guidance": guidance,
-        "method": "64-bit difference hash + 48-bin RGB histogram",
+        "method": "64-bit difference hash + 12-bin RGB histogram",
         "limitations": [
             "This is an image-similarity screening signal, not face recognition or semantic identity verification.",
             "Different camera angles, crops, lighting and poses can lower the score even when the subject is the same.",
