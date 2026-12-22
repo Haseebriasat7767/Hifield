@@ -32,6 +32,7 @@ def health():
         "status": "ok",
         "engine": "hifield",
         "provider_configured": bool(settings.api_key and settings.model),
+        "image_provider_configured": bool(settings.api_key and settings.image_model),
         "provider_adapter": settings.provider,
     }
 
