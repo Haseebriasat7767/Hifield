@@ -93,7 +93,9 @@ def generate_facial_animation(project_id: str, character_name: str, dialogue: st
         mouth=_mouth(vis,local*delivery_gain)
         # Jaw bias is kept modest so expression does not swamp speech articulation.
         mouth["jaw_open"]=round(min(1.0,max(0.0,mouth["jaw_open"]+jaw_bias*0.18)),3)
-        blink=1.0 if frame % max(1,int(fps/(blink_rate*1.7))) == 0 and frame>0 else 0.0
+        blink_period=max(12,int(fps*4))
+        blink_phase=frame % blink_period
+        blink=0.85 if frame>0 and blink_phase in (blink_period-2,blink_period-1) else (0.35 if frame>0 and blink_phase==blink_period-3 else 0.0)
         keyframes.append({
             "frame":frame,"time_seconds":round(sec,4),"viseme":vis,
             "channels":{
