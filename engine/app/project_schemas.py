@@ -158,3 +158,4 @@ class CharacterPerformanceDirectorRequest(BaseModel):
     audio_url: str = Field(min_length=8, max_length=500)
     fps: Literal[12, 24, 30] = 24
     acting_intensity: float = Field(default=0.7, ge=0.25, le=1.5)
+    performance_style: Literal["conversational", "confident", "restrained", "emphatic", "storytelling"] = "conversational"
