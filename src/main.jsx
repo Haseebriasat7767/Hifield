@@ -695,8 +695,25 @@ function App() {
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(payload.detail||"Could not refresh video job.");
       const updated={...payload,video_url:payload.video_url?base+payload.video_url:null};
+      const existing=videoJobs.find(job=>job.job_id===jobId);
       setVideoJobs(prev=>prev.map(job=>job.job_id===jobId?{...job,...updated}:job));
-      if(payload.status==="succeeded")setToast("Your video is ready.");
+      if(payload.status==="succeeded" && existing?.repair_context && !existing.repair_evaluation && !existing.repair_evaluation_loading){
+        setVideoJobs(prev=>prev.map(job=>job.job_id===jobId?{...job,repair_evaluation_loading:true}:job));
+        try{
+          const context=existing.repair_context;
+          const evaluationResponse=await fetch(base+"/api/v1/projects/"+encodeURIComponent(context.project_id)+"/shot-repairs/evaluate",{
+            method:"POST",headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({scan_id:context.scan_id,profile_id:context.profile_id,replacement_video_url:payload.video_url,neighbor_reference_urls:context.neighbor_reference_urls||[]})
+          });
+          const evaluation=await evaluationResponse.json().catch(()=>({}));
+          if(!evaluationResponse.ok)throw new Error(evaluation.detail||"Automatic replacement comparison failed.");
+          setVideoJobs(prev=>prev.map(job=>job.job_id===jobId?{...job,repair_evaluation:evaluation,repair_evaluation_loading:false}:job));
+          setToast("Replacement generated and continuity screening completed. Review the comparison before approval.");
+        }catch(evaluationError){
+          setVideoJobs(prev=>prev.map(job=>job.job_id===jobId?{...job,repair_evaluation_error:evaluationError.message,repair_evaluation_loading:false}:job));
+          setVideoError(evaluationError.message||"Replacement comparison failed.");
+        }
+      }else if(payload.status==="succeeded")setToast("Your video is ready.");
     }catch(err){setVideoError(err.message||"Could not refresh video job.");}
     finally{setVideoRefreshing("");}
   }
