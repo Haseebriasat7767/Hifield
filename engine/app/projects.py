@@ -169,3 +169,95 @@ def save_workspace(project_id: str, workspace: dict):
     data = project.get("data", {})
     data["workspace"] = workspace
     return update_project(project_id, {"data": data})
+
+
+def initialize_continuity():
+    with _db() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS continuity_facts (
+                fact_id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL,
+                entity_type TEXT NOT NULL,
+                name TEXT NOT NULL,
+                canonical_description TEXT NOT NULL,
+                attributes TEXT NOT NULL DEFAULT '{}',
+                status TEXT NOT NULL DEFAULT 'canon',
+                source TEXT NOT NULL DEFAULT 'manual',
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                FOREIGN KEY(project_id) REFERENCES projects(project_id) ON DELETE CASCADE
+            )
+        """)
+        db.execute("CREATE INDEX IF NOT EXISTS idx_continuity_project ON continuity_facts(project_id, status, entity_type)")
+
+
+def _fact(row):
+    item = dict(row)
+    item["attributes"] = json.loads(item["attributes"])
+    return item
+
+
+def list_continuity_facts(project_id: str, status: str | None = None):
+    with _db() as db:
+        if not db.execute("SELECT 1 FROM projects WHERE project_id=?", (project_id,)).fetchone():
+            raise FileNotFoundError("Project not found.")
+        if status:
+            rows = db.execute("SELECT * FROM continuity_facts WHERE project_id=? AND status=? ORDER BY entity_type,name", (project_id,status)).fetchall()
+        else:
+            rows = db.execute("SELECT * FROM continuity_facts WHERE project_id=? ORDER BY entity_type,name", (project_id,)).fetchall()
+    return [_fact(row) for row in rows]
+
+
+def create_continuity_fact(project_id: str, payload: dict):
+    now = time.time()
+    fact_id = uuid.uuid4().hex
+    with _db() as db:
+        if not db.execute("SELECT 1 FROM projects WHERE project_id=?", (project_id,)).fetchone():
+            raise FileNotFoundError("Project not found.")
+        duplicate = db.execute(
+            "SELECT fact_id FROM continuity_facts WHERE project_id=? AND entity_type=? AND lower(name)=lower(?) AND status!='retired'",
+            (project_id,payload["entity_type"],payload["name"]),
+        ).fetchone()
+        if duplicate:
+            raise ValueError("An active continuity entry with this type and name already exists. Update the existing entry instead.")
+        db.execute("""
+            INSERT INTO continuity_facts(fact_id,project_id,entity_type,name,canonical_description,attributes,status,source,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?)
+        """, (fact_id,project_id,payload["entity_type"],payload["name"],payload["canonical_description"],json.dumps(payload.get("attributes",{})),payload.get("status","canon"),payload.get("source","manual"),now,now))
+        row=db.execute("SELECT * FROM continuity_facts WHERE fact_id=?",(fact_id,)).fetchone()
+    return _fact(row)
+
+
+def update_continuity_fact(project_id: str, fact_id: str, payload: dict):
+    allowed={"entity_type","name","canonical_description","attributes","status","source"}
+    fields={k:v for k,v in payload.items() if k in allowed and v is not None}
+    if not fields:
+        return next((f for f in list_continuity_facts(project_id) if f["fact_id"]==fact_id),None)
+    if "attributes" in fields: fields["attributes"]=json.dumps(fields["attributes"])
+    fields["updated_at"]=time.time()
+    assignments=", ".join(f"{key}=?" for key in fields)
+    with _db() as db:
+        cursor=db.execute(f"UPDATE continuity_facts SET {assignments} WHERE project_id=? AND fact_id=?",[ *fields.values(),project_id,fact_id])
+        if cursor.rowcount != 1: raise FileNotFoundError("Continuity fact not found.")
+        row=db.execute("SELECT * FROM continuity_facts WHERE fact_id=?",(fact_id,)).fetchone()
+    return _fact(row)
+
+
+def delete_continuity_fact(project_id: str, fact_id: str):
+    with _db() as db:
+        cursor=db.execute("DELETE FROM continuity_facts WHERE project_id=? AND fact_id=?",(project_id,fact_id))
+        if cursor.rowcount != 1: raise FileNotFoundError("Continuity fact not found.")
+    return {"fact_id":fact_id,"deleted":True}
+
+
+def continuity_context(project_id: str):
+    facts=list_continuity_facts(project_id,status="canon")
+    return {
+        "canonical_facts": facts,
+        "continuity_instructions": [
+            "Treat canonical continuity facts as authoritative unless a deliberate, explicitly approved story change overrides them.",
+            "Do not silently change character identity, costume, prop ownership, location geography, chronology or established world rules.",
+            "If a new request conflicts with canon, flag the conflict and propose a resolution instead of silently rewriting established facts.",
+            "Distinguish confirmed canon from proposed or retired information."
+        ]
+    }
