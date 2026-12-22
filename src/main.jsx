@@ -138,6 +138,35 @@ function App() {
   const [timeline,setTimeline]=useState(()=>{try{return JSON.parse(localStorage.getItem("hifield-timeline"))||[]}catch{return[]}});
   const [subtitleDraft,setSubtitleDraft]=useState("");
   const [selectedTimelineId,setSelectedTimelineId]=useState("");
+  const [renderJob,setRenderJob]=useState(null);
+  const [renderLoading,setRenderLoading]=useState(false);
+  const [renderError,setRenderError]=useState("");
+  const [renderPoll,setRenderPoll]=useState(false);
+  const apiBase=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\\/$/,"");
+  async function startFilmRender(){
+    if(!timeline.some(c=>c.track==="V1"&&(c.kind==="video"||c.kind==="image"))){setRenderError("Add at least one video or image clip to the V1 track.");return;}
+    setRenderLoading(true);setRenderError("");
+    try{
+      const edl={format:"HIFIELD_EDL_V1",title:engineResult?.working_title||projects[0]?.title||"Hifield Film",clips:timeline.map((c,i)=>({order:i+1,...c}))};
+      const response=await fetch(apiBase+"/api/v1/render",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(edl)});
+      const payload=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(payload.detail||"Could not start film render.");
+      setRenderJob(payload);setRenderPoll(true);setToast("Film render queued.");
+    }catch(err){setRenderError(err.message||"Could not start film render.");}
+    finally{setRenderLoading(false);}
+  }
+  useEffect(()=>{
+    if(!renderPoll||!renderJob?.job_id||["succeeded","failed"].includes(renderJob.status))return;
+    const timer=window.setInterval(async()=>{
+      try{
+        const response=await fetch(apiBase+"/api/v1/render/"+renderJob.job_id);
+        const payload=await response.json();
+        if(response.ok){setRenderJob(payload);if(["succeeded","failed"].includes(payload.status))setRenderPoll(false);}
+      }catch{}
+    },3000);
+    return ()=>window.clearInterval(timer);
+  },[renderPoll,renderJob?.job_id,renderJob?.status,apiBase]);
+
   useEffect(()=>{try{localStorage.setItem("hifield-timeline",JSON.stringify(timeline))}catch{}},[timeline]);
   const timelineAssets=[
     ...videoJobs.filter(j=>j.status==="succeeded"&&(j.video_url||j.url)).map(j=>({id:"video-"+j.job_id,label:j.prompt||"Generated video",kind:"video",url:j.video_url||j.url,duration:Number(j.duration)||5,meta:"VIDEO LAB"})),
@@ -648,7 +677,7 @@ function App() {
 
           : active === "Film editor" ? <section className="film-editor-workspace">
             <div className="story-intro"><div><div className="eyebrow">11 / POST-PRODUCTION</div><h2>Assemble the final cut.</h2><p>Arrange generated footage, voice performances and stills; shape timing, transitions, audio levels and subtitle cues in one editable sequence.</p></div><div className="story-orb"><Film size={32}/></div></div>
-            <div className="editor-toolbar"><div><span className="editor-live-dot"/><b>{timeline.length} timeline clips</b><small>{timeline.reduce((n,c)=>n+Math.max(0,c.duration-c.trimIn-c.trimOut),0).toFixed(1)} sec assembled</small></div><div className="sound-export-row"><button className="outline-button" type="button" onClick={exportTimeline} disabled={!timeline.length}>Export edit decision list <ArrowUpRight size={13}/></button><button className="primary-button" type="button" onClick={()=>setActive("Video lab")}>Generate more footage <Video size={14}/></button></div></div>
+            <div className="editor-toolbar"><div><span className="editor-live-dot"/><b>{timeline.length} timeline clips</b><small>{timeline.reduce((n,c)=>n+Math.max(0,c.duration-c.trimIn-c.trimOut),0).toFixed(1)} sec assembled</small></div><div className="sound-export-row"><button className="outline-button" type="button" onClick={exportTimeline} disabled={!timeline.length}>Export edit decision list <ArrowUpRight size={13}/></button><button className="primary-button" type="button" onClick={()=>setActive("Video lab")}>Generate more footage <Video size={14}/></button><button className="primary-button" type="button" onClick={startFilmRender} disabled={renderLoading||!timeline.length}><Film size={14}/>{renderLoading?"Queueing...":"Render final film"}</button></div></div>
             <div className="film-editor-layout">
               <aside className="editor-assets">
                 <div className="story-form-heading"><span>PROJECT MEDIA</span><span className="draft-pill">{timelineAssets.length} ASSETS</span></div>
@@ -673,6 +702,8 @@ function App() {
                   <label>FADE OUT · {selectedTimelineClip.fadeOut}s<input type="range" min="0" max="5" step=".1" value={selectedTimelineClip.fadeOut} onChange={e=>updateTimelineClip(selectedTimelineClip.id,{fadeOut:Number(e.target.value)})}/></label>
                   <label className="subtitle-field">SUBTITLE / EDITORIAL NOTE<input value={selectedTimelineClip.subtitle} onChange={e=>updateTimelineClip(selectedTimelineClip.id,{subtitle:e.target.value})} placeholder="Enter subtitle text or editor note"/></label>
                 </div><div className="clip-actions"><button type="button" className="outline-button" onClick={()=>moveTimelineClip(selectedTimelineClip.id,-1)}>Move earlier</button><button type="button" className="outline-button" onClick={()=>moveTimelineClip(selectedTimelineClip.id,1)}>Move later</button><button type="button" className="text-button character-remove" onClick={()=>{setTimeline(prev=>prev.filter(c=>c.id!==selectedTimelineClip.id));setSelectedTimelineId("");}}>Remove clip</button></div></div>:<div className="clip-inspector empty-inspector"><p>Select a clip on either track to edit trims, transition, volume, fades and subtitle text.</p></div>}
+                {renderError&&<div className="engine-error">{renderError}</div>}
+                {renderJob&&<div className="render-status-card"><div><b>RENDER JOB · {renderJob.status?.toUpperCase()}</b><span>{renderJob.message||"Waiting for render worker..."}</span></div><div className="render-progress"><i style={{width:(renderJob.progress||0)+"%"}}/></div>{renderJob.status==="succeeded"&&renderJob.output_url&&<a href={apiBase+renderJob.output_url} target="_blank" rel="noreferrer">Open rendered MP4 <ArrowUpRight size={13}/></a>}{renderJob.status==="failed"&&<small>{renderJob.message}</small>}</div>}
                 <div className="editor-footer-note"><Check size={14}/> Timeline and clip settings save automatically in this browser. Export creates an EDL JSON for the future render worker.</div>
               </div>
             </div>
