@@ -363,3 +363,10 @@ The browser preview is a 2D keyframe viewer. There is not yet a real-time 3D vie
 - The director generates per-frame delivery levels, emphasis beats, pause/release cues, restrained head pitch/yaw and gesture-intensity curves. Acting intensity is adjustable in the facial animation workspace.
 - The Voice Studio-connected panel exports a report JSON and a Blender importer. `engine/tools/hifield_blender_performance_director.py` applies head and upper-arm curves to available Hifield humanoid bones.
 - This is acoustic performance direction, not emotion recognition: energy/pitch do not establish a speaker's psychological state or acting intention. Gesture and gaze controls are procedural suggestions; gaze is currently reported but not applied as eye tracking. Requires FFmpeg, a generated local Hifield MP3 and a transcription provider with word timestamp support.
+
+
+### Full-Body Acting & Motion Direction
+- The Character Performance Director now emits procedural body channels alongside audio-timed head/gaze/gesture cues: spine pitch/sway, pelvis sway/weight shift, clavicle lift, upper-arm swing, elbow bend, wrist turn, knee bend and foot roll.
+- Five selectable delivery styles are available: conversational, confident, restrained, emphatic and storytelling. The style and acting-intensity controls shape the amplitude of the generated acting curves.
+- `engine/tools/hifield_blender_performance_director.py` maps the channels onto the Hifield 21-bone humanoid rig where matching bones exist. The importer reports missing bones and keeps gaze values in the JSON for future eye-control rigs.
+- This is a procedural acting layer driven by measured audio energy, word timing and pause/emphasis events. It is not a learned motion-capture system, biomechanical simulation, foot-contact solver, IK locomotion or automatic emotion recognition. Walking, sitting, turning and character-to-character reaction choreography remain separate action/blocking systems.
