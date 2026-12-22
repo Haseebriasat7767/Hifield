@@ -222,3 +222,11 @@ If no model key and model name are configured, the API returns a clear configura
 - The current API is a development foundation: project/asset metadata persistence is implemented as a single-host SQLite API; browser archive migration, authentication, rate limiting, audit logs and production deployment hardening remain future work. The render queue persists job state in SQLite on one host; it is not a distributed multi-host queue.
 - Story Architect, Character Intelligence and World Intelligence are wired to the story-package, character-bible and world-bible endpoints. The browser needs network access to the API; configure CORS origins and the Vite API URL for your deployment. Character archive persistence is currently browser-local; server-side project memory is not yet implemented.
 - Generated image files are stored on the backend filesystem for development. Use persistent object storage before deploying multiple workers or ephemeral hosting. No runtime or production build test is claimed by this repository update.
+
+
+### Image-conditioned shot repair (continuity improvement)
+- Shot repair now passes the exact flagged FFmpeg-extracted frame to the configured Replicate model as its image-conditioning input, rather than submitting text-only regeneration.
+- Configure `HIFIELD_PUBLIC_BASE_URL` as the public HTTPS origin for the Hifield API/media server. The provider must be able to fetch `{HIFIELD_PUBLIC_BASE_URL}/media/continuity_frames/...`; localhost URLs are not reachable by Replicate.
+- The selected canonical profile's description and structured visual attributes remain in the prompt. The current generic adapter has one image input, so the flagged frame is the conditioning image; the canonical reference image is represented textually. Models with dedicated multi-image/reference inputs need a model-specific adapter mapping.
+- This is image-to-video continuation from the flagged frame, not masked video inpainting or guaranteed identity correction. It regenerates a replacement clip; it does not edit pixels in the original clip. Provider model schemas and visual quality vary.
+- Replacement clips remain unapproved until a human reviews them. Automated similarity is not semantic identity verification. FFmpeg/ffprobe and a publicly reachable HTTPS deployment are required for the full workflow.
