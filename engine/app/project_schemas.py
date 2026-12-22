@@ -49,3 +49,21 @@ class VisualCompareRequest(BaseModel):
     reference_url: str = Field(min_length=8, max_length=2000)
     candidate_url: str = Field(min_length=8, max_length=2000)
     entity_name: str = Field(default="Visual asset", max_length=160)
+
+
+class VisualIdentityProfileCreate(BaseModel):
+    entity_type: Literal["character", "costume", "prop", "location", "vehicle", "creature", "other"]
+    name: str = Field(min_length=1, max_length=160)
+    description: str = Field(default="", max_length=3000)
+    reference_image_url: str = Field(min_length=8, max_length=2000)
+    visual_attributes: dict = Field(default_factory=dict)
+
+class VisualIdentityProfileUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    description: str | None = Field(default=None, max_length=3000)
+    reference_image_url: str | None = Field(default=None, min_length=8, max_length=2000)
+    visual_attributes: dict | None = None
+    status: Literal["active", "archived"] | None = None
+
+class VisualIdentityCheckRequest(BaseModel):
+    candidate_image_url: str = Field(min_length=8, max_length=2000)
