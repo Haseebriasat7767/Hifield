@@ -69,6 +69,12 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - Project and asset metadata survive browser refreshes and backend restarts. Media bytes remain in the existing local media store; browser localStorage archives are not migrated automatically and cloud object storage is not included.
 - Configure the database file with `HIFIELD_PROJECT_DB` (default `generated/hifield_projects.sqlite3`).
 
+### Visual Consistency Engine (first deterministic comparison slice)
+- Visual Consistency workspace compares two local image assets for a named character, costume, prop, location or other production reference.
+- `POST /api/v1/visual/compare` calculates a 64-bit difference-hash similarity and coarse RGB histogram similarity, returning a weighted score, component scores, a review verdict and explicit limitations.
+- Accepts only existing local `/media/...` image URLs; remote URLs are not fetched. Images are capped at 20 MB. Install Pillow through `engine/requirements.txt`.
+- This is a deterministic low-level image comparison signal, not face recognition, semantic identity verification or proof that two images depict the same entity. Framing, lighting, pose and crop can change scores; similar but different subjects may score highly. Human approval remains mandatory.
+
 ### Hifield Engine API (new foundation)
 - Python + FastAPI service in `engine/`
 - Provider-independent adapter boundary (currently an OpenAI-compatible chat API adapter)
