@@ -559,13 +559,25 @@ function App() {
     } catch { return ""; }
   }
 
+  async function getVisualIdentityBrief(maxChars = 1600) {
+    if (!activeProjectId) return "";
+    try {
+      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/visual-profiles");
+      if (!response.ok) return "";
+      const profiles = (await response.json()).filter(item => item.status === "active");
+      if (!profiles.length) return "";
+      const lines = profiles.slice(0, 16).map(profile => "- " + profile.entity_type + " / " + profile.name + ": " + profile.description + " | attributes: " + JSON.stringify(profile.visual_attributes) + " | canonical reference: " + profile.reference_image_url);
+      return ("CANONICAL VISUAL IDENTITY — preserve these approved visual designs and do not redesign them between shots:\n" + lines.join("\n")).slice(0, maxChars);
+    } catch { return ""; }
+  }
+
   async function generateMediaImage(e){
     e.preventDefault();
     if(mediaPrompt.trim().length<8){setMediaError("Write a more descriptive image prompt.");return;}
     setMediaLoading(true);setMediaError("");
     try{
       const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\/$/,"");
-      const response=await fetch(base+"/api/v1/media/images",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:[mediaPrompt.trim(),await getContinuityBrief(2200)].filter(Boolean).join("\n\n").slice(0,3900),size:mediaSize,quality:mediaQuality})});
+      const response=await fetch(base+"/api/v1/media/images",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:[mediaPrompt.trim(),await getContinuityBrief(1400),await getVisualIdentityBrief(1400)].filter(Boolean).join("\n\n").slice(0,3900),size:mediaSize,quality:mediaQuality})});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(payload.detail||"Image generation failed ("+response.status+").");
       const asset={...payload,url:base+payload.url,createdAt:new Date().toISOString()};
