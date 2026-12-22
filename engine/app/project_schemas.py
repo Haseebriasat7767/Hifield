@@ -73,3 +73,13 @@ class VideoContinuityScanRequest(BaseModel):
     video_url: str = Field(min_length=8, max_length=2000)
     sample_interval_seconds: int = Field(default=2, ge=1, le=30)
     similarity_threshold: int = Field(default=65, ge=1, le=99)
+
+
+class ShotRepairRequest(BaseModel):
+    profile_id: str = Field(min_length=1, max_length=100)
+    scan_id: str = Field(min_length=1, max_length=100)
+    frame_index: int = Field(ge=0, le=29)
+    timestamp_seconds: float = Field(ge=0, le=900)
+    prompt: str = Field(min_length=8, max_length=3900)
+    duration_seconds: int = Field(default=5, ge=3, le=15)
+    aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
