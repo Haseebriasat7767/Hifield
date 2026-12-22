@@ -78,6 +78,7 @@ def scan_video(video_url, profiles, sample_interval=2, threshold=65):
                     "reference_url":profile["reference_image_url"],"frame_url":frame_url
                 }
                 if semantic_used < semantic_budget:
+                    semantic_used += 1
                     try:
                         semantic = compare_semantic_identity(
                             profile["reference_image_url"], frame_url, profile["name"],
@@ -85,7 +86,6 @@ def scan_video(video_url, profiles, sample_interval=2, threshold=65):
                         )
                         comparison["semantic"] = semantic
                         comparison["verdict"] = semantic["verdict"]
-                        semantic_used += 1
                     except SemanticEvaluationError as semantic_exc:
                         comparison["semantic_error"] = str(semantic_exc)
                 comparisons.append(comparison)
