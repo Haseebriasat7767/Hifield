@@ -14,6 +14,13 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - Scene Intelligence workspace connected to the scene-breakdown workflow, using approved story, character and world context; scene archive, continuity details, JSON copy and export
 - Director's Workbench connected to shot-design and storyboard-prompt workflows; visual language and coverage controls, shot-by-shot camera/lighting/performance specs, continuity locks, storyboard frame prompts and browser-local archives
 
+### Media Generation (first live image adapter)
+- Server-side image-generation endpoint and Media Lab workflow
+- Images API adapter with configurable `HIFIELD_IMAGE_MODEL` (default `gpt-image-1`)
+- Generated PNGs stored in `engine/generated` and served from `/media`
+- Supports landscape, square and portrait sizes plus low/medium/high quality
+- API credentials remain server-side; this adapter generates still images only, not video or audio
+
 ### Hifield Engine API (new foundation)
 - Python + FastAPI service in `engine/`
 - Provider-independent adapter boundary (currently an OpenAI-compatible chat API adapter)
@@ -49,7 +56,8 @@ cp .env.example .env
 Edit `engine/.env` and set:
 - `HIFIELD_API_BASE`: provider API base URL, ending before `/chat/completions`
 - `HIFIELD_API_KEY`: secret API key
-- `HIFIELD_MODEL`: model identifier supported by that provider
+- ``HIFIELD_MODEL`: model identifier supported by that provider
+- `HIFIELD_IMAGE_MODEL`: image model supported by the configured Images API (default `gpt-image-1`)
 - `HIFIELD_CORS_ORIGINS`: comma-separated frontend origins
 
 Start the API from the `engine` directory:
@@ -109,7 +117,7 @@ If no model key and model name are configured, the API returns a clear configura
 3. Hifield Engine API and structured creative generation — API foundation and ten workflow contracts added; configure a provider to generate
 4. Character and World Intelligence frontends connected to the character-bible and world-bible workflows; persistent cross-project continuity memory remains next
 5. Scene Intelligence frontend connected to scene breakdown generation
-6. Director's Workbench connected to shot design and storyboard prompt generation; actual image rendering and media adapters remain next; shot design and storyboard generation are next
+6. Director's Workbench connected to shot design and storyboard prompt generation; shot design and storyboard prompt generation implemented; first live still-image adapter added in Media Lab
 7. Voice, dialogue, sound and music workflows
 8. Image/video generation adapters and production queue
 9. Timeline editing, compositing, audio mix and export
@@ -119,6 +127,6 @@ If no model key and model name are configured, the API returns a clear configura
 
 - Never commit real API keys. Keep them in `engine/.env` or a deployment secret manager.
 - The current adapter supports providers exposing the OpenAI-compatible chat completions API. It is not yet a proprietary foundation model.
-- The current workflow contracts produce text/JSON plans and prompts. Actual image, video, voice, music generation and FFmpeg rendering require their own media-provider adapters and workers.\n- The current API is a development foundation: authentication, rate limiting, persistent storage, job queueing, audit logs and production deployment hardening remain future work.
+- The current workflow contracts produce text/JSON plans and prompts. Video, voice, music generation and FFmpeg rendering still require their own media-provider adapters and workers. The first image adapter calls the configured Images API; it is not a Hifield-trained image model.\n- The current API is a development foundation: authentication, rate limiting, persistent storage, job queueing, audit logs and production deployment hardening remain future work.
 - Story Architect, Character Intelligence and World Intelligence are wired to the story-package, character-bible and world-bible endpoints. The browser needs network access to the API; configure CORS origins and the Vite API URL for your deployment. Character archive persistence is currently browser-local; server-side project memory is not yet implemented.
-- No runtime or production build test is claimed by this repository update.
+- Generated image files are stored on the backend filesystem for development. Use persistent object storage before deploying multiple workers or ephemeral hosting. No runtime or production build test is claimed by this repository update.
