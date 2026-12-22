@@ -19,7 +19,7 @@ def reidentify_project_tracks(project_id: str, max_comparisons: int = 80) -> dic
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", str(project_id)):
         raise ValueError("Invalid project identifier.")
     profiles = [p for p in list_visual_profiles(project_id)
-                if p.get("status") == "active" and p.get("entity_type") == "character"]
+                if p.get("status") == "active" and p.get("entity_type") == "character"][:8]
     if not profiles:
         raise ValueError("Create at least one active character identity profile first.")
     reports = list_motion_tracking_reports(project_id)
@@ -91,6 +91,7 @@ def reidentify_project_tracks(project_id: str, max_comparisons: int = 80) -> dic
         "project_id": project_id,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "method": "vision-model comparison of representative track crops against canonical project character references",
+        "profiles_considered": len(profiles),
         "reports_considered": len(reports),
         "tracks_considered": len(candidates),
         "comparisons": comparisons,
