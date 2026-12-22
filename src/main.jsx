@@ -131,6 +131,10 @@ function App() {
   const [reidentification, setReidentification] = useState(null);
   const [reidentificationLoading, setReidentificationLoading] = useState(false);
   const [reidentificationError, setReidentificationError] = useState("");
+  const [performanceReport, setPerformanceReport] = useState(null);
+  const [performanceLoading, setPerformanceLoading] = useState(false);
+  const [performanceError, setPerformanceError] = useState("");
+  const [performanceFps, setPerformanceFps] = useState(2);
   const [repairTarget, setRepairTarget] = useState(null);
   const [repairProfileId, setRepairProfileId] = useState("");
   const [repairPrompt, setRepairPrompt] = useState("");
@@ -290,6 +294,22 @@ function App() {
       setToast("Cross-shot identity report generated.");
     } catch (error) { setReidentificationError(error.message || "Character re-identification failed."); }
     finally { setReidentificationLoading(false); }
+  }
+
+  async function runCharacterPerformance() {
+    if (!activeProjectId) { setPerformanceError("Select a saved project first."); return; }
+    if (!continuityVideoUrl.trim()) { setPerformanceError("Enter a local Hifield video URL first."); return; }
+    setPerformanceLoading(true); setPerformanceError(""); setPerformanceReport(null);
+    try {
+      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/character-performance/analyze", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ video_url: continuityVideoUrl.trim(), sample_fps: Number(performanceFps), max_frames: 120, analyze_expressions: true })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || "Character performance analysis failed.");
+      setPerformanceReport(payload); setToast("Character performance report generated.");
+    } catch (error) { setPerformanceError(error.message || "Character performance analysis failed."); }
+    finally { setPerformanceLoading(false); }
   }
 
   function prepareShotRepair(frame, comparison) {
