@@ -381,11 +381,22 @@ def create_shot_repair(project_id: str, request: ShotRepairRequest):
             "while correcting the named identity drift. Maintain natural motion, "
             f"screen direction, lighting and scene geography.\n\n{identity}"
         )[:3900]
+        # Replicate must be able to fetch the extracted frame. A relative /media URL
+        # is only valid inside Hifield, so require an explicitly configured public base.
+        if not settings.public_base_url.startswith("https://"):
+            raise HTTPException(
+                status_code=503,
+                detail="Image-conditioned shot repair requires HIFIELD_PUBLIC_BASE_URL set to the public HTTPS origin serving Hifield /media files."
+            )
+        frame_url = target_frame.get("frame_url", "")
+        if not frame_url.startswith("/media/"):
+            raise HTTPException(status_code=422, detail="The saved scan frame is not a local Hifield media asset.")
+        conditioned_frame_url = settings.public_base_url + frame_url
         result = submit_video_job({
             "prompt": repair_prompt,
             "duration_seconds": request.duration_seconds,
             "aspect_ratio": request.aspect_ratio,
-            "image_url": None
+            "image_url": conditioned_frame_url
         })
         result["repair_context"] = {
             "project_id": project_id, "scan_id": request.scan_id,
@@ -394,6 +405,9 @@ def create_shot_repair(project_id: str, request: ShotRepairRequest):
             "profile_id": profile["profile_id"],
             "profile_name": profile["name"],
             "repair_prompt": repair_prompt,
+            "conditioning_image_url": frame_url,
+            "conditioning_mode": "first-frame image-to-video",
+            "duration_seconds": request.duration_seconds,
             "approval_required": True
         }
         return result
