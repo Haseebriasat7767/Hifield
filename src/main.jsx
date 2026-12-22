@@ -179,6 +179,12 @@ function App() {
       .then(response => { if (!response.ok) throw new Error("Workspace unavailable"); return response.json(); })
       .then(({workspace = {}}) => {
         if (cancelled) return;
+        if (!Object.keys(workspace).length) {
+          setStoryPremise(""); setStoryBrief(null); setEngineResult(null); setOutline(null);
+          setCharacters([]); setWorlds([]); setScenes([]); setShotPlans([]); setStoryboardArchive([]);
+          setMediaAssets([]); setVideoJobs([]); setVoiceAssets([]); setSoundResult(null); setSoundCues([]); setTimeline([]);
+          setSceneResult(null); setShotResult(null); setStoryboardResult(null);
+        }
         if (workspace.storyPremise !== undefined) setStoryPremise(workspace.storyPremise);
         if (workspace.storyGenre) setStoryGenre(workspace.storyGenre);
         if (workspace.storyTone) setStoryTone(workspace.storyTone);
