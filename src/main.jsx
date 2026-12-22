@@ -167,6 +167,7 @@ function App() {
   const [performanceDirectionLoading,setPerformanceDirectionLoading]=useState(false);
   const [performanceDirectionError,setPerformanceDirectionError]=useState("");
   const [actingIntensity,setActingIntensity]=useState(0.7);
+  const [performanceStyle,setPerformanceStyle]=useState("conversational");
   const [repairTarget, setRepairTarget] = useState(null);
   const [repairProfileId, setRepairProfileId] = useState("");
   const [repairPrompt, setRepairPrompt] = useState("");
@@ -961,7 +962,7 @@ function App() {
       const audioPath=asset.url.startsWith(apiBase)?asset.url.slice(apiBase.length):asset.url;
       const response=await fetch(apiBase+"/api/v1/projects/"+encodeURIComponent(activeProjectId)+"/performance-director/analyze",{
         method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({character_name:rig3DName.trim()||characterCreatorName.trim()||"Hifield Character",audio_url:audioPath,fps:Number(facialFps),acting_intensity:Number(actingIntensity)})
+        body:JSON.stringify({character_name:rig3DName.trim()||characterCreatorName.trim()||"Hifield Character",audio_url:audioPath,fps:Number(facialFps),acting_intensity:Number(actingIntensity),performance_style:performanceStyle})
       });
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(payload.detail||"Performance direction failed.");
@@ -1351,6 +1352,7 @@ function App() {
                   {audioAlignError&&<div className="engine-error">{audioAlignError}</div>}
                   <div className="performance-director-controls">
                     <label>ACTING INTENSITY <span>{Number(actingIntensity).toFixed(2)}×</span><input type="range" min="0.25" max="1.5" step="0.05" value={actingIntensity} onChange={e=>setActingIntensity(Number(e.target.value))}/></label>
+                    <label>PERFORMANCE STYLE<select value={performanceStyle} onChange={e=>setPerformanceStyle(e.target.value)}><option value="conversational">Conversational</option><option value="confident">Confident</option><option value="restrained">Restrained</option><option value="emphatic">Emphatic</option><option value="storytelling">Storytelling</option></select></label>
                     <button className="outline-button" type="button" onClick={directCharacterPerformance} disabled={performanceDirectionLoading||!activeProjectId||!facialVoiceAssetId}>{performanceDirectionLoading?"Directing character performance...":"Run Character Performance Director"} <ArrowUpRight size={14}/></button>
                     {performanceDirectionError&&<div className="engine-error">{performanceDirectionError}</div>}
                     {performanceDirection&&<div className="supervisor-report">
