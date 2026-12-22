@@ -1,0 +1,117 @@
+"""SQLite-backed durable render queue and job state store.
+
+SQLite is suitable for a single-host deployment. Use PostgreSQL and a distributed
+worker/lease design before running multiple hosts.
+"""
+import json
+import sqlite3
+import time
+from pathlib import Path
+from .config import settings
+
+DB_PATH = (Path(__file__).resolve().parent.parent / settings.render_db).resolve()
+DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+
+def _connect():
+    connection = sqlite3.connect(str(DB_PATH), timeout=30)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA journal_mode=WAL")
+    connection.execute("PRAGMA busy_timeout=30000")
+    return connection
+
+
+def initialize_queue():
+    with _connect() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS render_jobs (
+                job_id TEXT PRIMARY KEY,
+                payload TEXT NOT NULL,
+                status TEXT NOT NULL,
+                progress INTEGER NOT NULL DEFAULT 0,
+                message TEXT NOT NULL,
+                output_url TEXT,
+                file_size_bytes INTEGER,
+                duration_seconds REAL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL
+            )
+        """)
+        db.execute("CREATE INDEX IF NOT EXISTS idx_render_jobs_queue ON render_jobs(status, created_at)")
+        # A process restart must not strand a job in the processing state.
+        db.execute("""
+            UPDATE render_jobs
+            SET status='queued', progress=0, message='Recovered after engine restart.',
+                updated_at=?
+            WHERE status='processing'
+        """, (time.time(),))
+
+
+def create_job(job: dict, payload: dict):
+    now = time.time()
+    with _connect() as db:
+        db.execute("""
+            INSERT INTO render_jobs
+            (job_id, payload, status, progress, message, output_url, attempts, created_at, updated_at)
+            VALUES (?, ?, 'queued', 0, ?, NULL, 0, ?, ?)
+        """, (job["job_id"], json.dumps(payload), job["message"], now, now))
+    return get_job(job["job_id"])
+
+
+def get_job(job_id: str):
+    with _connect() as db:
+        row = db.execute("SELECT * FROM render_jobs WHERE job_id=?", (job_id,)).fetchone()
+    if row is None:
+        raise FileNotFoundError("Render job not found.")
+    result = dict(row)
+    result.pop("payload", None)
+    result.pop("attempts", None)
+    return result
+
+
+def update_job(job: dict):
+    now = time.time()
+    with _connect() as db:
+        db.execute("""
+            UPDATE render_jobs SET status=?, progress=?, message=?, output_url=?,
+                file_size_bytes=?, duration_seconds=?, updated_at=?
+            WHERE job_id=?
+        """, (
+            job.get("status", "queued"), int(job.get("progress", 0)),
+            job.get("message", ""), job.get("output_url"),
+            job.get("file_size_bytes"), job.get("duration_seconds"), now,
+            job["job_id"],
+        ))
+
+
+def claim_next_job():
+    with _connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("""
+            SELECT job_id, payload, attempts FROM render_jobs
+            WHERE status='queued' ORDER BY created_at LIMIT 1
+        """).fetchone()
+        if row is None:
+            db.commit()
+            return None
+        db.execute("""
+            UPDATE render_jobs SET status='processing', progress=1,
+                message='Render worker started.', attempts=attempts+1, updated_at=?
+            WHERE job_id=? AND status='queued'
+        """, (time.time(), row["job_id"]))
+        db.commit()
+        return {"job_id": row["job_id"], "payload": json.loads(row["payload"]), "attempts": row["attempts"] + 1}
+
+
+def retry_job(job_id: str):
+    with _connect() as db:
+        cursor = db.execute("""
+            UPDATE render_jobs SET status='queued', progress=0,
+                message='Render queued for retry.', output_url=NULL,
+                file_size_bytes=NULL, duration_seconds=NULL, updated_at=?
+            WHERE job_id=? AND status='failed' AND attempts < ?
+        """, (time.time(), job_id, settings.render_max_attempts))
+        if cursor.rowcount != 1:
+            return False
+    return True
