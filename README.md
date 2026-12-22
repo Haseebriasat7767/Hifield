@@ -280,3 +280,14 @@ The Character Performance Engine analyzes a local Hifield video with an Ultralyt
 Run analysis with `POST /api/v1/projects/{project_id}/character-performance/analyze`, supplying `video_url`, `sample_fps` (0.25–5), `max_frames` (10–600) and `analyze_expressions`. The JSON report is saved under `engine/media/performance_reports/{project_id}/` and served through the local `/media/` mount. Configure the pose checkpoint with `HIFIELD_POSE_MODEL`; the optional Ultralytics/OpenCV dependencies are installed using `pip install -r engine/requirements-tracking.txt`. Model weights may download on first use. Facial cue analysis additionally requires `HIFIELD_API_KEY` and a vision-capable `HIFIELD_VISION_MODEL`.
 
 This is a sampled performance-analysis foundation, not full motion capture. Pose person indices are frame-local (not persistent identities), gesture labels are geometric heuristics, facial cues are descriptive only, and screen-space movement is affected by camera motion. The report also produces ordered performance beats and a shot-continuity direction note that can be used as creative guidance for subsequent shot prompts. This is not yet automated animation retargeting: it does not export a retargetable animation rig, 3D skeleton or motion-capture file. Human review is required.
+
+
+### Motion Transfer & 2D Animation Retargeting
+
+The Motion Retargeting Engine converts a saved Character Performance report into reusable named-joint 2D animation data. It preserves observed joint directions, applies optional bone-length proportion multipliers, and emits timestamped keyframes with source gesture/joint-angle metadata.
+
+Run `POST /api/v1/projects/{project_id}/motion-retargeting/retarget` with `performance_id` (the 32-character ID from Character Performance analysis), optional `subject_index` (frame-local detected subject index, default 0), and optional `target_proportions`. Supported proportion multipliers are `head`, `upper_arm`, `forearm`, `torso`, `hip_offset`, `thigh`, `shin`, and `face`; each must be between 0.5 and 1.8.
+
+The response includes a `hifield_2d_skeletal_animation_v1` JSON file at `/media/retargeted_animations/{project_id}/{animation_id}.json`. It includes named COCO-17 joints, normalized image coordinates, confidence values, source timestamps, keyframe count, and linear interpolation guidance. The frontend offers a one-click retarget action after a performance analysis.
+
+This milestone is intentionally a 2D retargeting foundation. It does not generate 3D depth, a humanoid rig, FBX/BVH/glTF, game-engine-ready animation, or automatic binding to a particular character mesh. A compatible 2D puppet/rig adapter and human review are required. Person indices can change after occlusion or cuts, and linear interpolation should not cross edit boundaries.
