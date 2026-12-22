@@ -71,7 +71,6 @@ def _viseme_for_word(word: str) -> str:
 
 def build_audio_aligned_animation(project_id: str, character_name: str, audio_url: str,
                                   fps: int=24, emotion: str="neutral") -> dict[str,Any]:
-    from .audio_alignment import transcribe_word_timestamps
     aligned=transcribe_word_timestamps(audio_url)
     words=aligned["words"]
     duration=max(aligned["duration_seconds"],0.1)
