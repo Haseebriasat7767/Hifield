@@ -191,11 +191,13 @@ def evaluate_replacement_video(video_url, profiles, neighbor_reference_urls=None
                 boundary_results.append({"boundary": "opening" if idx == 0 else "closing", "error": str(exc)})
     scores = [x["similarity_score"] for x in identity_results if "similarity_score" in x]
     flagged = [x for x in identity_results if x.get("similarity_score", 100) < threshold]
+    boundary_flags = [x for x in boundary_results if x.get("similarity_score", 100) < threshold]
     return {
         "evaluation_id": scan_id, "replacement_video_url": video_url, "frames_sampled": len(frames),
         "identity_checks": identity_results, "neighbor_boundary_checks": boundary_results,
         "average_identity_similarity": round(sum(scores)/len(scores), 1) if scores else None,
         "flagged_identity_checks": len(flagged),
-        "status": "review_required" if flagged or not scores else "screened",
+        "flagged_neighbor_boundaries": len(boundary_flags),
+        "status": "review_required" if flagged or boundary_flags or not scores else "screened",
         "limitations": ["Perceptual hash and coarse colour similarity are screening signals, not semantic face/object recognition.", "Neighbor boundary similarity is not a substitute for motion-aware temporal analysis.", "Human approval remains required."]
     }
