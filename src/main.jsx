@@ -159,6 +159,10 @@ function App() {
   const [facialAnimation,setFacialAnimation]=useState(null);
   const [facialLoading,setFacialLoading]=useState(false);
   const [facialError,setFacialError]=useState("");
+  const [facialVoiceAssetId,setFacialVoiceAssetId]=useState("");
+  const [audioAlignedAnimation,setAudioAlignedAnimation]=useState(null);
+  const [audioAlignLoading,setAudioAlignLoading]=useState(false);
+  const [audioAlignError,setAudioAlignError]=useState("");
   const [repairTarget, setRepairTarget] = useState(null);
   const [repairProfileId, setRepairProfileId] = useState("");
   const [repairPrompt, setRepairPrompt] = useState("");
@@ -387,6 +391,25 @@ function App() {
       setFacialAnimation(payload); setToast("Dialogue facial animation timeline generated.");
     } catch(error) { setFacialError(error.message || "Facial animation generation failed."); }
     finally { setFacialLoading(false); }
+  }
+
+  async function alignFacialAnimationToVoice() {
+    if (!activeProjectId) { setAudioAlignError("Select a saved project first."); return; }
+    const asset=voiceAssets.find(item=>item.id===facialVoiceAssetId);
+    if (!asset?.url) { setAudioAlignError("Generate or select a voice asset in Voice Studio first."); return; }
+    setAudioAlignLoading(true); setAudioAlignError(""); setAudioAlignedAnimation(null);
+    try {
+      const base=apiBase;
+      const audioPath=asset.url.startsWith(base)?asset.url.slice(base.length):asset.url;
+      const response=await fetch(base+"/api/v1/projects/"+encodeURIComponent(activeProjectId)+"/facial-animation/align-audio",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({character_name:rig3DName.trim()||characterCreatorName.trim()||"Hifield Character",audio_url:audioPath,fps:Number(facialFps),emotion:facialEmotion})
+      });
+      const payload=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(payload.detail||"Audio alignment failed.");
+      setAudioAlignedAnimation(payload);setToast("Facial keyframes aligned to voice audio.");
+    } catch(error){setAudioAlignError(error.message||"Audio alignment failed.");}
+    finally{setAudioAlignLoading(false);}
   }
 
   async function create3DCharacterRig() {
@@ -1301,6 +1324,15 @@ function App() {
                     <label>EXPRESSION<select value={facialEmotion} onChange={e=>setFacialEmotion(e.target.value)}><option value="neutral">Neutral</option><option value="happy">Happy</option><option value="sad">Sad</option><option value="angry">Angry</option><option value="fearful">Fearful</option><option value="surprised">Surprised</option></select></label>
                     <label>DELIVERY<select value={facialDelivery} onChange={e=>setFacialDelivery(e.target.value)}><option value="natural">Natural</option><option value="whisper">Whisper</option><option value="projected">Projected</option><option value="shout">Shout</option><option value="singing">Singing</option></select></label>
                   </div>
+                  <label>GENERATED VOICE ASSET<select value={facialVoiceAssetId} onChange={e=>setFacialVoiceAssetId(e.target.value)}><option value="">Select a voice asset from Voice Studio</option>{voiceAssets.map(asset=><option key={asset.id} value={asset.id}>{asset.text?.slice(0,72)||asset.id} · {asset.voice||"voice"}</option>)}</select></label>
+                  <button className="outline-button" type="button" onClick={alignFacialAnimationToVoice} disabled={audioAlignLoading||!activeProjectId||!voiceAssets.length}>{audioAlignLoading?"Aligning voice timestamps...":"Align animation to generated voice audio"} <ArrowUpRight size={14}/></button>
+                  {audioAlignError&&<div className="engine-error">{audioAlignError}</div>}
+                  {audioAlignedAnimation&&<div className="supervisor-report">
+                    <div className="supervisor-summary"><div><span>ALIGNED WORDS</span><b>{audioAlignedAnimation.aligned_words?.length||0}</b></div><div><span>KEYFRAMES</span><b>{audioAlignedAnimation.keyframe_count}</b></div><div><span>FPS</span><b>{audioAlignedAnimation.fps}</b></div></div>
+                    <p>Audio-derived word boundaries · {audioAlignedAnimation.language||"language not reported"} · {audioAlignedAnimation.duration_seconds?.toFixed(2)}s</p>
+                    <div className="animation-export-links"><a className="text-button" href={apiBase+audioAlignedAnimation.animation_url} target="_blank" rel="noreferrer">Download audio-aligned animation JSON</a><a className="text-button" href={audioAlignedAnimation.blender_script_url} target="_blank" rel="noreferrer">Get Blender importer</a></div>
+                    <p className="story-note">{(audioAlignedAnimation.limitations||[]).join(" ")}</p>
+                  </div>}
                   <button className="outline-button" type="button" onClick={generateFacialAnimation} disabled={facialLoading||!activeProjectId}>{facialLoading?"Building facial keyframes...":"Generate facial animation"} <ArrowUpRight size={14}/></button>
                   {facialError&&<div className="engine-error">{facialError}</div>}
                   {facialAnimation&&<div className="supervisor-report">
