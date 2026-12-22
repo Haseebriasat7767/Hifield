@@ -105,3 +105,25 @@
 .project-context-select i{width:6px;height:6px;border-radius:50%;background:#d69b55;display:block;flex:none}
 .project-context-select i.sync-online{background:#67c99b;box-shadow:0 0 8px rgba(103,201,155,.45)}
 @media(max-width:760px){.project-context-select{max-width:140px;padding:6px 7px;gap:5px}.project-context-select>span{display:none}.project-context-select select{max-width:105px;font-size:11px}}
+
+
+/* Continuity Intelligence */
+.continuity-layout{display:grid;grid-template-columns:minmax(280px,.78fr) minmax(0,1.22fr);gap:22px;align-items:start}
+.continuity-board{display:flex;flex-direction:column;gap:12px;min-width:0}
+.continuity-board-head{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:20px;border:1px solid var(--line,rgba(255,255,255,.1));border-radius:16px;background:rgba(255,255,255,.025)}
+.continuity-board-head h3{margin:6px 0 4px;font-size:20px}
+.continuity-board-head p{margin:0;color:var(--muted,#9696a0);font-size:12px}
+.continuity-board-head select{max-width:135px}
+.continuity-fact{padding:18px;border:1px solid var(--line,rgba(255,255,255,.1));border-radius:15px;background:rgba(255,255,255,.025)}
+.continuity-fact-top{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--muted,#9696a0);font-size:10px;text-transform:uppercase;letter-spacing:.1em}
+.continuity-status{padding:4px 8px;border-radius:999px;background:rgba(255,255,255,.07);color:#c6c6ce;font-size:9px}
+.continuity-status.status-canon{background:rgba(91,184,139,.13);color:#8bd6ad}
+.continuity-status.status-proposed{background:rgba(214,155,85,.13);color:#e5b477}
+.continuity-fact h3{margin:12px 0 7px;font-size:17px}
+.continuity-fact p{margin:0;color:var(--muted,#a3a3ad);font-size:13px;line-height:1.65;white-space:pre-wrap}
+.continuity-fact pre{max-height:180px;overflow:auto;margin:12px 0 0;padding:12px;border-radius:9px;background:rgba(0,0,0,.2);color:#d5c6b5;font-size:11px}
+.continuity-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:15px}
+.continuity-actions .outline-button{padding:7px 10px;font-size:11px}
+.continuity-actions .text-button{border:0;background:none;color:#d58d78;font-size:11px;cursor:pointer}
+@media(max-width:900px){.continuity-layout{grid-template-columns:1fr}}
+@media(max-width:560px){.continuity-board-head{align-items:flex-start;flex-direction:column}.continuity-board-head select{max-width:none;width:100%}}
