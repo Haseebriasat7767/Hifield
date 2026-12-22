@@ -101,3 +101,16 @@ def list_visual_checks(project_id,profile_id=None):
         else:
             rows=db.execute("SELECT * FROM visual_identity_checks WHERE project_id=? ORDER BY created_at DESC LIMIT 100",(project_id,)).fetchall()
     return [{**dict(x),"report":json.loads(x["report"])} for x in rows]
+
+
+def visual_identity_context(project_id):
+    profiles=[p for p in list_visual_profiles(project_id) if p["status"]=="active"]
+    return {
+        "canonical_visual_profiles": profiles,
+        "visual_identity_instructions": [
+            "Treat each active visual identity profile as the canonical appearance reference for its named entity.",
+            "Preserve the listed visual attributes and reference image identity across shots; do not invent costume, hairstyle, age cues, markings, props or silhouette changes.",
+            "If a requested shot conflicts with a canonical profile, explain the conflict and request an explicit approved update.",
+            "A textual prompt cannot guarantee image or video identity. Use the profile reference image as a visual input where the generation provider supports it."
+        ]
+    }
