@@ -115,3 +115,9 @@ class MotionRetargetRequest(BaseModel):
     subject_index: int = Field(default=0, ge=0, le=30)
     target_proportions: dict[str, float] = Field(default_factory=dict)
     smoothing_window: int = Field(default=1, ge=1, le=5)
+
+
+class Rig3DCreateRequest(BaseModel):
+    character_name: str = Field(default="Hifield Character", min_length=1, max_length=120)
+    dimensions: dict[str, float] = Field(default_factory=dict)
+    source_animation_id: str | None = Field(default=None, min_length=32, max_length=32)
