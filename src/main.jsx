@@ -139,6 +139,10 @@ function App() {
   const [rig3DManifest, setRig3DManifest] = useState(null);
   const [rig3DLoading, setRig3DLoading] = useState(false);
   const [rig3DError, setRig3DError] = useState("");
+  const [characterMesh, setCharacterMesh] = useState(null);
+  const [characterMeshLoading, setCharacterMeshLoading] = useState(false);
+  const [characterMeshError, setCharacterMeshError] = useState("");
+  const [characterMeshStyle, setCharacterMeshStyle] = useState("cinematic_stylized");
   const [repairTarget, setRepairTarget] = useState(null);
   const [repairProfileId, setRepairProfileId] = useState("");
   const [repairPrompt, setRepairPrompt] = useState("");
@@ -344,6 +348,21 @@ function App() {
       setRig3DManifest(payload); setToast("Procedural 3D humanoid rig manifest created.");
     } catch (error) { setRig3DError(error.message || "3D rig generation failed."); }
     finally { setRig3DLoading(false); }
+  }
+
+  async function createCharacterMesh() {
+    if (!activeProjectId || !rig3DManifest?.manifest_id) { setCharacterMeshError("Generate a 3D rig first."); return; }
+    setCharacterMeshLoading(true); setCharacterMeshError(""); setCharacterMesh(null);
+    try {
+      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/character-mesh/create", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rig_manifest_id: rig3DManifest.manifest_id, style: characterMeshStyle })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || "Character mesh generation failed.");
+      setCharacterMesh(payload); setToast("Procedural character mesh manifest created.");
+    } catch (error) { setCharacterMeshError(error.message || "Character mesh generation failed."); }
+    finally { setCharacterMeshLoading(false); }
   }
 
   function prepareShotRepair(frame, comparison) {
@@ -1181,6 +1200,20 @@ function App() {
                     <div className="animation-export-links"><a className="text-button" href={apiBase+rig3DManifest.manifest_url} target="_blank" rel="noreferrer">Download 3D rig manifest JSON</a><a className="text-button" href="https://raw.githubusercontent.com/Haseebriasat7767/Hifield/main/engine/tools/hifield_blender_rig_import.py" target="_blank" rel="noreferrer">Get Blender 3D rig importer</a></div>
                     <p className="story-note">{(rig3DManifest.limitations||[]).join(" ")}</p>
                   </div>}
+                  <div className="mesh-builder">
+                    <div className="eyebrow">PROCEDURAL CHARACTER MESH & SKINNING</div>
+                    <h3>Build a 3D character blockout</h3>
+                    <p className="story-note">Create bone-aligned mesh segments and a Blender armature-binding manifest from the rig above.</p>
+                    <label>MESH STYLE<select value={characterMeshStyle} onChange={e=>setCharacterMeshStyle(e.target.value)}><option value="cinematic_stylized">Cinematic stylized</option><option value="realistic_blockout">Realistic blockout</option><option value="toon">Toon</option></select></label>
+                    <button className="outline-button" type="button" onClick={createCharacterMesh} disabled={characterMeshLoading||!rig3DManifest}>{characterMeshLoading?"Building character mesh...":"Generate character mesh blockout"} <ArrowUpRight size={14}/></button>
+                    {characterMeshError&&<div className="engine-error">{characterMeshError}</div>}
+                    {characterMesh&&<div className="supervisor-report">
+                      <div className="supervisor-summary"><div><span>MESH PARTS</span><b>{characterMesh.part_count}</b></div><div><span>BINDING</span><b>ARMATURE</b></div><div><span>STYLE</span><b>{characterMesh.style}</b></div></div>
+                      <p>{characterMesh.character_name} · per-segment vertex groups · Armature modifiers.</p>
+                      <div className="animation-export-links"><a className="text-button" href={apiBase+characterMesh.mesh_manifest_url} target="_blank" rel="noreferrer">Download character mesh manifest</a><a className="text-button" href="https://raw.githubusercontent.com/Haseebriasat7767/Hifield/main/engine/tools/hifield_blender_character_import.py" target="_blank" rel="noreferrer">Get Blender character builder</a></div>
+                      <p className="story-note">{(characterMesh.limitations||[]).join(" ")}</p>
+                    </div>}
+                  </div>
                 </div>
                 <div className="supervisor-actions performance-engine-panel">
                   <div className="eyebrow">CHARACTER PERFORMANCE ENGINE</div>
