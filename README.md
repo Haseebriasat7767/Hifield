@@ -308,3 +308,12 @@ blender --background --python engine/tools/hifield_blender_import.py -- path/to/
 The helper builds a basic 2D armature in the XY plane and inserts sampled rotation keyframes from a Hifield animation JSON file. It is a starter bridge for technical review and further rig work, not a production-ready character rig or universal animation interchange exporter. Review bone orientation, parenting, timing, proportions and deformations in Blender before using the result.
 
 The browser preview is a 2D keyframe viewer. There is not yet a real-time 3D viewport, mesh skinning/weight painting, automatic rig binding, FBX/BVH/glTF export, or Unity/Unreal/Godot adapter. Those require separate rig and engine-specific integrations.
+
+
+## 3D Character Rigging Engine
+
+- `POST /api/v1/projects/{project_id}/rigging-3d/create` creates and persists a procedural humanoid rest-pose rig manifest.
+- The manifest defines a right-handed, Y-up, metre-based coordinate system; named pelvis/spine/head and bilateral limb bones; parent relationships; starter joint limits; character dimensions; and COCO-17-to-rig joint mappings.
+- The workspace displays the generated bone hierarchy and links to the manifest JSON and Blender importer at `engine/tools/hifield_blender_rig_import.py`.
+- Blender importer usage: `blender --background --python engine/tools/hifield_blender_rig_import.py -- rig_manifest.json`. It creates an armature in rest pose.
+- This stage does not create or skin a character mesh, infer depth from 2D footage, solve inverse kinematics, animate fingers/facial controls, or export a production FBX/glTF character. 2D-to-3D motion requires depth estimation and calibration; the current Z coordinates are neutral rest-pose assumptions. The joint limits are starter values, not validated anatomical constraints.
