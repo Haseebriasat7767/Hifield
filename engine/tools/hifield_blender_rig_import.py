@@ -37,8 +37,12 @@ def main():
         head = item.get("head") or [0, 0, 0]
         tail = item.get("tail") or [0, 0.08, 0]
         bone = arm_data.edit_bones.new(item["name"])
-        bone.head = tuple(float(v) for v in head)
-        bone.tail = tuple(float(v) for v in tail)
+        # Convert Hifield right-handed Y-up coordinates to Blender's Z-up scene.
+        def blender_space(point):
+            x, y, z = (float(v) for v in point)
+            return (x, -z, y)
+        bone.head = blender_space(head)
+        bone.tail = blender_space(tail)
         if (bone.tail - bone.head).length < 0.005:
             bone.tail.y += 0.03
         edit_bones[item["name"]] = bone
