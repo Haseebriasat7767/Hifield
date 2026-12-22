@@ -6,6 +6,7 @@ import json, re, shutil, subprocess, uuid
 from pathlib import Path
 from .config import settings
 from .visual_consistency import _resolve_media, compare_visuals, VisualComparisonError
+from .semantic_consistency import compare_semantic_identity, SemanticEvaluationError
 
 MEDIA_ROOT=(Path(__file__).resolve().parent.parent / settings.media_dir).resolve()
 MAX_VIDEO_BYTES=2*1024*1024*1024
@@ -174,11 +175,23 @@ def evaluate_replacement_video(video_url, profiles, neighbor_reference_urls=None
         for profile in profiles:
             if profile.get("status") != "active":
                 continue
+            item = {"timestamp_seconds": round(point, 2), "profile_id": profile["profile_id"], "entity_name": profile["name"]}
             try:
                 report = compare_visuals(profile["reference_image_url"], frame_url, profile["name"])
-                identity_results.append({"timestamp_seconds": round(point, 2), "profile_id": profile["profile_id"], "entity_name": profile["name"], "similarity_score": report["similarity_score"], "verdict": report["verdict"]})
+                item.update({"similarity_score": report["similarity_score"], "perceptual_verdict": report["verdict"]})
             except VisualComparisonError as exc:
-                identity_results.append({"timestamp_seconds": round(point, 2), "profile_id": profile["profile_id"], "entity_name": profile["name"], "error": str(exc)})
+                item["perceptual_error"] = str(exc)
+            try:
+                semantic = compare_semantic_identity(
+                    profile["reference_image_url"], frame_url, profile["name"],
+                    profile.get("description", ""), profile.get("visual_attributes", {})
+                )
+                item["semantic"] = semantic
+                item["verdict"] = semantic["verdict"]
+            except SemanticEvaluationError as exc:
+                item["semantic_error"] = str(exc)
+                item["verdict"] = item.get("perceptual_verdict", "uncertain")
+            identity_results.append(item)
     boundary_results = []
     refs = neighbor_reference_urls or []
     if refs:
@@ -190,14 +203,15 @@ def evaluate_replacement_video(video_url, profiles, neighbor_reference_urls=None
             except VisualComparisonError as exc:
                 boundary_results.append({"boundary": "opening" if idx == 0 else "closing", "error": str(exc)})
     scores = [x["similarity_score"] for x in identity_results if "similarity_score" in x]
-    flagged = [x for x in identity_results if x.get("similarity_score", 100) < threshold]
+    semantic_checks = [x for x in identity_results if "semantic" in x]
+    flagged = [x for x in identity_results if (x.get("semantic", {}).get("identity_match") is False and x.get("semantic", {}).get("confidence", 0) >= 70) or ("semantic" not in x and x.get("similarity_score", 100) < threshold)]
     boundary_flags = [x for x in boundary_results if x.get("similarity_score", 100) < threshold]
     return {
         "evaluation_id": scan_id, "replacement_video_url": video_url, "frames_sampled": len(frames),
-        "identity_checks": identity_results, "neighbor_boundary_checks": boundary_results,
+        "identity_checks": identity_results, "semantic_checks_completed": len(semantic_checks), "semantic_checks_failed": sum(1 for x in identity_results if "semantic_error" in x), "neighbor_boundary_checks": boundary_results,
         "average_identity_similarity": round(sum(scores)/len(scores), 1) if scores else None,
         "flagged_identity_checks": len(flagged),
         "flagged_neighbor_boundaries": len(boundary_flags),
         "status": "review_required" if flagged or boundary_flags or not scores else "screened",
-        "limitations": ["Perceptual hash and coarse colour similarity are screening signals, not semantic face/object recognition.", "Neighbor boundary similarity is not a substitute for motion-aware temporal analysis.", "Human approval remains required."]
+        "limitations": ["Vision-model semantic matching is probabilistic and is not biometric face recognition or proof of identity.", "If the vision provider is unavailable, the evaluator falls back to perceptual screening for that comparison.", "Neighbor boundary similarity remains low-level and is not motion-aware temporal analysis.", "Human approval remains required."]
     }
