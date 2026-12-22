@@ -15,6 +15,7 @@ class Settings:
     video_api_base: str = os.getenv("HIFIELD_VIDEO_API_BASE", "https://api.replicate.com").rstrip("/")
     video_api_key: str = os.getenv("HIFIELD_VIDEO_API_KEY", "")
     video_model: str = os.getenv("HIFIELD_VIDEO_MODEL", "")
+    video_repair_model: str = os.getenv("HIFIELD_VIDEO_REPAIR_MODEL", "kwaivgi/kling-v3-omni-video")
     video_dir: str = os.getenv("HIFIELD_VIDEO_DIR", "generated/videos")
     public_base_url: str = os.getenv("HIFIELD_PUBLIC_BASE_URL", "").rstrip("/")
     audio_model: str = os.getenv("HIFIELD_AUDIO_MODEL", "gpt-4o-mini-tts")
