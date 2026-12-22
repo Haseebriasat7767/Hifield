@@ -24,7 +24,9 @@ const navGroups = [
   { label: "PRODUCTION", items: [
     { name: "Scene planner", icon: Layers3 },
     { name: "Voice studio", icon: Headphones },
-    { name: "Clip editor", icon: Clapperboard }
+    { name: "Clip editor", icon: Clapperboard },
+    { name: "Film editor", icon: Film },
+    { name: "Assets library", icon: FolderOpen }
   ]}
 ];
 
@@ -114,9 +116,9 @@ function App() {
             <section className="hero-card">
               <div className="hero-copy">
                 <div className="hero-tag"><WandSparkles size={13}/> THE AI FILM STUDIO</div>
-                <h2>From first thought<br/>to <em>final cut.</em></h2>
-                <p>Build a world, develop unforgettable characters, and bring your story to the screen — all in one creative workspace.</p>
-                <button className="hero-button" onClick={() => setShowCreate(true)}>Start your first film <ArrowUpRight size={15}/></button>
+                <h2>Turn your imagination<br/>into a <em>masterpiece.</em></h2>
+                <p>Create original stories, shape cinematic worlds, and bring every scene to life — all inside one AI film studio.</p>
+                <button className="hero-button" onClick={() => setShowCreate(true)}>Create your movie <ArrowUpRight size={15}/></button>
               </div>
               <div className="hero-art" aria-hidden="true"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="hero-core"><Film size={45}/></div><div className="floating-chip chip-top"><Sparkles size={13}/> Story to screen</div><div className="floating-chip chip-bottom"><Activity size={13}/> Your creative control</div><div className="art-glow"/></div>
               <div className="hero-index">01 <span>—</span> CREATE WITHOUT LIMITS</div>
@@ -145,7 +147,7 @@ function App() {
 
       {showCreate && <div className="modal-backdrop" onMouseDown={e => {if(e.target === e.currentTarget) setShowCreate(false);}}><form className="create-modal" onSubmit={createProject}>
         <div className="modal-top"><div className="modal-symbol"><Sparkles size={19}/></div><button type="button" className="icon-button" onClick={() => setShowCreate(false)} aria-label="Close"><X size={18}/></button></div>
-        <div className="eyebrow">A NEW STORY BEGINS</div><h2>Create a movie project</h2><p className="modal-description">Give your idea a home. You can develop the story and production plan next.</p>
+        <div className="eyebrow">YOUR NEXT CINEMATIC IDEA</div><h2>Create a movie project</h2><p className="modal-description">Give your idea a home. You can develop the story and production plan next.</p>
         <label>PROJECT TITLE<input autoFocus required value={projectTitle} onChange={e => setProjectTitle(e.target.value)} placeholder="e.g. The City Beyond Time"/></label>
         <label>GENRE<select value={genre} onChange={e => setGenre(e.target.value)}><option>Science fiction</option><option>Action thriller</option><option>Fantasy</option><option>Drama</option><option>Horror</option><option>Documentary</option><option>Other</option></select></label>
         <label>THE IDEA <span className="optional">OPTIONAL</span><textarea value={logline} onChange={e => setLogline(e.target.value)} placeholder="A sentence or two about the story you want to tell..." rows={3}/></label>
