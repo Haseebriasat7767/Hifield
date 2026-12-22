@@ -35,7 +35,13 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - Uses `HIFIELD_API_KEY`, `HIFIELD_API_BASE` and `HIFIELD_AUDIO_MODEL` (default `gpt-4o-mini-tts`); audio files are stored under `engine/generated/audio` and served through `/media/audio`.
 - This first slice is speech synthesis only. Music composition, sound-effect generation, multi-speaker dialogue mixing and timeline synchronization are not implemented yet.
 
-### Soundstage (sound-design planning workspace)\n- Soundstage calls the existing `sound_plan` creative workflow using the story brief, available scene breakdown, shot design, character voice profiles and generated voice-take metadata.\n- Produces a scene-linked cue board for music, ambience, foley, sound effects and silence, plus recurring sonic motifs and mix strategy.\n- Cue approvals are saved locally; the cue sheet can be copied or exported as JSON.\n- This milestone creates production plans and generation prompts only. It does not render original music or sound-effect audio, mix tracks or synchronize audio to video yet.\n\n### Hifield Engine API (new foundation)
+### Soundstage (sound-design planning workspace)
+- Soundstage calls the existing `sound_plan` creative workflow using the story brief, available scene breakdown, shot design, character voice profiles and generated voice-take metadata.
+- Produces a scene-linked cue board for music, ambience, foley, sound effects and silence, plus recurring sonic motifs and mix strategy.
+- Cue approvals are saved locally; the cue sheet can be copied or exported as JSON.
+- This milestone creates production plans and generation prompts only. It does not render original music or sound-effect audio, mix tracks or synchronize audio to video yet.
+
+### Hifield Engine API (new foundation)
 - Python + FastAPI service in `engine/`
 - Provider-independent adapter boundary (currently an OpenAI-compatible chat API adapter)
 - Secure environment-based model credentials
@@ -141,10 +147,11 @@ If no model key and model name are configured, the API returns a clear configura
 5. Scene Intelligence frontend connected to scene breakdown generation
 6. Director's Workbench connected to shot design and storyboard prompt generation; shot design and storyboard prompt generation implemented; first live still-image adapter added in Media Lab
 7. Media Lab image generation and Video Lab async job adapter — implemented initial slices; provider-specific model compatibility must be configured
-8. Voice Studio speech synthesis — initial adapter and MP3 asset library implemented\n9. Soundstage — scene-aware sound design plan and cue board implemented; music/SFX rendering and audio mixing remain next
-9. Production queue, retries and progress events
-10. Timeline editing, compositing, audio mix and export
-11. Authentication, collaboration, billing, usage metering and deployment hardening
+8. Voice Studio speech synthesis — initial adapter and MP3 asset library implemented
+9. Soundstage — scene-aware sound design plan and cue board implemented; music/SFX rendering and audio mixing remain next
+10. Production queue, retries and progress events
+11. Timeline editing, compositing, audio mix and export
+12. Authentication, collaboration, billing, usage metering and deployment hardening
 
 ## Security and limitations
 
