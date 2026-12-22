@@ -13,8 +13,8 @@ from .providers import EngineConfigurationError, ModelProviderError
 from .workflows import run_studio_task
 from .render import submit_render, get_render_status, retry_render, start_render_worker, RenderError
 from .render_schemas import RenderRequest
-from .projects import initialize_projects, create_project, list_projects, get_project, update_project, delete_project, add_asset, list_assets, get_workspace, save_workspace
-from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate
+from .projects import initialize_projects, create_project, list_projects, get_project, update_project, delete_project, add_asset, list_assets, get_workspace, save_workspace, initialize_continuity, list_continuity_facts, create_continuity_fact, update_continuity_fact, delete_continuity_fact, continuity_context
+from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate
 
 app = FastAPI(
     title="Hifield Engine API",
@@ -28,6 +28,7 @@ app.mount("/media", StaticFiles(directory=str(MEDIA_PATH)), name="media")
 @app.on_event("startup")
 def start_background_workers():
     initialize_projects()
+    initialize_continuity()
     start_render_worker()
 
 
@@ -227,3 +228,45 @@ def write_project_workspace(project_id: str, workspace: dict):
         return {"project_id": project_id, "updated_at": project["updated_at"], "saved": True}
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Project not found.") from exc
+
+
+@app.get("/api/v1/projects/{project_id}/continuity")
+def get_continuity(project_id: str, status: str | None = None):
+    try:
+        return list_continuity_facts(project_id, status)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+
+
+@app.get("/api/v1/projects/{project_id}/continuity/context")
+def get_continuity_context(project_id: str):
+    try:
+        return continuity_context(project_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+
+
+@app.post("/api/v1/projects/{project_id}/continuity", status_code=201)
+def add_continuity(project_id: str, request: ContinuityFactCreate):
+    try:
+        return create_continuity_fact(project_id, request.model_dump())
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.patch("/api/v1/projects/{project_id}/continuity/{fact_id}")
+def patch_continuity(project_id: str, fact_id: str, request: ContinuityFactUpdate):
+    try:
+        return update_continuity_fact(project_id, fact_id, request.model_dump(exclude_unset=True))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Continuity fact not found.") from exc
+
+
+@app.delete("/api/v1/projects/{project_id}/continuity/{fact_id}")
+def remove_continuity(project_id: str, fact_id: str):
+    try:
+        return delete_continuity_fact(project_id, fact_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Continuity fact not found.") from exc
