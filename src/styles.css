@@ -45,3 +45,16 @@
 .media-layout code{color:#ffad94}
 @media(max-width:900px){.media-layout{grid-template-columns:1fr}}
 @media(max-width:600px){.media-gallery{padding:15px}.media-grid{grid-template-columns:1fr}}
+
+
+.video-options{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.video-job-list{display:grid;gap:12px;margin-top:14px}
+.video-job-card{border:1px solid #2b3949;border-radius:9px;background:#111b27;padding:14px}
+.video-job-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.job-state{font-size:8px;text-transform:uppercase;letter-spacing:1px;padding:5px 7px;border-radius:4px;background:#283443;color:#c1ccda}
+.job-state.succeeded{background:#17382e;color:#8fe0b7}
+.job-state.failed,.job-state.canceled{background:#402522;color:#ffad98}
+.video-job-card>p{font-size:10px;line-height:1.6;color:#b6c2d0;margin:0 0 12px}
+.generated-video{display:block;width:100%;max-height:420px;background:#05080d;border-radius:7px;margin-top:13px}
+.video-job-card .shot-specs{margin-top:8px}
+@media(max-width:600px){.video-options{grid-template-columns:1fr}}
