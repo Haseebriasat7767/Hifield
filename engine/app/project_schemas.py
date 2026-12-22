@@ -126,3 +126,12 @@ class Rig3DCreateRequest(BaseModel):
 class CharacterMeshCreateRequest(BaseModel):
     rig_manifest_id: str = Field(min_length=32, max_length=32)
     style: Literal["cinematic_stylized", "realistic_blockout", "toon"] = "cinematic_stylized"
+
+
+class CharacterConceptRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(min_length=8, max_length=1800)
+    visual_style: Literal["cinematic realism", "stylized animation", "anime", "graphic novel", "fantasy concept art"] = "cinematic realism"
+    costume: str = Field(default="", max_length=600)
+    color_palette: str = Field(default="", max_length=240)
+    quality: Literal["low", "medium", "high"] = "high"
