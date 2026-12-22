@@ -6,7 +6,8 @@ from .config import settings
 from .schemas import StoryPackageRequest, StudioTaskRequest, GenerationResult, ImageGenerationRequest
 from .media import generate_image, MediaProviderError
 from .video import submit_video_job, refresh_video_job, VideoProviderError
-from .schemas import VideoGenerationRequest, VideoJobStatusRequest
+from .schemas import VideoGenerationRequest, VideoJobStatusRequest, SpeechGenerationRequest
+from .audio import generate_speech, AudioProviderError
 from .creative_engine import build_story_package
 from .providers import EngineConfigurationError, ModelProviderError
 from .workflows import run_studio_task
@@ -36,6 +37,7 @@ def health():
         "provider_configured": bool(settings.api_key and settings.model),
         "image_provider_configured": bool(settings.api_key and settings.image_model),
         "video_provider_configured": bool(settings.video_api_key and settings.video_model),
+        "audio_provider_configured": bool(settings.api_key and settings.audio_model),
         "provider_adapter": settings.provider,
     }
 
@@ -107,4 +109,14 @@ def video_status(request: VideoJobStatusRequest):
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Video job not found.") from exc
     except VideoProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/media/speech")
+def create_speech(request: SpeechGenerationRequest):
+    try:
+        return generate_speech(request.text, request.voice, request.instructions)
+    except EngineConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except AudioProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
