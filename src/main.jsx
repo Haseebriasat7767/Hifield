@@ -593,7 +593,7 @@ function App() {
     setVideoLoading(true);setVideoError("");
     try{
       const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\/$/,"");
-      const response=await fetch(base+"/api/v1/media/videos",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:[videoPrompt.trim(),await getContinuityBrief(2200)].filter(Boolean).join("\n\n").slice(0,3900),duration_seconds:Number(videoDuration),aspect_ratio:videoRatio,image_url:videoImageUrl.trim()||null})});
+      const response=await fetch(base+"/api/v1/media/videos",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:[videoPrompt.trim(),await getContinuityBrief(1400),await getVisualIdentityBrief(1400)].filter(Boolean).join("\n\n").slice(0,3900),duration_seconds:Number(videoDuration),aspect_ratio:videoRatio,image_url:videoImageUrl.trim()||null})});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(payload.detail||"Could not submit video job ("+response.status+").");
       setVideoJobs(prev=>[{...payload,video_url:payload.video_url?base+payload.video_url:null,createdAt:new Date().toISOString()},...prev]);
