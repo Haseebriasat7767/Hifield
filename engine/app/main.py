@@ -55,6 +55,8 @@ def health():
         "video_provider_configured": bool(settings.video_api_key and settings.video_model),
         "video_repair_provider_configured": bool(settings.video_api_key and settings.video_repair_model == "kwaivgi/kling-v3-omni-video" and settings.public_base_url.startswith("https://")),
         "video_repair_model": settings.video_repair_model,
+        "semantic_vision_configured": bool(settings.api_key and settings.vision_model),
+        "semantic_vision_model": settings.vision_model,
         "audio_provider_configured": bool(settings.api_key and settings.audio_model),
         "render_engine": "ffmpeg",
         "ffmpeg_configured": __import__("shutil").which(settings.ffmpeg_path) is not None or Path(settings.ffmpeg_path).is_file(),
