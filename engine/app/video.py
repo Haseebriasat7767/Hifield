@@ -52,6 +52,20 @@ def _normalise(prediction: dict, local_id: str, request_data: dict | None = None
         result["provider_output_url"] = output_url
     return result
 
+def _download_video(output_url: str, local_id: str) -> str:
+    if not output_url.startswith("https://"):
+        raise VideoProviderError("Provider output must be an HTTPS URL.")
+    try:
+        with urllib.request.urlopen(output_url, timeout=settings.request_timeout) as response:
+            body = response.read()
+        if b"ftyp" not in body[:64]:
+            raise VideoProviderError("Provider output did not look like an MP4 video.")
+        filename = f"{local_id}.mp4"
+        (_jobs_dir() / filename).write_bytes(body)
+        return f"/media/videos/{filename}"
+    except (urllib.error.URLError, TimeoutError) as exc:
+        raise VideoProviderError(f"Could not download generated video: {exc}") from exc
+
 def submit_video_job(data: dict) -> dict:
     if not settings.video_api_key or not settings.video_model:
         raise EngineConfigurationError("Video generation is not configured. Set HIFIELD_VIDEO_API_KEY and HIFIELD_VIDEO_MODEL in engine/.env.")
@@ -66,6 +80,9 @@ def submit_video_job(data: dict) -> dict:
     record = _normalise(prediction, local_id, data)
     record["status_url"] = prediction.get("urls", {}).get("get")
     record["request"] = data
+    output_url = record.pop("provider_output_url", None)
+    if record["status"] == "succeeded" and output_url:
+        record["video_url"] = _download_video(output_url, local_id)
     (_jobs_dir() / f"{local_id}.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
     return {k: v for k, v in record.items() if k not in ("request", "status_url")}
 
@@ -85,16 +102,7 @@ def refresh_video_job(job_id: str) -> dict:
         updated["request"] = record.get("request", {})
         provider_url = updated.pop("provider_output_url", None)
         if updated["status"] == "succeeded" and provider_url:
-            try:
-                with urllib.request.urlopen(provider_url, timeout=settings.request_timeout) as response:
-                    body = response.read()
-                if not body.startswith(b"\x00\x00\x00") and b"ftyp" not in body[:32]:
-                    raise VideoProviderError("Provider output did not look like an MP4 video.")
-                filename = f"{safe_id}.mp4"
-                (_jobs_dir() / filename).write_bytes(body)
-                updated["video_url"] = f"/media/videos/{filename}"
-            except (urllib.error.URLError, TimeoutError) as exc:
-                raise VideoProviderError(f"Could not download generated video: {exc}") from exc
+            updated["video_url"] = _download_video(provider_url, safe_id)
         record = updated
         path.write_text(json.dumps(record, indent=2), encoding="utf-8")
     return {k: v for k, v in record.items() if k not in ("request", "status_url", "provider_job_id")}
