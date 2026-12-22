@@ -64,42 +64,42 @@ def scan_video(video_url, profiles, sample_interval=2, threshold=65):
     semantic_budget = 12
     semantic_used = 0
     for index,frame in enumerate(frames):
-            timestamp=min(index*interval,duration)
-            frame_url="/media/continuity_frames/"+scan_id+"/"+frame.name
-            comparisons=[]
-            for profile in profiles:
-                if profile.get("status")!="active": continue
-                try:
-                    report=compare_visuals(profile["reference_image_url"],frame_url,profile["name"])
-                    comparison = {
-                        "profile_id":profile["profile_id"],"entity_type":profile["entity_type"],
-                        "entity_name":profile["name"],"similarity_score":report["similarity_score"],
-                        "perceptual_verdict":report["verdict"],"verdict":report["verdict"],
-                        "reference_url":profile["reference_image_url"],"frame_url":frame_url
-                    }
-                    if semantic_used < semantic_budget:
-                        try:
-                            semantic = compare_semantic_identity(
-                                profile["reference_image_url"], frame_url, profile["name"],
-                                profile.get("description", ""), profile.get("visual_attributes", {})
-                            )
-                            comparison["semantic"] = semantic
-                            comparison["verdict"] = semantic["verdict"]
-                            semantic_used += 1
-                        except SemanticEvaluationError as semantic_exc:
-                            comparison["semantic_error"] = str(semantic_exc)
-                    comparisons.append(comparison)
-                except VisualComparisonError as exc:
-                    comparisons.append({"profile_id":profile["profile_id"],"entity_type":profile["entity_type"],"entity_name":profile["name"],"error":str(exc)})
-            eligible=[x for x in comparisons if "similarity_score" in x]
-            flags=[x for x in eligible if (x.get("semantic", {}).get("identity_match") is False and x.get("semantic", {}).get("confidence", 0) >= 70) or ("semantic" not in x and x["similarity_score"]<threshold)]
-            results.append({
-                "frame_index":index,"timestamp_seconds":round(timestamp,2),
-                "timestamp_label":f"{int(timestamp//60):02d}:{int(timestamp%60):02d}",
-                "frame_url":frame_url,"comparisons":comparisons,
-                "flagged_entities":flags,
-                "status":"review" if flags else "screened"
-            })
+        timestamp=min(index*interval,duration)
+        frame_url="/media/continuity_frames/"+scan_id+"/"+frame.name
+        comparisons=[]
+        for profile in profiles:
+            if profile.get("status")!="active": continue
+            try:
+                report=compare_visuals(profile["reference_image_url"],frame_url,profile["name"])
+                comparison = {
+                    "profile_id":profile["profile_id"],"entity_type":profile["entity_type"],
+                    "entity_name":profile["name"],"similarity_score":report["similarity_score"],
+                    "perceptual_verdict":report["verdict"],"verdict":report["verdict"],
+                    "reference_url":profile["reference_image_url"],"frame_url":frame_url
+                }
+                if semantic_used < semantic_budget:
+                    try:
+                        semantic = compare_semantic_identity(
+                            profile["reference_image_url"], frame_url, profile["name"],
+                            profile.get("description", ""), profile.get("visual_attributes", {})
+                        )
+                        comparison["semantic"] = semantic
+                        comparison["verdict"] = semantic["verdict"]
+                        semantic_used += 1
+                    except SemanticEvaluationError as semantic_exc:
+                        comparison["semantic_error"] = str(semantic_exc)
+                comparisons.append(comparison)
+            except VisualComparisonError as exc:
+                comparisons.append({"profile_id":profile["profile_id"],"entity_type":profile["entity_type"],"entity_name":profile["name"],"error":str(exc)})
+        eligible=[x for x in comparisons if "similarity_score" in x]
+        flags=[x for x in eligible if (x.get("semantic", {}).get("identity_match") is False and x.get("semantic", {}).get("confidence", 0) >= 70) or ("semantic" not in x and x["similarity_score"]<threshold)]
+        results.append({
+            "frame_index":index,"timestamp_seconds":round(timestamp,2),
+            "timestamp_label":f"{int(timestamp//60):02d}:{int(timestamp%60):02d}",
+            "frame_url":frame_url,"comparisons":comparisons,
+            "flagged_entities":flags,
+            "status":"review" if flags else "screened"
+        })
         flagged=sum(len(x["flagged_entities"]) for x in results)
         return {
             "scan_id":scan_id,"video_url":video_url,"duration_seconds":round(duration,2),
