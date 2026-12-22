@@ -199,3 +199,14 @@
 .repair-job-list>.eyebrow{margin:5px 0}
 .repair-job-list .video-job-card .primary-button{margin-top:12px}
 @media(max-width:600px){.shot-repair-form{padding:12px}.repair-target-preview img{width:86px}}
+
+
+/* Hifield 2D animation preview */
+.hifield-animation-preview{display:grid;gap:9px;margin:14px 0;padding:13px;border:1px solid #394452;border-radius:10px;background:radial-gradient(circle at 50% 35%,#222936,#0c1119 72%)}
+.animation-preview-heading,.animation-preview-footer{display:flex;justify-content:space-between;align-items:center;gap:10px;color:#9daabd;font-size:9px;letter-spacing:.06em}
+.animation-preview-heading b{color:#e8a18a;font-size:9px;letter-spacing:.12em}
+.hifield-animation-preview svg{display:block;width:100%;max-height:340px;aspect-ratio:1/1}
+.hifield-animation-preview input[type=range]{width:100%;accent-color:#e78b70}
+.animation-preview-footer{font-variant-numeric:tabular-nums}
+.animation-export-links{display:flex;flex-wrap:wrap;gap:16px;margin:10px 0}
+@media(max-width:560px){.hifield-animation-preview{padding:9px}.animation-export-links{display:grid;gap:8px}}
