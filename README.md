@@ -75,6 +75,14 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - Accepts only existing local `/media/...` image URLs; remote URLs are not fetched. Images are capped at 20 MB. Install Pillow through `engine/requirements.txt`.
 - This is a deterministic low-level image comparison signal, not face recognition, semantic identity verification or proof that two images depict the same entity. Framing, lighting, pose and crop can change scores; similar but different subjects may score highly. Human approval remains mandatory.
 
+### Character Identity Engine (project-scoped reference library)
+- Save canonical visual identity profiles for characters, costumes, props, locations, vehicles and creatures, each with a local reference image, notes and structured visual attributes.
+- Profiles are project-scoped, versioned and stored in SQLite. Duplicate active profile names are rejected; profiles can be updated or deleted.
+- Compare a candidate image against a saved profile reference. Each comparison is recorded with its score, verdict, candidate URL and full report; up to 100 recent project checks are returned.
+- A candidate only becomes the new canonical reference after an explicit human approval action. Promotion increments the profile version; Hifield never silently changes canon from a similarity score.
+- API: `GET/POST /api/v1/projects/{project_id}/visual-profiles`, `PATCH/DELETE /api/v1/projects/{project_id}/visual-profiles/{profile_id}`, `POST /api/v1/projects/{project_id}/visual-profiles/{profile_id}/compare`, and `GET /api/v1/projects/{project_id}/visual-checks`.
+- This is a reference-management and low-level image-comparison workflow, not semantic face recognition, automated costume segmentation or frame-by-frame video identity tracking. Candidate frames must currently be supplied as local image assets.
+
 ### Hifield Engine API (new foundation)
 - Python + FastAPI service in `engine/`
 - Provider-independent adapter boundary (currently an OpenAI-compatible chat API adapter)
