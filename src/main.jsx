@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  Activity, ArrowUpRight, Bell, BookOpen, Check, ChevronDown, Clapperboard,
+  Activity, ArrowUpRight, Bell, BookOpen, Check, ChevronDown, Clapperboard, ImagePlus,
   Clock3, Command, Film, FolderOpen, Gauge, Headphones, HelpCircle, Layers3,
   Menu, MoreHorizontal, Plus, Search, Settings2, Sparkles, Users, WandSparkles,
   X, Zap
@@ -25,6 +25,7 @@ const navGroups = [
   { label: "PRODUCTION", items: [
     { name: "Scene planner", icon: Layers3 },
     { name: "Shot & storyboard", icon: Clapperboard },
+    { name: "Media lab", icon: ImagePlus },
     { name: "Voice studio", icon: Headphones },
     { name: "Clip editor", icon: Clapperboard },
     { name: "Film editor", icon: Film },
@@ -98,6 +99,15 @@ function App() {
   useEffect(()=>{try{localStorage.setItem("hifield-storyboards",JSON.stringify(storyboardArchive))}catch{}},[storyboardArchive]);
 
 
+
+
+  const [mediaPrompt,setMediaPrompt]=useState("");
+  const [mediaSize,setMediaSize]=useState("1536x1024");
+  const [mediaQuality,setMediaQuality]=useState("medium");
+  const [mediaAssets,setMediaAssets]=useState(()=>{try{return JSON.parse(localStorage.getItem("hifield-media-assets"))||[]}catch{return[]}});
+  const [mediaLoading,setMediaLoading]=useState(false);
+  const [mediaError,setMediaError]=useState("");
+  useEffect(()=>{try{localStorage.setItem("hifield-media-assets",JSON.stringify(mediaAssets))}catch{}},[mediaAssets]);
 
   const filtered = useMemo(() => projects.filter(p => p.title.toLowerCase().includes(query.toLowerCase())), [projects, query]);
 
@@ -205,6 +215,22 @@ function App() {
       const r=await fetch(base+"/api/v1/studio/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({task:"storyboard_prompts",brief,context})});const p=await r.json().catch(()=>({}));if(!r.ok)throw new Error(p.detail||"Storyboard generation failed ("+r.status+").");
       setStoryboardResult(p.content);setStoryboardArchive(prev=>[{id:String(Date.now()),name:engineResult?.working_title||"Storyboard prompts",content:p.content},...prev]);setToast("Storyboard prompts generated and saved.");
     }catch(err){setStoryboardError(err.message||"Could not generate storyboard prompts.");}finally{setStoryboardLoading(false);}
+  }
+
+
+  async function generateMediaImage(e){
+    e.preventDefault();
+    if(mediaPrompt.trim().length<8){setMediaError("Write a more descriptive image prompt.");return;}
+    setMediaLoading(true);setMediaError("");
+    try{
+      const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\/$/,"");
+      const response=await fetch(base+"/api/v1/media/images",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:mediaPrompt.trim(),size:mediaSize,quality:mediaQuality})});
+      const payload=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(payload.detail||"Image generation failed ("+response.status+").");
+      const asset={...payload,url:base+payload.url,createdAt:new Date().toISOString()};
+      setMediaAssets(prev=>[asset,...prev]);setToast("Image generated and added to your asset library.");
+    }catch(err){setMediaError(err.message||"Could not generate image.");}
+    finally{setMediaLoading(false);}
   }
 
   function createProject(e) {
@@ -424,7 +450,26 @@ function App() {
               {storyboardArchive.length>0&&<p className="story-note">{storyboardArchive.length} storyboard prompt set(s) saved in this browser.</p>}
               {!shotResult&&!storyboardResult&&<div className="story-placeholder"><div className="placeholder-mark"><Clapperboard size={24}/></div><p>Generate a scene breakdown, then create its shot list and storyboard prompts here.</p><span>DIRECTOR'S WORKBENCH READY</span></div>}
             </div></div>
-          </section> : <section className="empty-workspace"><div className="empty-icon"><WandSparkles size={25}/></div><div className="eyebrow">COMING INTO FOCUS</div><h2>{active}</h2><p>This workspace is part of the Hifield production roadmap. Phase 1 establishes the studio foundation; this module will become active as the engine grows.</p><button className="outline-button" onClick={() => setActive("Overview")}>Back to overview <ArrowUpRight size={14}/></button></section>}
+          </section>
+          : active === "Media lab" ? <section className="media-workspace">
+            <div className="story-intro"><div><div className="eyebrow">07 / MEDIA GENERATION</div><h2>Turn production prompts into visual assets.</h2><p>Generate original still images for character references, locations, props and storyboard frames. Your API key stays on the engine server.</p></div><div className="story-orb"><ImagePlus size={32}/></div></div>
+            <div className="media-layout">
+              <form className="story-form" onSubmit={generateMediaImage}>
+                <div className="story-form-heading"><span>IMAGE GENERATION</span><span className="draft-pill">LIVE PROVIDER</span></div>
+                <label>IMAGE PROMPT<textarea required minLength={8} rows={8} value={mediaPrompt} onChange={e=>setMediaPrompt(e.target.value)} placeholder="A cinematic wide establishing frame of a remote mountain observatory at blue hour, weathered concrete, distant storm clouds, practical tungsten lights, anamorphic composition..."/></label>
+                <label>ASPECT RATIO<select value={mediaSize} onChange={e=>setMediaSize(e.target.value)}><option value="1536x1024">Landscape · 3:2</option><option value="1024x1024">Square · 1:1</option><option value="1024x1536">Portrait · 2:3</option></select></label>
+                <label>QUALITY<select value={mediaQuality} onChange={e=>setMediaQuality(e.target.value)}><option value="low">Draft · Low</option><option value="medium">Standard · Medium</option><option value="high">Premium · High</option></select></label>
+                <button className="primary-button story-submit" type="submit" disabled={mediaLoading}><Sparkles size={16}/>{mediaLoading?"Rendering image...":"Generate image"}<ArrowUpRight size={15}/></button>
+                <div className={"engine-status "+engineHealth}><i/>{engineHealth==="ready"?"API KEY DETECTED":engineHealth==="needs-key"?"ENGINE ONLINE · ADD API KEY":engineHealth==="offline"?"ENGINE OFFLINE":"CHECKING ENGINE"}</div>
+                {mediaError&&<div className="engine-error">{mediaError}</div>}
+                <p className="story-note">Requires a provider account with image-generation access and billing enabled. Generated files are stored on the engine server in <code>engine/generated</code>; this development storage is local and not yet cloud-backed.</p>
+              </form>
+              <div className="media-gallery"><div className="story-preview-top"><div><div className="eyebrow">ASSET LIBRARY</div><h3>Generated visual assets</h3></div><span className="preview-number">{String(mediaAssets.length).padStart(2,"0")}</span></div>
+                {mediaAssets.length ? <div className="media-grid">{mediaAssets.map(asset=><article className="media-card" key={asset.id}><a href={asset.url} target="_blank" rel="noreferrer"><img src={asset.url} alt={asset.prompt}/></a><div><span>{asset.size} · {asset.quality}</span><p>{asset.prompt}</p><button className="text-button" type="button" onClick={()=>{navigator.clipboard?.writeText(asset.url);setToast("Asset URL copied.")}}>Copy asset URL</button></div></article>)}</div> : <div className="story-placeholder"><div className="placeholder-mark"><ImagePlus size={24}/></div><p>Generated images will appear here. Start with a character reference, location concept or storyboard frame.</p><span>NO MEDIA ASSETS YET</span></div>}
+              </div>
+            </div>
+          </section>
+ : <section className="empty-workspace"><div className="empty-icon"><WandSparkles size={25}/></div><div className="eyebrow">COMING INTO FOCUS</div><h2>{active}</h2><p>This workspace is part of the Hifield production roadmap. Phase 1 establishes the studio foundation; this module will become active as the engine grows.</p><button className="outline-button" onClick={() => setActive("Overview")}>Back to overview <ArrowUpRight size={14}/></button></section>}
         </div>
         <footer className="footer"><span>HIFIELD / CREATIVE SYSTEM <i/> BUILD 001</span><span>A film begins with a feeling.</span></footer>
       </main>
