@@ -19,7 +19,8 @@ from .render_schemas import RenderRequest
 from .projects import initialize_projects, create_project, list_projects, get_project, update_project, delete_project, add_asset, list_assets, get_workspace, save_workspace, initialize_continuity, list_continuity_facts, create_continuity_fact, update_continuity_fact, delete_continuity_fact, continuity_context
 from .facial_animation import generate_facial_animation
 from .audio_alignment import build_audio_aligned_animation, AudioAlignmentError
-from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest, VideoContinuityScanRequest, ShotRepairRequest, ShotRepairEvaluationRequest, TemporalContinuityRequest, MotionTrackingRequest, CharacterPerformanceRequest, MotionRetargetRequest, Rig3DCreateRequest, CharacterMeshCreateRequest, CharacterConceptRequest, FacialAnimationRequest, AudioAlignedFacialAnimationRequest
+from .performance_director import build_character_performance_director, PerformanceDirectorError
+from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest, VideoContinuityScanRequest, ShotRepairRequest, ShotRepairEvaluationRequest, TemporalContinuityRequest, MotionTrackingRequest, CharacterPerformanceRequest, MotionRetargetRequest, Rig3DCreateRequest, CharacterMeshCreateRequest, CharacterConceptRequest, FacialAnimationRequest, AudioAlignedFacialAnimationRequest, CharacterPerformanceDirectorRequest
 from .visual_consistency import compare_visuals, VisualComparisonError
 from .video_continuity import scan_video, VideoContinuityError, prepare_repair_references, evaluate_replacement_video
 from .temporal_continuity import evaluate_temporal_continuity
@@ -589,6 +590,29 @@ def align_project_facial_animation(project_id: str, request: AudioAlignedFacialA
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except AudioAlignmentError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/projects/{project_id}/performance-director/analyze", status_code=201)
+def direct_character_performance(project_id: str, request: CharacterPerformanceDirectorRequest):
+    """Analyze a generated voice take and create acoustic performance direction keyframes."""
+    try:
+        get_project(project_id)
+        result = build_character_performance_director(
+            project_id, request.character_name, request.audio_url, request.fps, request.acting_intensity
+        )
+        output_dir = MEDIA_PATH / "performance_director" / project_id
+        output_dir.mkdir(parents=True, exist_ok=True)
+        output_path = output_dir / (result["performance_id"] + ".json")
+        result["report_url"] = "/media/performance_director/" + project_id + "/" + result["performance_id"] + ".json"
+        result["blender_script_url"] = "https://raw.githubusercontent.com/Haseebriasat7767/Hifield/main/engine/tools/hifield_blender_performance_director.py"
+        output_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+        return result
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (AudioAlignmentError, PerformanceDirectorError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
