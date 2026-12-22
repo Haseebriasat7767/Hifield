@@ -22,7 +22,7 @@ def _connect():
 
 
 def initialize_queue():
-    with _connect() as db:
+    with _connection() as db:
         db.execute("""
             CREATE TABLE IF NOT EXISTS render_jobs (
                 job_id TEXT PRIMARY KEY,
@@ -54,7 +54,7 @@ def initialize_queue():
 
 def create_job(job: dict, payload: dict):
     now = time.time()
-    with _connect() as db:
+    with _connection() as db:
         db.execute("""
             INSERT INTO render_jobs
             (job_id, title, payload, status, progress, message, output_url, attempts, created_at, updated_at)
@@ -64,7 +64,7 @@ def create_job(job: dict, payload: dict):
 
 
 def get_job(job_id: str):
-    with _connect() as db:
+    with _connection() as db:
         row = db.execute("SELECT * FROM render_jobs WHERE job_id=?", (job_id,)).fetchone()
     if row is None:
         raise FileNotFoundError("Render job not found.")
@@ -76,7 +76,7 @@ def get_job(job_id: str):
 
 def update_job(job: dict):
     now = time.time()
-    with _connect() as db:
+    with _connection() as db:
         db.execute("""
             UPDATE render_jobs SET status=?, progress=?, message=?, output_url=?,
                 file_size_bytes=?, duration_seconds=?, updated_at=?
@@ -90,7 +90,7 @@ def update_job(job: dict):
 
 
 def claim_next_job():
-    with _connect() as db:
+    with _connection() as db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("""
             SELECT job_id, payload, attempts FROM render_jobs
@@ -109,7 +109,7 @@ def claim_next_job():
 
 
 def retry_job(job_id: str):
-    with _connect() as db:
+    with _connection() as db:
         cursor = db.execute("""
             UPDATE render_jobs SET status='queued', progress=0,
                 message='Render queued for retry.', output_url=NULL,
