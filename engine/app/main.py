@@ -372,7 +372,7 @@ def create_shot_repair(project_id: str, request: ShotRepairRequest):
             f"{request.timestamp_seconds:.2f} seconds (frame {request.frame_index}) "
             f"from scan {request.scan_id}. Recreate the intended action and composition "
             "while correcting the named identity drift. Maintain natural motion, "
-            "screen direction, lighting and scene geography.\n\n{identity}"
+            f"screen direction, lighting and scene geography.\n\n{identity}"
         )[:3900]
         result = submit_video_job({
             "prompt": repair_prompt,
