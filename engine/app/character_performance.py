@@ -157,9 +157,25 @@ def analyze_character_performance(project_id: str, video_url: str, sample_fps: f
             frame_index+=1
     finally:
         capture.release()
+    performance_beats=[]
+    for frame in frames:
+        for person in frame["people"]:
+            cues=list(person["gestures"])
+            if person["torso_lean_degrees"] is not None:
+                cues.append("torso lean approximately "+str(person["torso_lean_degrees"])+" degrees")
+            if person["screen_displacement_since_previous"] is not None:
+                dx,dy=person["screen_displacement_since_previous"]
+                if abs(dx)+abs(dy)>0.025:
+                    cues.append(("moves right" if dx>0 else "moves left") if abs(dx)>=abs(dy) else ("moves down" if dy>0 else "moves up"))
+            performance_beats.append({"time_seconds":frame["time_seconds"],"subject_index":person["person_index"],"performance_cues":cues})
+    guidance = "Use these sampled performance beats as visual direction, not as identity proof. Preserve the action order, gesture side, approximate posture and screen direction; adapt framing and camera movement as needed. " + "; ".join(
+        str(beat["time_seconds"])+"s subject "+str(beat["subject_index"]+1)+": "+(", ".join(beat["performance_cues"]) or "pose observed; no clear gesture cue")
+        for beat in performance_beats[:80]
+    )
     report={"performance_id":run_id,"project_id":project_id,"video_url":video_url,
         "created_at":datetime.now(timezone.utc).isoformat(),"pose_model":settings.pose_model,
         "duration_seconds":round(duration,2),"sampling_fps":sample_fps,"frames_analyzed":sampled,
+        "performance_beats":performance_beats,"shot_continuity_guidance":guidance,
         "frame_limit_reached":sampled>=max_frames and frame_index<frame_count,"frames":frames,
         "summary":{"frames_with_people":sum(1 for f in frames if f["people_detected"]),"total_person_detections":sum(f["people_detected"] for f in frames),
                    "visible_gesture_labels":sorted({g for f in frames for p in f["people"] for g in p["gestures"]})},
