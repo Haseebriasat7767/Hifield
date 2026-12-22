@@ -279,3 +279,16 @@
 
 .performance-director-controls select { width: 100%; min-height: 40px; padding: 9px 11px; border: 1px solid var(--line, rgba(255,255,255,.12)); border-radius: 8px; background: rgba(18,19,24,.92); color: var(--text, #f5f3ef); }
 .performance-director-controls select:focus-visible, .performance-director-controls input:focus-visible { outline: 2px solid rgba(239,118,93,.75); outline-offset: 2px; }
+
+
+/* Director's Stage blocking preview */
+.stage-preview-card{margin:16px 0;padding:15px;border:1px solid #2a3949;border-radius:10px;background:linear-gradient(145deg,#111c29,#0d141e)}
+.stage-preview-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.stage-preview-head h4{margin:5px 0 0;font:700 15px Manrope,sans-serif;color:#edf0f5}
+.stage-live-pill{padding:5px 8px;border:1px solid #ff795c55;border-radius:20px;color:#ffb39b;font-size:8px;letter-spacing:.9px}
+.stage-preview-svg{display:block;width:100%;height:auto;max-height:330px;border-radius:9px}
+.stage-preview-controls{display:flex;align-items:center;gap:12px;margin-top:12px}
+.stage-preview-controls label{font-size:9px;letter-spacing:.8px;color:#8e9daf;white-space:nowrap}
+.stage-preview-controls label strong{display:block;color:#f1f3f7;font-size:13px;letter-spacing:0;margin-top:3px}
+.stage-preview-controls input{flex:1;min-width:80px;accent-color:#ff795c}
+@media(max-width:600px){.stage-preview-card{padding:10px}.stage-preview-controls{flex-wrap:wrap}.stage-preview-controls input{order:3;flex-basis:100%}}
