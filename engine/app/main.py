@@ -17,7 +17,7 @@ from .projects import initialize_projects, create_project, list_projects, get_pr
 from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest, VideoContinuityScanRequest, ShotRepairRequest
 from .visual_consistency import compare_visuals, VisualComparisonError
 from .video_continuity import scan_video, VideoContinuityError
-from .visual_profiles import initialize_visual_profiles, list_visual_profiles, create_visual_profile, get_visual_profile, update_visual_profile, delete_visual_profile, save_visual_check, list_visual_checks, VisualProfileError, visual_identity_context, save_video_continuity_scan, list_video_continuity_scans
+from .visual_profiles import initialize_visual_profiles, list_visual_profiles, create_visual_profile, get_visual_profile, update_visual_profile, delete_visual_profile, save_visual_check, list_visual_checks, VisualProfileError, visual_identity_context, save_video_continuity_scan, list_video_continuity_scans, get_video_continuity_scan
 
 app = FastAPI(
     title="Hifield Engine API",
@@ -356,6 +356,13 @@ def get_video_continuity_scans(project_id: str):
 def create_shot_repair(project_id: str, request: ShotRepairRequest):
     """Regenerate a flagged shot using the selected canonical identity as text guidance."""
     try:
+        scan_record = get_video_continuity_scan(project_id, request.scan_id)
+        scan_report = scan_record["report"]
+        target_frame = next((item for item in scan_report.get("frames", []) if item.get("frame_index") == request.frame_index), None)
+        if target_frame is None or abs(float(target_frame.get("timestamp_seconds", -1)) - request.timestamp_seconds) > 0.05:
+            raise HTTPException(status_code=422, detail="The selected frame does not match the saved continuity scan.")
+        if not any(item.get("profile_id") == request.profile_id for item in target_frame.get("flagged_entities", [])):
+            raise HTTPException(status_code=422, detail="The selected identity was not flagged in this frame.")
         profile = get_visual_profile(project_id, request.profile_id)
         if profile.get("status") != "active":
             raise HTTPException(status_code=409, detail="The selected visual identity profile is not active.")
