@@ -114,3 +114,4 @@ class MotionRetargetRequest(BaseModel):
     performance_id: str = Field(min_length=32, max_length=32)
     subject_index: int = Field(default=0, ge=0, le=30)
     target_proportions: dict[str, float] = Field(default_factory=dict)
+    smoothing_window: int = Field(default=1, ge=1, le=5)
