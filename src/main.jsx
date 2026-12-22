@@ -255,7 +255,7 @@ function App() {
       const response=await fetch(base+"/api/v1/media/videos",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:videoPrompt.trim(),duration_seconds:Number(videoDuration),aspect_ratio:videoRatio,image_url:videoImageUrl.trim()||null})});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(payload.detail||"Could not submit video job ("+response.status+").");
-      setVideoJobs(prev=>[{...payload,createdAt:new Date().toISOString()},...prev]);
+      setVideoJobs(prev=>[{...payload,video_url:payload.video_url?base+payload.video_url:null,createdAt:new Date().toISOString()},...prev]);
       setToast("Video generation job submitted.");
     }catch(err){setVideoError(err.message||"Video generation request failed.");}
     finally{setVideoLoading(false);}
