@@ -173,6 +173,17 @@ function App() {
   const [blockingResult,setBlockingResult]=useState(null);
   const [blockingLoading,setBlockingLoading]=useState(false);
   const [blockingError,setBlockingError]=useState("");
+  const [choreoActorA,setChoreoActorA]=useState("Character A");
+  const [choreoActorB,setChoreoActorB]=useState("Character B");
+  const [choreoActionA,setChoreoActionA]=useState("idle");
+  const [choreoActionB,setChoreoActionB]=useState("idle");
+  const [choreoDialogue,setChoreoDialogue]=useState("We need to talk.");
+  const [choreoSpeaker,setChoreoSpeaker]=useState("Character A");
+  const [choreoResult,setChoreoResult]=useState(null);
+  const [choreoLoading,setChoreoLoading]=useState(false);
+  const [choreoError,setChoreoError]=useState("");
+  const [choreoShot,setChoreoShot]=useState("two_shot");
+
 
   const [repairTarget, setRepairTarget] = useState(null);
   const [repairProfileId, setRepairProfileId] = useState("");
@@ -993,6 +1004,31 @@ function App() {
     finally{setBlockingLoading(false);}
   }
 
+
+  async function generateChoreography(){
+    if(!activeProjectId){setChoreoError("Select a saved project first.");return;}
+    if(!choreoActorA.trim()||!choreoActorB.trim()||choreoActorA.trim().toLowerCase()===choreoActorB.trim().toLowerCase()){setChoreoError("Enter two different character names.");return;}
+    setChoreoLoading(true);setChoreoError("");setChoreoResult(null);
+    try{
+      const response=await fetch(apiBase+"/api/v1/projects/"+encodeURIComponent(activeProjectId)+"/choreography/generate",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({
+          fps:Number(facialFps),
+          actors:[
+            {name:choreoActorA.trim(),stage_x:-1.1,stage_z:0,facing_degrees:90,segments:[{action:choreoActionA,duration_seconds:5,intensity:0.8,distance_metres:0.7,angle_degrees:25}]},
+            {name:choreoActorB.trim(),stage_x:1.1,stage_z:0,facing_degrees:-90,segments:[{action:choreoActionB,duration_seconds:5,intensity:0.8,distance_metres:0.7,angle_degrees:-25}]}
+          ],
+          dialogue:[{speaker:choreoSpeaker,text:choreoDialogue,start_seconds:0.5,duration_seconds:3,listener:choreoSpeaker===choreoActorA.trim()?choreoActorB.trim():choreoActorA.trim()}],
+          camera:{shot_type:choreoShot,focal_length_mm:50,distance_metres:6}
+        })
+      });
+      const payload=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(payload.detail||"Choreography generation failed.");
+      setChoreoResult(payload);setToast("Multi-character choreography generated.");
+    }catch(error){setChoreoError(error.message||"Choreography generation failed.");}
+    finally{setChoreoLoading(false);}
+  }
+
   async function generateSoundPlan(e){
     e.preventDefault();setSoundLoading(true);setSoundError("");
     try{
@@ -1394,6 +1430,22 @@ function App() {
                     <button className="outline-button" type="button" onClick={generateActionBlocking} disabled={blockingLoading||!activeProjectId}>{blockingLoading?"Building action track...":"Generate action & blocking track"} <ArrowUpRight size={14}/></button>
                     {blockingError&&<div className="engine-error">{blockingError}</div>}
                     {blockingResult&&<><div className="supervisor-summary"><div><span>KEYFRAMES</span><b>{blockingResult.keyframe_count}</b></div><div><span>DURATION</span><b>{blockingResult.duration_seconds}s</b></div><div><span>FPS</span><b>{blockingResult.fps}</b></div></div><div className="animation-export-links"><a className="text-button" href={apiBase+blockingResult.report_url} target="_blank" rel="noreferrer">Download action JSON</a><a className="text-button" href={blockingResult.blender_script_url} target="_blank" rel="noreferrer">Get Blender importer</a></div><p className="story-note">{(blockingResult.limitations||[]).join(" ")}</p></>}
+                  </div>
+                  <div className="supervisor-report">
+                    <div className="section-kicker">MULTI-CHARACTER CHOREOGRAPHY</div>
+                    <p>Stage two actors, coordinate their movement, and time a dialogue exchange.</p>
+                    <div className="form-grid">
+                      <label>ACTOR ONE<input value={choreoActorA} onChange={e=>setChoreoActorA(e.target.value)}/></label>
+                      <label>ACTOR ONE ACTION<select value={choreoActionA} onChange={e=>setChoreoActionA(e.target.value)}><option value="idle">Idle</option><option value="walk">Walk</option><option value="turn">Turn</option><option value="reach">Reach</option><option value="point">Point</option><option value="wave">Wave</option></select></label>
+                      <label>ACTOR TWO<input value={choreoActorB} onChange={e=>setChoreoActorB(e.target.value)}/></label>
+                      <label>ACTOR TWO ACTION<select value={choreoActionB} onChange={e=>setChoreoActionB(e.target.value)}><option value="idle">Idle</option><option value="walk">Walk</option><option value="turn">Turn</option><option value="reach">Reach</option><option value="point">Point</option><option value="wave">Wave</option></select></label>
+                      <label>DIALOGUE SPEAKER<select value={choreoSpeaker} onChange={e=>setChoreoSpeaker(e.target.value)}><option value={choreoActorA}>{choreoActorA}</option><option value={choreoActorB}>{choreoActorB}</option></select></label>
+                      <label>CAMERA SHOT<select value={choreoShot} onChange={e=>setChoreoShot(e.target.value)}><option value="two_shot">Two shot</option><option value="wide">Wide</option><option value="medium">Medium</option><option value="close_up">Close-up</option><option value="over_shoulder">Over shoulder</option></select></label>
+                    </div>
+                    <label>DIALOGUE LINE<input value={choreoDialogue} onChange={e=>setChoreoDialogue(e.target.value)}/></label>
+                    <button className="outline-button" type="button" onClick={generateChoreography} disabled={choreoLoading||!activeProjectId}>{choreoLoading?"Choreographing actors...":"Generate multi-character choreography"} <ArrowUpRight size={14}/></button>
+                    {choreoError&&<div className="engine-error">{choreoError}</div>}
+                    {choreoResult&&<><div className="supervisor-summary"><div><span>ACTORS</span><b>{choreoResult.actors?.length||0}</b></div><div><span>DIALOGUE CUES</span><b>{choreoResult.dialogue_cues?.length||0}</b></div><div><span>DURATION</span><b>{choreoResult.duration_seconds}s</b></div></div><p>{choreoResult.camera_staging?.shot_type} · {choreoResult.camera_staging?.focal_length_mm}mm · stage span {choreoResult.camera_staging?.horizontal_stage_span_metres}m</p><div className="animation-export-links"><a className="text-button" href={apiBase+choreoResult.report_url} target="_blank" rel="noreferrer">Download choreography JSON</a><a className="text-button" href={choreoResult.blender_script_url} target="_blank" rel="noreferrer">Get Blender importer</a></div><p className="story-note">{(choreoResult.limitations||[]).join(" ")}</p></>}
                   </div>
                   {audioAlignedAnimation&&<div className="supervisor-report">
                     <div className="supervisor-summary"><div><span>ALIGNED WORDS</span><b>{audioAlignedAnimation.aligned_words?.length||0}</b></div><div><span>KEYFRAMES</span><b>{audioAlignedAnimation.keyframe_count}</b></div><div><span>FPS</span><b>{audioAlignedAnimation.fps}</b></div></div>
