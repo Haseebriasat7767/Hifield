@@ -14,7 +14,7 @@ from .workflows import run_studio_task
 from .render import submit_render, get_render_status, retry_render, start_render_worker, RenderError
 from .render_schemas import RenderRequest
 from .projects import initialize_projects, create_project, list_projects, get_project, update_project, delete_project, add_asset, list_assets, get_workspace, save_workspace, initialize_continuity, list_continuity_facts, create_continuity_fact, update_continuity_fact, delete_continuity_fact, continuity_context
-from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest, VideoContinuityScanRequest
+from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest, VideoContinuityScanRequest, ShotRepairRequest
 from .visual_consistency import compare_visuals, VisualComparisonError
 from .video_continuity import scan_video, VideoContinuityError
 from .visual_profiles import initialize_visual_profiles, list_visual_profiles, create_visual_profile, get_visual_profile, update_visual_profile, delete_visual_profile, save_visual_check, list_visual_checks, VisualProfileError, visual_identity_context, save_video_continuity_scan, list_video_continuity_scans
@@ -350,3 +350,49 @@ def get_video_continuity_scans(project_id: str):
         return list_video_continuity_scans(project_id)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/projects/{project_id}/shot-repairs")
+def create_shot_repair(project_id: str, request: ShotRepairRequest):
+    """Regenerate a flagged shot using the selected canonical identity as text guidance."""
+    try:
+        profile = get_visual_profile(project_id, request.profile_id)
+        if profile.get("status") != "active":
+            raise HTTPException(status_code=409, detail="The selected visual identity profile is not active.")
+        identity = (
+            f"CANONICAL IDENTITY LOCK — {profile['entity_type']} {profile['name']}: "
+            f"{profile.get('description', '')}. "
+            f"Structured visual attributes: {profile.get('visual_attributes', {})}. "
+            "Preserve this identity, costume, silhouette, distinctive marks and props. "
+            "Do not redesign the entity."
+        )
+        repair_prompt = (
+            f"{request.prompt.strip()}\n\n"
+            f"SHOT REPAIR CONTEXT: replacing a continuity-flagged shot at "
+            f"{request.timestamp_seconds:.2f} seconds (frame {request.frame_index}) "
+            f"from scan {request.scan_id}. Recreate the intended action and composition "
+            "while correcting the named identity drift. Maintain natural motion, "
+            "screen direction, lighting and scene geography.\n\n{identity}"
+        )[:3900]
+        result = submit_video_job({
+            "prompt": repair_prompt,
+            "duration_seconds": request.duration_seconds,
+            "aspect_ratio": request.aspect_ratio,
+            "image_url": None
+        })
+        result["repair_context"] = {
+            "project_id": project_id, "scan_id": request.scan_id,
+            "frame_index": request.frame_index,
+            "timestamp_seconds": request.timestamp_seconds,
+            "profile_id": profile["profile_id"],
+            "profile_name": profile["name"],
+            "repair_prompt": repair_prompt,
+            "approval_required": True
+        }
+        return result
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except EngineConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except VideoProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
