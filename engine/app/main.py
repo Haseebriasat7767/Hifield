@@ -17,7 +17,7 @@ from .workflows import run_studio_task
 from .render import submit_render, get_render_status, retry_render, start_render_worker, RenderError
 from .render_schemas import RenderRequest
 from .projects import initialize_projects, create_project, list_projects, get_project, update_project, delete_project, add_asset, list_assets, get_workspace, save_workspace, initialize_continuity, list_continuity_facts, create_continuity_fact, update_continuity_fact, delete_continuity_fact, continuity_context
-from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest, VideoContinuityScanRequest, ShotRepairRequest, ShotRepairEvaluationRequest, TemporalContinuityRequest, MotionTrackingRequest, CharacterPerformanceRequest, MotionRetargetRequest, Rig3DCreateRequest, CharacterMeshCreateRequest
+from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest, VideoContinuityScanRequest, ShotRepairRequest, ShotRepairEvaluationRequest, TemporalContinuityRequest, MotionTrackingRequest, CharacterPerformanceRequest, MotionRetargetRequest, Rig3DCreateRequest, CharacterMeshCreateRequest, CharacterConceptRequest
 from .visual_consistency import compare_visuals, VisualComparisonError
 from .video_continuity import scan_video, VideoContinuityError, prepare_repair_references, evaluate_replacement_video
 from .temporal_continuity import evaluate_temporal_continuity
@@ -541,6 +541,59 @@ def retarget_project_motion(project_id: str, request: MotionRetargetRequest):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+
+
+@app.post("/api/v1/projects/{project_id}/character-creator/generate", status_code=201)
+def generate_character_concept(project_id: str, request: CharacterConceptRequest):
+    """Generate a character turnaround concept and register it as a project identity profile."""
+    try:
+        from .projects import get_project
+        get_project(project_id)
+        visual_style = request.visual_style
+        prompt = (
+            "Create a professional character design turnaround reference sheet for a fictional film character. "
+            "Show the SAME character in full-body front, three-quarter and side views, arranged clearly on one clean neutral studio background. "
+            "Keep face, body proportions, hairstyle, costume, accessories and colors exactly consistent across views. "
+            "Include a clear readable face close-up inset if composition allows. No text, labels, watermarks, logos or extra people. "
+            "Production-ready visual development, coherent anatomy, clean silhouette, detailed costume materials. "
+            f"Character name: {request.name}. Character design: {request.description}. "
+            f"Visual direction: {visual_style}. Costume: {request.costume or 'Design an original costume appropriate to the character.'}. "
+            f"Color palette: {request.color_palette or 'Choose a restrained harmonious palette.'}."
+        )
+        image_result = generate_image(prompt, "1536x1024", request.quality)
+        profile = create_visual_profile(project_id, {
+            "entity_type": "character",
+            "name": request.name,
+            "description": request.description,
+            "reference_image_url": image_result["url"],
+            "visual_attributes": {
+                "visual_style": visual_style,
+                "costume": request.costume,
+                "color_palette": request.color_palette,
+                "generated_turnaround": True,
+                "image_model": image_result.get("model"),
+            },
+        })
+        return {
+            "character": profile,
+            "image": image_result,
+            "message": "Character concept generated and saved as a project identity profile.",
+            "limitations": [
+                "The turnaround is a generated 2D visual reference, not a rigged 3D model.",
+                "The image model may introduce small differences between views; approve the reference before production use.",
+                "A separate mesh reconstruction and skinning stage is required to create a deformable 3D asset.",
+            ],
+        }
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+    except VisualProfileError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except EngineConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except MediaProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except VisualComparisonError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 @app.post("/api/v1/projects/{project_id}/character-mesh/create")
 def create_project_character_mesh(project_id: str, request: CharacterMeshCreateRequest):
