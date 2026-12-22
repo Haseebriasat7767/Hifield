@@ -135,3 +135,12 @@ class CharacterConceptRequest(BaseModel):
     costume: str = Field(default="", max_length=600)
     color_palette: str = Field(default="", max_length=240)
     quality: Literal["low", "medium", "high"] = "high"
+
+
+class FacialAnimationRequest(BaseModel):
+    character_name: str = Field(min_length=1, max_length=120)
+    dialogue: str = Field(min_length=1, max_length=4000)
+    duration_seconds: float = Field(default=4.0, ge=0.5, le=120)
+    fps: Literal[12, 24, 30] = 12
+    emotion: Literal["neutral", "happy", "sad", "angry", "fearful", "surprised"] = "neutral"
+    delivery: Literal["whisper", "natural", "projected", "shout", "singing"] = "natural"
