@@ -163,6 +163,10 @@ function App() {
   const [audioAlignedAnimation,setAudioAlignedAnimation]=useState(null);
   const [audioAlignLoading,setAudioAlignLoading]=useState(false);
   const [audioAlignError,setAudioAlignError]=useState("");
+  const [performanceDirection,setPerformanceDirection]=useState(null);
+  const [performanceDirectionLoading,setPerformanceDirectionLoading]=useState(false);
+  const [performanceDirectionError,setPerformanceDirectionError]=useState("");
+  const [actingIntensity,setActingIntensity]=useState(0.7);
   const [repairTarget, setRepairTarget] = useState(null);
   const [repairProfileId, setRepairProfileId] = useState("");
   const [repairPrompt, setRepairPrompt] = useState("");
@@ -948,6 +952,24 @@ function App() {
   }
 
 
+  async function directCharacterPerformance() {
+    if (!activeProjectId) { setPerformanceDirectionError("Select a saved project first."); return; }
+    const asset=voiceAssets.find(item=>item.id===facialVoiceAssetId);
+    if (!asset?.url) { setPerformanceDirectionError("Select a generated Voice Studio asset first."); return; }
+    setPerformanceDirectionLoading(true); setPerformanceDirectionError(""); setPerformanceDirection(null);
+    try {
+      const audioPath=asset.url.startsWith(apiBase)?asset.url.slice(apiBase.length):asset.url;
+      const response=await fetch(apiBase+"/api/v1/projects/"+encodeURIComponent(activeProjectId)+"/performance-director/analyze",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({character_name:rig3DName.trim()||characterCreatorName.trim()||"Hifield Character",audio_url:audioPath,fps:Number(facialFps),acting_intensity:Number(actingIntensity)})
+      });
+      const payload=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(payload.detail||"Performance direction failed.");
+      setPerformanceDirection(payload);setToast("Character performance direction generated.");
+    } catch(error){setPerformanceDirectionError(error.message||"Performance direction failed.");}
+    finally{setPerformanceDirectionLoading(false);}
+  }
+
   async function generateSoundPlan(e){
     e.preventDefault();setSoundLoading(true);setSoundError("");
     try{
@@ -1327,6 +1349,17 @@ function App() {
                   <label>GENERATED VOICE ASSET<select value={facialVoiceAssetId} onChange={e=>setFacialVoiceAssetId(e.target.value)}><option value="">Select a voice asset from Voice Studio</option>{voiceAssets.map(asset=><option key={asset.id} value={asset.id}>{asset.text?.slice(0,72)||asset.id} · {asset.voice||"voice"}</option>)}</select></label>
                   <button className="outline-button" type="button" onClick={alignFacialAnimationToVoice} disabled={audioAlignLoading||!activeProjectId||!voiceAssets.length}>{audioAlignLoading?"Aligning voice timestamps...":"Align animation to generated voice audio"} <ArrowUpRight size={14}/></button>
                   {audioAlignError&&<div className="engine-error">{audioAlignError}</div>}
+                  <div className="performance-director-controls">
+                    <label>ACTING INTENSITY <span>{Number(actingIntensity).toFixed(2)}×</span><input type="range" min="0.25" max="1.5" step="0.05" value={actingIntensity} onChange={e=>setActingIntensity(Number(e.target.value))}/></label>
+                    <button className="outline-button" type="button" onClick={directCharacterPerformance} disabled={performanceDirectionLoading||!activeProjectId||!facialVoiceAssetId}>{performanceDirectionLoading?"Directing character performance...":"Run Character Performance Director"} <ArrowUpRight size={14}/></button>
+                    {performanceDirectionError&&<div className="engine-error">{performanceDirectionError}</div>}
+                    {performanceDirection&&<div className="supervisor-report">
+                      <div className="supervisor-summary"><div><span>DIRECTOR BEATS</span><b>{performanceDirection.director_beats?.length||0}</b></div><div><span>KEYFRAMES</span><b>{performanceDirection.keyframe_count}</b></div><div><span>VOICED PITCH SAMPLES</span><b>{performanceDirection.vocal_features?.voiced_pitch_samples||0}</b></div></div>
+                      <p>Acoustic delivery: {performanceDirection.vocal_features?.median_pitch_hz?Math.round(performanceDirection.vocal_features.median_pitch_hz)+" Hz median pitch":"pitch unavailable"} · {performanceDirection.duration_seconds?.toFixed(2)}s</p>
+                      <div className="animation-export-links"><a className="text-button" href={apiBase+performanceDirection.report_url} target="_blank" rel="noreferrer">Download director report JSON</a><a className="text-button" href={performanceDirection.blender_script_url} target="_blank" rel="noreferrer">Get performance Blender importer</a></div>
+                      <p className="story-note">{(performanceDirection.limitations||[]).join(" ")}</p>
+                    </div>}
+                  </div>
                   {audioAlignedAnimation&&<div className="supervisor-report">
                     <div className="supervisor-summary"><div><span>ALIGNED WORDS</span><b>{audioAlignedAnimation.aligned_words?.length||0}</b></div><div><span>KEYFRAMES</span><b>{audioAlignedAnimation.keyframe_count}</b></div><div><span>FPS</span><b>{audioAlignedAnimation.fps}</b></div></div>
                     <p>Audio-derived word boundaries · {audioAlignedAnimation.language||"language not reported"} · {audioAlignedAnimation.duration_seconds?.toFixed(2)}s</p>
