@@ -22,6 +22,7 @@ class Settings:
     render_preset: str = os.getenv("HIFIELD_RENDER_PRESET", "veryfast")
     render_crf: int = int(os.getenv("HIFIELD_RENDER_CRF", "23"))
     render_db: str = os.getenv("HIFIELD_RENDER_DB", "generated/renders/hifield_jobs.sqlite3")
+    project_db: str = os.getenv("HIFIELD_PROJECT_DB", "generated/hifield_projects.sqlite3")
     render_poll_interval: float = float(os.getenv("HIFIELD_RENDER_POLL_INTERVAL", "1.0"))
     render_max_attempts: int = int(os.getenv("HIFIELD_RENDER_MAX_ATTEMPTS", "3"))
     request_timeout: int = int(os.getenv("HIFIELD_REQUEST_TIMEOUT", "120"))
