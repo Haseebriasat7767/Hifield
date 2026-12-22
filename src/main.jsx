@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Activity, ArrowUpRight, Bell, BookOpen, Check, ChevronDown, Clapperboard,
@@ -30,7 +30,8 @@ const navGroups = [
 
 function App() {
   const [active, setActive] = useState("Overview");
-  const [projects, setProjects] = useState(initialProjects);
+  const [projects, setProjects] = useState(() => { try { return JSON.parse(localStorage.getItem("hifield-projects")) || initialProjects; } catch { return initialProjects; } });
+  useEffect(() => { localStorage.setItem("hifield-projects", JSON.stringify(projects)); }, [projects]);
   const [showCreate, setShowCreate] = useState(false);
   const [showMobileNav, setShowMobileNav] = useState(false);
   const [query, setQuery] = useState("");
@@ -44,7 +45,7 @@ function App() {
   function createProject(e) {
     e.preventDefault();
     if (!projectTitle.trim()) return;
-    const next = { id: Date.now(), title: projectTitle.trim(), genre: genre.toUpperCase(), updated: "Created just now", progress: 5, status: "New project", tone: "green", initials: projectTitle.trim().split(/\s+/).map(w => w[0]).slice(0,2).join("").toUpperCase() };
+    const next = { id: Date.now(), title: projectTitle.trim(), genre: genre.toUpperCase(), updated: "Created just now", progress: 5, status: "New project", logline: logline.trim(), tone: "green", initials: projectTitle.trim().split(/\s+/).map(w => w[0]).slice(0,2).join("").toUpperCase() };
     setProjects(prev => [next, ...prev]);
     setShowCreate(false);
     setActive("My projects");
@@ -139,7 +140,7 @@ function App() {
             </section>
           </> : active === "My projects" ? <section className="projects-view"><div className="projects-toolbar"><div><h2>All projects</h2><p>Keep every story and production in one place.</p></div><button className="primary-button" onClick={() => setShowCreate(true)}><Plus size={16}/> New project</button></div><div className="project-grid">{filtered.map(project => <ProjectCard key={project.id} project={project} onOpen={() => setToast(`Opened ${project.title}`)}/>) }<button className="add-project-card" onClick={() => setShowCreate(true)}><div className="add-circle"><Plus size={19}/></div><b>Create a new project</b><span>Start with an idea, build a film.</span></button></div></section> : <section className="empty-workspace"><div className="empty-icon"><WandSparkles size={25}/></div><div className="eyebrow">COMING INTO FOCUS</div><h2>{active}</h2><p>This workspace is part of the Hifield production roadmap. Phase 1 establishes the studio foundation; this module will become active as the engine grows.</p><button className="outline-button" onClick={() => setActive("Overview")}>Back to overview <ArrowUpRight size={14}/></button></section>}
         </div>
-        <footer className="footer"><span>HIFIELD STUDIO <i/> PHASE 01</span><span>Made for stories worth telling.</span></footer>
+        <footer className="footer"><span>HIFIELD / CREATIVE SYSTEM <i/> BUILD 001</span><span>A film begins with a feeling.</span></footer>
       </main>
 
       {showCreate && <div className="modal-backdrop" onMouseDown={e => {if(e.target === e.currentTarget) setShowCreate(false);}}><form className="create-modal" onSubmit={createProject}>
