@@ -16,6 +16,7 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - Secure environment-based model credentials
 - Typed creative brief and character inputs
 - Structured story-package generation endpoint
+- Multi-workflow creative endpoint for character bibles, world bibles, scene breakdowns, shot design, storyboard prompts, voice scripts, sound plans, video prompts, edit decision lists and production plans
 - Story package contract covering logline, creative identity, world bible, character arcs, three-act structure, scene outline, screenplay sample, continuity ledger and production notes
 - Health endpoint reports whether a provider is configured without exposing credentials
 
@@ -55,7 +56,7 @@ uvicorn app.main:app --reload --port 8000
 
 API documentation is available at `http://localhost:8000/docs`.
 Health check: `GET http://localhost:8000/health`.
-Story package: `POST http://localhost:8000/api/v1/story/package`.
+Story package: `POST http://localhost:8000/api/v1/story/package`.\nStudio workflow: `POST http://localhost:8000/api/v1/studio/run` with a `task` value such as `character_bible`, `world_bible`, `scene_breakdown`, `shot_design`, `storyboard_prompts`, `voice_script`, `sound_plan`, `video_prompts`, `edit_decision_list` or `production_plan`.
 
 Example request:
 
@@ -101,7 +102,7 @@ If no model key and model name are configured, the API returns a clear configura
 
 1. Studio UX and project foundation — implemented initial slice
 2. Story Architect and screenplay structure — local drafting slice implemented
-3. Hifield Engine API and structured creative generation — backend foundation added; configure a provider to generate
+3. Hifield Engine API and structured creative generation — API foundation and ten workflow contracts added; configure a provider to generate
 4. Character bible, world bible and continuity memory
 5. Scene breakdown, shot design and storyboard generation
 6. Voice, dialogue, sound and music workflows
@@ -113,6 +114,6 @@ If no model key and model name are configured, the API returns a clear configura
 
 - Never commit real API keys. Keep them in `engine/.env` or a deployment secret manager.
 - The current adapter supports providers exposing the OpenAI-compatible chat completions API. It is not yet a proprietary foundation model.
-- The current API is a development foundation: authentication, rate limiting, persistent storage, job queueing, audit logs and production deployment hardening remain future work.
+- The current workflow contracts produce text/JSON plans and prompts. Actual image, video, voice, music generation and FFmpeg rendering require their own media-provider adapters and workers.\n- The current API is a development foundation: authentication, rate limiting, persistent storage, job queueing, audit logs and production deployment hardening remain future work.
 - The frontend is not yet wired to this API. The next integration milestone will connect Story Architect to the engine and display generated story packages.
 - No runtime or production build test is claimed by this repository update.
