@@ -414,6 +414,7 @@ def create_shot_repair(project_id: str, request: ShotRepairRequest):
             "conditioning_mode": "kling-omni-base-video-edit-with-multi-reference-images",
             "reference_video_url": refs["source_segment_url"],
             "reference_image_urls": refs["neighbor_frame_urls"],
+            "neighbor_reference_urls": refs["neighbor_frame_urls"],
             "segment_start_seconds": refs["segment_start_seconds"],
             "duration_seconds": refs["segment_duration_seconds"],
             "approval_required": True
@@ -436,7 +437,7 @@ def evaluate_shot_repair(project_id: str, request: ShotRepairEvaluationRequest):
             raise HTTPException(status_code=409, detail="The selected identity profile is not active.")
         report = evaluate_replacement_video(
             request.replacement_video_url, [profile],
-            scan_record["report"].get("neighbor_reference_urls", []),
+            request.neighbor_reference_urls,
         )
         report["scan_id"] = request.scan_id
         report["profile_id"] = request.profile_id
