@@ -86,8 +86,8 @@ def _run_render(job_id: str, edl: dict, title: str, width: int, height: int, fps
         if not shutil.which(ffmpeg) and not Path(ffmpeg).is_file():
             raise RenderError(f"FFmpeg executable '{ffmpeg}' was not found. Install FFmpeg and set HIFIELD_FFMPEG_PATH if needed.")
         clips = sorted(edl["clips"], key=lambda c: (float(c.get("start", 0)), int(c.get("order", 0))))
-        video_clips = [c for c in clips if c.get("kind") in ("video", "image")]
-        audio_clips = [c for c in clips if c.get("kind") == "voice"]
+        video_clips = [c for c in clips if c.get("track", "V1") == "V1" and c.get("kind") in ("video", "image")]
+        audio_clips = [c for c in clips if c.get("track", "V1") == "A1" and c.get("kind") == "voice"]
         if not video_clips:
             raise RenderError("Add at least one video or image clip to the V1 track before rendering.")
         inputs = []
