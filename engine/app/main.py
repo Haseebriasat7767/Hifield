@@ -11,7 +11,7 @@ from .audio import generate_speech, AudioProviderError
 from .creative_engine import build_story_package
 from .providers import EngineConfigurationError, ModelProviderError
 from .workflows import run_studio_task
-from .render import submit_render, get_render_status, RenderError
+from .render import submit_render, get_render_status, retry_render, start_render_worker, RenderError
 from .render_schemas import RenderRequest
 
 app = FastAPI(
@@ -22,6 +22,11 @@ app = FastAPI(
 MEDIA_PATH = Path(__file__).resolve().parent.parent / settings.media_dir
 MEDIA_PATH.mkdir(parents=True, exist_ok=True)
 app.mount("/media", StaticFiles(directory=str(MEDIA_PATH)), name="media")
+
+@app.on_event("startup")
+def start_background_workers():
+    start_render_worker()
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -138,5 +143,15 @@ def create_render(request: RenderRequest):
 def render_status(job_id: str):
     try:
         return get_render_status(job_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Render job not found.") from exc
+
+
+@app.post("/api/v1/render/{job_id}/retry")
+def retry_render_job(job_id: str):
+    try:
+        return retry_render(job_id)
+    except RenderError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Render job not found.") from exc
