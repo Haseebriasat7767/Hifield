@@ -49,6 +49,7 @@ def track_video_motion(project_id: str, video_url: str, sample_fps: float = 2.0,
 
     run_id = uuid.uuid4().hex
     tracks = {}
+    track_crops = {}
     sampled = 0
     frame_index = 0
     try:
@@ -88,11 +89,21 @@ def track_video_motion(project_id: str, video_url: str, sample_fps: float = 2.0,
                                 "size_normalized": [round((x2-x1)/width,4), round((y2-y1)/height,4)],
                                 "confidence": round(float(score),4)
                             })
+                            previous = track_crops.get(str(track_id))
+                            if previous is None or float(score) > previous["confidence"]:
+                                pad_x, pad_y = (x2-x1)*0.12, (y2-y1)*0.12
+                                left, top = max(0,int(x1-pad_x)), max(0,int(y1-pad_y))
+                                right, bottom = min(width,int(x2+pad_x)), min(height,int(y2+pad_y))
+                                crop = frame[top:bottom, left:right]
+                                if crop.size:
+                                    track_crops[str(track_id)] = {"image": crop.copy(), "confidence": float(score), "time_seconds": round(timestamp,3)}
                 sampled += 1
             frame_index += 1
     finally:
         capture.release()
 
+    crop_root = (Path(__file__).resolve().parent.parent / settings.media_dir / "tracking_crops" / str(project_id) / run_id).resolve()
+    crop_root.mkdir(parents=True, exist_ok=True)
     summaries = []
     for track in tracks.values():
         observations = track["observations"]
@@ -100,6 +111,13 @@ def track_video_motion(project_id: str, video_url: str, sample_fps: float = 2.0,
             continue
         first, last = observations[0], observations[-1]
         start_xy, end_xy = first["center_normalized"], last["center_normalized"]
+        crop_info = track_crops.get(str(track["track_id"]))
+        if crop_info is not None:
+            import cv2
+            crop_name = "track_" + str(track["track_id"]) + ".jpg"
+            cv2.imwrite(str(crop_root / crop_name), crop_info["image"])
+            track["representative_image_url"] = f"/media/tracking_crops/{project_id}/{run_id}/{crop_name}"
+            track["representative_frame_seconds"] = crop_info["time_seconds"]
         track["summary"] = {
             "first_seen_seconds": first["time_seconds"],
             "last_seen_seconds": last["time_seconds"],
@@ -126,10 +144,10 @@ def track_video_motion(project_id: str, video_url: str, sample_fps: float = 2.0,
         "objects_tracked": len(summaries),
         "tracks": summaries,
         "limitations": [
-            "Track IDs are local to this clip; they are not verified character identities and may switch after occlusion, cuts or similar-looking subjects.",
+            "Track IDs are local to this clip; representative crops are appearance evidence only and do not establish identity until cross-shot verification.",
             "Sampling can miss fast movement between processed frames. Increase sampling_fps for faster action, within the configured limits.",
             "Bounding boxes and normalized trajectories are estimates; camera movement changes screen-space positions.",
-            "This is object detection and short-term tracking, not cross-shot identity re-identification or 3D world-coordinate reconstruction."
+            "Cross-shot character identity requires the separate visual re-identification step; this report alone does not establish identity or 3D world coordinates."
         ]
     }
     root = (Path(__file__).resolve().parent.parent / settings.media_dir / "tracking_reports" / str(project_id)).resolve()
