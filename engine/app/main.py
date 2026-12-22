@@ -75,10 +75,17 @@ def create_story_package(request: StoryPackageRequest):
 def run_studio_workflow(request: StudioTaskRequest):
     """Run one structured creative workflow through Hifield's orchestration layer."""
     try:
+        task_context = dict(request.context or {})
+        project_id = task_context.get("project_id")
+        if project_id:
+            try:
+                task_context["canonical_continuity"] = continuity_context(project_id)
+            except FileNotFoundError as exc:
+                raise ValueError("The selected continuity project does not exist.") from exc
         content = run_studio_task(
             request.task,
             request.brief.model_dump(),
-            request.context,
+            task_context,
         )
         return GenerationResult(
             provider=settings.provider,
