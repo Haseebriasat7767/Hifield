@@ -5,6 +5,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from .schemas import StoryPackageRequest, StudioTaskRequest, GenerationResult, ImageGenerationRequest
 from .media import generate_image, MediaProviderError
+from .video import submit_video_job, refresh_video_job, VideoProviderError
+from .schemas import VideoGenerationRequest, VideoJobStatusRequest
 from .creative_engine import build_story_package
 from .providers import EngineConfigurationError, ModelProviderError
 from .workflows import run_studio_task
@@ -33,6 +35,7 @@ def health():
         "engine": "hifield",
         "provider_configured": bool(settings.api_key and settings.model),
         "image_provider_configured": bool(settings.api_key and settings.image_model),
+        "video_provider_configured": bool(settings.video_api_key and settings.video_model),
         "provider_adapter": settings.provider,
     }
 
@@ -85,4 +88,23 @@ def create_image(request: ImageGenerationRequest):
     except EngineConfigurationError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except MediaProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/media/videos")
+def create_video(request: VideoGenerationRequest):
+    try:
+        return submit_video_job(request.model_dump())
+    except EngineConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except VideoProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+@app.post("/api/v1/media/videos/status")
+def video_status(request: VideoJobStatusRequest):
+    try:
+        return refresh_video_job(request.job_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Video job not found.") from exc
+    except VideoProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
