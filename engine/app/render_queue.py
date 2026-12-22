@@ -26,6 +26,7 @@ def initialize_queue():
         db.execute("""
             CREATE TABLE IF NOT EXISTS render_jobs (
                 job_id TEXT PRIMARY KEY,
+                title TEXT NOT NULL DEFAULT 'Hifield Film',
                 payload TEXT NOT NULL,
                 status TEXT NOT NULL,
                 progress INTEGER NOT NULL DEFAULT 0,
@@ -38,6 +39,9 @@ def initialize_queue():
                 updated_at REAL NOT NULL
             )
         """)
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(render_jobs)").fetchall()}
+        if "title" not in columns:
+            db.execute("ALTER TABLE render_jobs ADD COLUMN title TEXT NOT NULL DEFAULT 'Hifield Film'")
         db.execute("CREATE INDEX IF NOT EXISTS idx_render_jobs_queue ON render_jobs(status, created_at)")
         # A process restart must not strand a job in the processing state.
         db.execute("""
@@ -53,9 +57,9 @@ def create_job(job: dict, payload: dict):
     with _connect() as db:
         db.execute("""
             INSERT INTO render_jobs
-            (job_id, payload, status, progress, message, output_url, attempts, created_at, updated_at)
-            VALUES (?, ?, 'queued', 0, ?, NULL, 0, ?, ?)
-        """, (job["job_id"], json.dumps(payload), job["message"], now, now))
+            (job_id, title, payload, status, progress, message, output_url, attempts, created_at, updated_at)
+            VALUES (?, ?, ?, 'queued', 0, ?, NULL, 0, ?, ?)
+        """, (job["job_id"], job.get("title", "Hifield Film"), json.dumps(payload), job["message"], now, now))
     return get_job(job["job_id"])
 
 
