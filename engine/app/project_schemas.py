@@ -101,3 +101,10 @@ class MotionTrackingRequest(BaseModel):
     sample_fps: float = Field(default=2.0, ge=0.25, le=5.0)
     confidence: float = Field(default=0.35, ge=0.05, le=0.95)
     max_frames: int = Field(default=300, ge=10, le=1200)
+
+
+class CharacterPerformanceRequest(BaseModel):
+    video_url: str = Field(min_length=8, max_length=2000)
+    sample_fps: float = Field(default=2.0, ge=0.25, le=5.0)
+    max_frames: int = Field(default=120, ge=10, le=600)
+    analyze_expressions: bool = True
