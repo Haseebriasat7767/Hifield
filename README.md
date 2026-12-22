@@ -90,6 +90,15 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - Requires FFmpeg and ffprobe installed on the backend host and available on PATH (or configured via `HIFIELD_FFMPEG_PATH`).
 - This is sampled-frame low-level similarity screening, not semantic face/object recognition or confirmed identity tracking. It can produce false flags and false reassurance; unsampled moments can be missed. Human review remains required. It does not automatically regenerate shots or modify canon.
 
+### Shot Repair & Regeneration (human-approved replacement workflow)
+- Flagged frames in the Automatic Video Continuity Supervisor can open a repair workbench for the matching project identity profile.
+- The repair request carries the project, scan ID, sampled frame index/timestamp, selected canonical visual profile, editable shot direction, duration and aspect ratio to `POST /api/v1/projects/{project_id}/shot-repairs`.
+- The backend validates that the visual profile belongs to the active project, adds the canonical identity description and structured attributes as explicit prompt constraints, then submits a new asynchronous job through the configured Replicate video adapter.
+- Replacement clips appear in the repair review list. A completed clip is not automatically substituted: a human must review it and explicitly approve it before Hifield adds it to the Film Editor V1 timeline.
+- The endpoint returns repair metadata with the video job; job/approval metadata is retained in the project's browser workspace via the existing video-job workspace persistence.
+- Important limitation: the sampled frame is used as a repair locator and timestamp. The current provider adapter does not upload local frame pixels as a conditioning image, so regeneration is prompt-guided with canonical identity notes rather than true frame-to-video inpainting or pixel-level repair. Configure a compatible video model and provider credentials; provider charges may apply.
+- Similarity flags are heuristic only. Review the generated replacement against the original sequence before approval. No automatic canon changes or silent timeline replacement occur.
+
 ### Hifield Engine API (new foundation)
 - Python + FastAPI service in `engine/`
 - Provider-independent adapter boundary (currently an OpenAI-compatible chat API adapter)
