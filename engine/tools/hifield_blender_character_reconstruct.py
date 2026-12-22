@@ -136,6 +136,30 @@ def main():
                 jaw.data[i].co.y -= 0.025
                 jaw.data[i].co.z -= 0.018
         jaw.slider_min=0.0; jaw.slider_max=1.0
+        # Starter facial deformation keys. These are stylized controls, not a
+        # production facial topology or anatomically accurate blendshape set.
+        facial_specs = {
+            "Mouth_Wide": lambda w: (w.x-head_center.x)*0.10,
+            "Mouth_Round": lambda w: -(w.x-head_center.x)*0.10,
+            "Mouth_Closed": lambda w: 0.0,
+            "Smile": lambda w: max(0.0,abs(w.x-head_center.x)-radius*0.20)*0.12,
+            "Brow_Raise": lambda w: max(0.0,w.z-(head_center.z+radius*0.20))*0.10,
+        }
+        for key_name, x_delta in facial_specs.items():
+            key = body.shape_key_add(name=key_name)
+            for i, vertex in enumerate(body.data.vertices):
+                world = body.matrix_world @ vertex.co
+                if (world.z > head_center.z-radius*0.48 and
+                    world.z < head_center.z+radius*0.48 and
+                    abs(world.x-head_center.x) < radius*0.72 and
+                    world.y < head_center.y-radius*0.30):
+                    delta = x_delta(world)
+                    key.data[i].co.x += delta
+                    if key_name == "Mouth_Wide": key.data[i].co.z += 0.006
+                    elif key_name == "Mouth_Round": key.data[i].co.y -= 0.012
+                    elif key_name == "Smile": key.data[i].co.z += delta
+                    elif key_name == "Brow_Raise": key.data[i].co.z += 0.018
+            key.slider_min=0.0; key.slider_max=1.0
 
         # Eyes, irises and hair are separate head-bone weighted objects.
         for side, sign in (("L",-1),("R",1)):
