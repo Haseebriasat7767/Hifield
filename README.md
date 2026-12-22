@@ -40,7 +40,7 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - Validates Hifield EDL input and restricts source media to existing files under the local `engine/generated` media library; remote URLs and arbitrary filesystem paths are not fetched.
 - FFmpeg assembles video and still-image clips into H.264 MP4, normalizes frame size/rate, supports cross-dissolve, fade-through-black and dip-to-white transitions, burns clip subtitle text where FFmpeg has libass support, and mixes voice clips with volume, delay and fade controls.
 - Render output is saved under `engine/generated/renders` and served at `/media/renders/{job_id}.mp4`.
-- Configure FFmpeg and worker settings with `HIFIELD_FFMPEG_PATH`, `HIFIELD_RENDER_TIMEOUT`, `HIFIELD_RENDER_MAX_WORKERS`, `HIFIELD_RENDER_PRESET` and `HIFIELD_RENDER_CRF` in `engine/.env`.
+- Configure FFmpeg and worker settings with `HIFIELD_FFMPEG_PATH`, `HIFIELD_RENDER_TIMEOUT`, `HIFIELD_RENDER_PRESET` and `HIFIELD_RENDER_CRF` in `engine/.env`.
 - Install FFmpeg with libass support on the engine host (Ubuntu/Debian: `sudo apt-get update && sudo apt-get install -y ffmpeg libass-dev`). Verify with `ffmpeg -version` before starting the API. This first worker uses in-process threads and JSON job files; use a durable queue/database and isolated workers for production. Original audio embedded in source video is not yet mixed, and the current browser editor still uses localStorage for its timeline.
 - Rendering is not claimed as live-tested in this repository environment.
 
@@ -149,7 +149,7 @@ If no model key and model name are configured, the API returns a clear configura
 - Model access: replaceable provider adapters
 - Persistence (next): PostgreSQL for projects, versions, character/world bibles and generation records
 - Memory (next): retrieval-backed continuity store with explicit canonical facts
-- Jobs (next): Redis-backed queue, retries, cancellation and progress events
+- Jobs: SQLite-backed single-host render queue with retry and restart recovery; distributed queue, cancellation and granular progress remain future work
 - Media (next): object storage, FFmpeg render workers and proxy assets
 - Generation domains (next): image, video, speech, music and sound adapters
 - Editing (next): editable shot/clip timeline, audio lanes, subtitles and export presets
