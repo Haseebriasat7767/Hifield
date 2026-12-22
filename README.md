@@ -1,21 +1,25 @@
-# Hifield — AI Film Studio
+# Hifield — Original AI Film Studio
 
-Hifield is an AI-assisted film production workspace. The long-term product vision is to take a creator from an initial idea through screenplay, characters, scene planning, voice, video generation, editing and final export.
+Hifield is being built as an independent creative-production platform. Hifield owns the project workflow, creative orchestration, structured story data, continuity rules, production state and media pipeline. Model providers are adapters behind the engine rather than the product itself.
 
-## Phase 1 foundation
+## Current capabilities
 
-This first slice establishes the product shell and UX direction:
+### Studio frontend
+- Responsive cinematic React + Vite workspace
+- Project creation and local project persistence
+- Story brief builder
+- Editable three-act screenplay structure workspace
 
-- Responsive studio dashboard and navigation
-- Project overview cards and progress indicators
-- New movie project creation flow
-- Search across project titles
-- Workspace placeholders for story, characters and production modules
-- Dark cinematic visual system with a lime accent
+### Hifield Engine API (new foundation)
+- Python + FastAPI service in `engine/`
+- Provider-independent adapter boundary (currently an OpenAI-compatible chat API adapter)
+- Secure environment-based model credentials
+- Typed creative brief and character inputs
+- Structured story-package generation endpoint
+- Story package contract covering logline, creative identity, world bible, character arcs, three-act structure, scene outline, screenplay sample, continuity ledger and production notes
+- Health endpoint reports whether a provider is configured without exposing credentials
 
-The project-creation form currently stores projects in browser memory only. Persistent storage, authentication and AI provider integrations are planned for subsequent implementation.
-
-## Run locally
+## Run the frontend
 
 Requirements: Node.js 20+
 
@@ -24,31 +28,91 @@ npm install
 npm run dev
 ```
 
-Create a production build:
+## Run the engine backend
+
+Requirements: Python 3.10+
 
 ```bash
-npm run build
-npm run preview
+cd engine
+python -m venv .venv
+# Windows: .venv\\Scripts\\activate
+# macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
 ```
 
-## Product architecture direction
+Edit `engine/.env` and set:
+- `HIFIELD_API_BASE`: provider API base URL, ending before `/chat/completions`
+- `HIFIELD_API_KEY`: secret API key
+- `HIFIELD_MODEL`: model identifier supported by that provider
+- `HIFIELD_CORS_ORIGINS`: comma-separated frontend origins
+
+Start the API from the `engine` directory:
+
+```bash
+uvicorn app.main:app --reload --port 8000
+```
+
+API documentation is available at `http://localhost:8000/docs`.
+Health check: `GET http://localhost:8000/health`.
+Story package: `POST http://localhost:8000/api/v1/story/package`.
+
+Example request:
+
+```json
+{
+  "premise": "A remote mountain community receives radio messages from a future that may never happen.",
+  "genre": "Science fiction thriller",
+  "format": "Feature film",
+  "tone": "Atmospheric and emotionally grounded",
+  "target_audience": "Adult",
+  "language": "English",
+  "duration_minutes": 110,
+  "creative_constraints": ["Avoid a predictable chosen-one plot"],
+  "characters": [
+    {
+      "name": "Mara",
+      "role": "Protagonist",
+      "goal": "Find the source of the transmissions",
+      "flaw": "She refuses to trust anyone",
+      "backstory": "A former emergency radio operator"
+    }
+  ],
+  "include_screenplay_sample": true
+}
+```
+
+If no model key and model name are configured, the API returns a clear configuration error. The engine does not pretend to generate AI content while unconfigured.
+
+## Architecture direction
 
 - Frontend: React + Vite
-- Backend (next phase): Python + FastAPI
-- Database (next phase): PostgreSQL
-- Background jobs (later): Redis + worker queue
-- Media pipeline (later): FFmpeg + object storage
-- Model access (later): provider adapters behind a unified generation interface
+- API: FastAPI
+- Creative orchestration: Hifield-owned services and typed contracts
+- Model access: replaceable provider adapters
+- Persistence (next): PostgreSQL for projects, versions, character/world bibles and generation records
+- Memory (next): retrieval-backed continuity store with explicit canonical facts
+- Jobs (next): Redis-backed queue, retries, cancellation and progress events
+- Media (next): object storage, FFmpeg render workers and proxy assets
+- Generation domains (next): image, video, speech, music and sound adapters
+- Editing (next): editable shot/clip timeline, audio lanes, subtitles and export presets
 
 ## Roadmap
 
-1. Phase 1 — product foundation and UX shell
-2. Phase 2 — screenplay and story architect
-3. Phase 3 — character bible and continuity memory
-4. Phase 4 — scene planning and provider integrations
-5. Phase 5 — voice, video generation and production queue
-6. Phase 6 — timeline editor, audio mix and export
+1. Studio UX and project foundation — implemented initial slice
+2. Story Architect and screenplay structure — local drafting slice implemented
+3. Hifield Engine API and structured creative generation — backend foundation added; configure a provider to generate
+4. Character bible, world bible and continuity memory
+5. Scene breakdown, shot design and storyboard generation
+6. Voice, dialogue, sound and music workflows
+7. Image/video generation adapters and production queue
+8. Timeline editing, compositing, audio mix and export
+9. Authentication, collaboration, billing, usage metering and deployment hardening
 
-## Important
+## Security and limitations
 
-No model credentials or API keys belong in source control. Add secrets through environment variables and deployment secret managers.
+- Never commit real API keys. Keep them in `engine/.env` or a deployment secret manager.
+- The current adapter supports providers exposing the OpenAI-compatible chat completions API. It is not yet a proprietary foundation model.
+- The current API is a development foundation: authentication, rate limiting, persistent storage, job queueing, audit logs and production deployment hardening remain future work.
+- The frontend is not yet wired to this API. The next integration milestone will connect Story Architect to the engine and display generated story packages.
+- No runtime or production build test is claimed by this repository update.
