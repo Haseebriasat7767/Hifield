@@ -1,0 +1,165 @@
+import React, { useMemo, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  Activity, ArrowUpRight, Bell, BookOpen, Check, ChevronDown, Clapperboard,
+  Clock3, Command, Film, FolderOpen, Gauge, Headphones, HelpCircle, Layers3,
+  Menu, MoreHorizontal, Plus, Search, Settings2, Sparkles, Users, WandSparkles,
+  X, Zap
+} from "lucide-react";
+import "./styles.css";
+
+const initialProjects = [
+  { id: 1, title: "The Last Signal", genre: "SCI-FI THRILLER", updated: "Edited 18 min ago", progress: 68, status: "In production", tone: "violet", initials: "LS" },
+  { id: 2, title: "A Kingdom of Dust", genre: "FANTASY EPIC", updated: "Edited yesterday", progress: 24, status: "Story development", tone: "amber", initials: "KD" },
+  { id: 3, title: "Blue Hour", genre: "DRAMA", updated: "Edited 3 days ago", progress: 100, status: "Ready to review", tone: "blue", initials: "BH" }
+];
+
+const navGroups = [
+  { label: "WORKSPACE", items: [
+    { name: "Overview", icon: Gauge },
+    { name: "My projects", icon: FolderOpen },
+    { name: "Story architect", icon: BookOpen },
+    { name: "Characters", icon: Users }
+  ]},
+  { label: "PRODUCTION", items: [
+    { name: "Scene planner", icon: Layers3 },
+    { name: "Voice studio", icon: Headphones },
+    { name: "Clip editor", icon: Clapperboard }
+  ]}
+];
+
+function App() {
+  const [active, setActive] = useState("Overview");
+  const [projects, setProjects] = useState(initialProjects);
+  const [showCreate, setShowCreate] = useState(false);
+  const [showMobileNav, setShowMobileNav] = useState(false);
+  const [query, setQuery] = useState("");
+  const [projectTitle, setProjectTitle] = useState("");
+  const [genre, setGenre] = useState("Science fiction");
+  const [logline, setLogline] = useState("");
+  const [toast, setToast] = useState("");
+
+  const filtered = useMemo(() => projects.filter(p => p.title.toLowerCase().includes(query.toLowerCase())), [projects, query]);
+
+  function createProject(e) {
+    e.preventDefault();
+    if (!projectTitle.trim()) return;
+    const next = { id: Date.now(), title: projectTitle.trim(), genre: genre.toUpperCase(), updated: "Created just now", progress: 5, status: "New project", tone: "green", initials: projectTitle.trim().split(/\s+/).map(w => w[0]).slice(0,2).join("").toUpperCase() };
+    setProjects(prev => [next, ...prev]);
+    setShowCreate(false);
+    setActive("My projects");
+    setProjectTitle("");
+    setLogline("");
+    setToast("Your project workspace is ready.");
+    window.setTimeout(() => setToast(""), 3200);
+  }
+
+  const pageTitle = active === "Overview" ? "Good afternoon, Haseeb." : active;
+  const pageSubtitle = active === "Overview" ? "Your next story starts here. What are we making today?" : "Shape your next film, one creative decision at a time.";
+
+  return (
+    <div className="app-shell">
+      <aside className={`sidebar ${showMobileNav ? "sidebar-open" : ""}`}>
+        <div className="brand">
+          <div className="brand-mark"><Clapperboard size={19} strokeWidth={2.2}/></div>
+          <span>hifield<span className="brand-dot">.</span></span>
+          <button className="icon-button mobile-close" onClick={() => setShowMobileNav(false)} aria-label="Close navigation"><X size={18}/></button>
+        </div>
+        <button className="workspace-switch">
+          <div className="workspace-avatar">H</div>
+          <span><b>Haseeb's Studio</b><small>Personal workspace</small></span>
+          <ChevronDown size={15} className="muted"/>
+        </button>
+        <button className="new-project-button" onClick={() => setShowCreate(true)}><Plus size={17}/> New movie project <span>⌘ K</span></button>
+        <nav className="main-nav">
+          {navGroups.map(group => <div className="nav-group" key={group.label}>
+            <div className="nav-label">{group.label}</div>
+            {group.items.map(item => <button key={item.name} onClick={() => {setActive(item.name);setShowMobileNav(false);}} className={`nav-item ${active === item.name ? "active" : ""}`}><item.icon size={17}/>{item.name}{item.name === "Characters" && <span className="nav-count">0</span>}</button>)}
+          </div>)}
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="usage-card">
+            <div className="usage-top"><span>Studio capacity</span><span className="usage-value">Starter</span></div>
+            <div className="usage-track"><span/></div>
+            <p>Connect a generation provider to start rendering.</p>
+            <button onClick={() => setToast("Provider connections will be added in a later phase.")}>Explore integrations <ArrowUpRight size={13}/></button>
+          </div>
+          <button className="nav-item"><HelpCircle size={17}/> Help & resources</button>
+          <button className="nav-item" onClick={() => setActive("Settings")}><Settings2 size={17}/> Settings</button>
+          <div className="profile-row"><div className="profile-avatar">HA</div><span><b>Haseeb A.</b><small>Studio owner</small></span><MoreHorizontal size={18} className="muted"/></div>
+        </div>
+      </aside>
+
+      <main className="main-area">
+        <header className="topbar">
+          <div className="topbar-left">
+            <button className="icon-button mobile-menu" onClick={() => setShowMobileNav(true)} aria-label="Open navigation"><Menu size={19}/></button>
+            <div className="breadcrumb">Studio <span>/</span> <b>{active}</b></div>
+          </div>
+          <div className="topbar-actions">
+            <div className="search-box"><Search size={15}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search projects..." /><kbd>⌘ K</kbd></div>
+            <button className="icon-button notification-button" aria-label="Notifications"><Bell size={18}/><i/></button>
+            <div className="top-avatar">HA</div>
+          </div>
+        </header>
+
+        <div className="content-wrap">
+          <section className="welcome-row">
+            <div><div className="eyebrow"><span className="eyebrow-line"/> YOUR CREATIVE WORKSPACE</div><h1>{pageTitle}</h1><p>{pageSubtitle}</p></div>
+            <button className="primary-button" onClick={() => setShowCreate(true)}><Sparkles size={16}/> Create a movie <ArrowUpRight size={15}/></button>
+          </section>
+
+          {active === "Overview" ? <>
+            <section className="hero-card">
+              <div className="hero-copy">
+                <div className="hero-tag"><WandSparkles size={13}/> THE AI FILM STUDIO</div>
+                <h2>From first thought<br/>to <em>final cut.</em></h2>
+                <p>Build a world, develop unforgettable characters, and bring your story to the screen — all in one creative workspace.</p>
+                <button className="hero-button" onClick={() => setShowCreate(true)}>Start your first film <ArrowUpRight size={15}/></button>
+              </div>
+              <div className="hero-art" aria-hidden="true"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="hero-core"><Film size={45}/></div><div className="floating-chip chip-top"><Sparkles size={13}/> Story to screen</div><div className="floating-chip chip-bottom"><Activity size={13}/> Your creative control</div><div className="art-glow"/></div>
+              <div className="hero-index">01 <span>—</span> CREATE WITHOUT LIMITS</div>
+            </section>
+
+            <section className="stats-grid">
+              <div className="stat-card"><div className="stat-icon purple"><Film size={17}/></div><div className="stat-label">Active projects</div><div className="stat-number">{projects.length}<span className="stat-note"> in your studio</span></div></div>
+              <div className="stat-card"><div className="stat-icon orange"><Clock3 size={17}/></div><div className="stat-label">Production time</div><div className="stat-number">—<span className="stat-note"> tracked soon</span></div></div>
+              <div className="stat-card"><div className="stat-icon green"><Zap size={17}/></div><div className="stat-label">Generation credits</div><div className="stat-number">—<span className="stat-note"> connect a provider</span></div></div>
+            </section>
+
+            <section className="section-heading"><div><div className="eyebrow">IN THE WORKS</div><h2>Your projects <span>{projects.length.toString().padStart(2,"0")}</span></h2></div><button className="text-button" onClick={() => setActive("My projects")}>View all projects <ArrowUpRight size={14}/></button></section>
+            <section className="project-grid">
+              {filtered.slice(0,3).map(project => <ProjectCard key={project.id} project={project} onOpen={() => {setActive("My projects");setToast(`Opened ${project.title}`);}}/>)}
+              <button className="add-project-card" onClick={() => setShowCreate(true)}><div className="add-circle"><Plus size={19}/></div><b>Create a new project</b><span>Start with an idea, build a film.</span></button>
+            </section>
+
+            <section className="bottom-grid">
+              <div className="panel next-panel"><div className="panel-heading"><div><div className="eyebrow">YOUR NEXT MOVE</div><h3>Bring an idea to life</h3></div><div className="panel-icon"><Sparkles size={17}/></div></div><p>Start with a simple premise. Hifield will help you shape it into a story, then a production plan.</p><button className="outline-button" onClick={() => setShowCreate(true)}>Create from a prompt <ArrowUpRight size={14}/></button></div>
+              <div className="panel pipeline-panel"><div className="panel-heading"><div><div className="eyebrow">THE WORKFLOW</div><h3>One studio. Every stage.</h3></div><Layers3 size={18} className="muted"/></div><div className="pipeline-list"><div><span className="pipeline-dot done"><Check size={10}/></span><b>Develop the story</b><small>Concept, script & dialogue</small></div><div><span className="pipeline-dot"/><b>Build your world</b><small>Characters & locations</small></div><div><span className="pipeline-dot"/><b>Direct the scenes</b><small>Shots, clips & sound</small></div><div><span className="pipeline-dot"/><b>Finish the film</b><small>Edit, mix & export</small></div></div></div>
+            </section>
+          </> : active === "My projects" ? <section className="projects-view"><div className="projects-toolbar"><div><h2>All projects</h2><p>Keep every story and production in one place.</p></div><button className="primary-button" onClick={() => setShowCreate(true)}><Plus size={16}/> New project</button></div><div className="project-grid">{filtered.map(project => <ProjectCard key={project.id} project={project} onOpen={() => setToast(`Opened ${project.title}`)}/>) }<button className="add-project-card" onClick={() => setShowCreate(true)}><div className="add-circle"><Plus size={19}/></div><b>Create a new project</b><span>Start with an idea, build a film.</span></button></div></section> : <section className="empty-workspace"><div className="empty-icon"><WandSparkles size={25}/></div><div className="eyebrow">COMING INTO FOCUS</div><h2>{active}</h2><p>This workspace is part of the Hifield production roadmap. Phase 1 establishes the studio foundation; this module will become active as the engine grows.</p><button className="outline-button" onClick={() => setActive("Overview")}>Back to overview <ArrowUpRight size={14}/></button></section>}
+        </div>
+        <footer className="footer"><span>HIFIELD STUDIO <i/> PHASE 01</span><span>Made for stories worth telling.</span></footer>
+      </main>
+
+      {showCreate && <div className="modal-backdrop" onMouseDown={e => {if(e.target === e.currentTarget) setShowCreate(false);}}><form className="create-modal" onSubmit={createProject}>
+        <div className="modal-top"><div className="modal-symbol"><Sparkles size={19}/></div><button type="button" className="icon-button" onClick={() => setShowCreate(false)} aria-label="Close"><X size={18}/></button></div>
+        <div className="eyebrow">A NEW STORY BEGINS</div><h2>Create a movie project</h2><p className="modal-description">Give your idea a home. You can develop the story and production plan next.</p>
+        <label>PROJECT TITLE<input autoFocus required value={projectTitle} onChange={e => setProjectTitle(e.target.value)} placeholder="e.g. The City Beyond Time"/></label>
+        <label>GENRE<select value={genre} onChange={e => setGenre(e.target.value)}><option>Science fiction</option><option>Action thriller</option><option>Fantasy</option><option>Drama</option><option>Horror</option><option>Documentary</option><option>Other</option></select></label>
+        <label>THE IDEA <span className="optional">OPTIONAL</span><textarea value={logline} onChange={e => setLogline(e.target.value)} placeholder="A sentence or two about the story you want to tell..." rows={3}/></label>
+        <div className="modal-actions"><button type="button" className="cancel-button" onClick={() => setShowCreate(false)}>Cancel</button><button className="primary-button" type="submit"><Plus size={15}/> Create project</button></div>
+      </form></div>}
+      {toast && <div className="toast"><Check size={16}/>{toast}</div>}
+    </div>
+  );
+}
+
+function ProjectCard({ project, onOpen }) {
+  return <article className="project-card">
+    <button className={`project-art art-${project.tone}`} onClick={onOpen} aria-label={`Open ${project.title}`}><div className="art-grain"/><span className="art-monogram">{project.initials}</span><span className="art-open">OPEN PROJECT <ArrowUpRight size={13}/></span><div className="art-bottom-line"/></button>
+    <div className="project-info"><div className="project-meta"><span>{project.genre}</span><span className="project-status"><i/> {project.status}</span></div><h3>{project.title}</h3><div className="project-progress"><div><span>PROJECT PROGRESS</span><b>{project.progress}%</b></div><div className="progress-track"><span style={{width:`${project.progress}%`}}/></div></div><div className="project-updated">{project.updated}<button className="icon-button small"><MoreHorizontal size={17}/></button></div></div>
+  </article>;
+}
+
+createRoot(document.getElementById("root")).render(<App />);
