@@ -64,7 +64,7 @@ function App() {
     if (storyPremise.trim().length < 10) { setEngineError("Please describe your story in at least 10 characters."); return; }
     setEngineLoading(true); setEngineError(""); setEngineResult(null);
     try {
-      const base = (import.meta.env.VITE_HIFIELD_API_URL || "http://localhost:8000").replace(/\\/$/, "");
+      const base = (import.meta.env.VITE_HIFIELD_API_URL || "http://localhost:8000").replace(/\/$/, "");
       const response = await fetch(`${base}/api/v1/story/package`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ premise: storyPremise.trim(), genre: storyGenre, format: storyFormat, tone: storyTone, target_audience: "General audience", language: "English", duration_minutes: storyFormat === "Short film" ? 15 : 100, creative_constraints: [], characters: [], include_screenplay_sample: true }) });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.detail || `Engine request failed (${response.status}).`);
@@ -76,7 +76,7 @@ function App() {
   }
 
   useEffect(() => {
-    const base = (import.meta.env.VITE_HIFIELD_API_URL || "http://localhost:8000").replace(/\\/$/, "");
+    const base = (import.meta.env.VITE_HIFIELD_API_URL || "http://localhost:8000").replace(/\/$/, "");
     fetch(`${base}/health`).then(r => r.ok ? r.json() : Promise.reject()).then(data => setEngineHealth(data.provider_configured ? "ready" : "needs-key")).catch(() => setEngineHealth("offline"));
   }, []);
 
