@@ -20,7 +20,8 @@ from .projects import initialize_projects, create_project, list_projects, get_pr
 from .facial_animation import generate_facial_animation
 from .audio_alignment import build_audio_aligned_animation, AudioAlignmentError
 from .performance_director import build_character_performance_director, PerformanceDirectorError
-from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest, VideoContinuityScanRequest, ShotRepairRequest, ShotRepairEvaluationRequest, TemporalContinuityRequest, MotionTrackingRequest, CharacterPerformanceRequest, MotionRetargetRequest, Rig3DCreateRequest, CharacterMeshCreateRequest, CharacterConceptRequest, FacialAnimationRequest, AudioAlignedFacialAnimationRequest, CharacterPerformanceDirectorRequest
+from .action_blocking import generate_action_blocking
+from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest, VideoContinuityScanRequest, ShotRepairRequest, ShotRepairEvaluationRequest, TemporalContinuityRequest, MotionTrackingRequest, CharacterPerformanceRequest, MotionRetargetRequest, Rig3DCreateRequest, CharacterMeshCreateRequest, CharacterConceptRequest, FacialAnimationRequest, AudioAlignedFacialAnimationRequest, CharacterPerformanceDirectorRequest, ActionBlockingRequest
 from .visual_consistency import compare_visuals, VisualComparisonError
 from .video_continuity import scan_video, VideoContinuityError, prepare_repair_references, evaluate_replacement_video
 from .temporal_continuity import evaluate_temporal_continuity
@@ -614,6 +615,26 @@ def direct_character_performance(project_id: str, request: CharacterPerformanceD
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except (AudioAlignmentError, PerformanceDirectorError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/projects/{project_id}/action-blocking/generate", status_code=201)
+def generate_project_action_blocking(project_id: str, request: ActionBlockingRequest):
+    """Create a procedural action timeline for one project character."""
+    try:
+        get_project(project_id)
+        result = generate_action_blocking(
+            project_id, request.character_name,
+            [segment.model_dump() for segment in request.segments], request.fps
+        )
+        output_dir = MEDIA_PATH / "action_blocking" / project_id
+        output_dir.mkdir(parents=True, exist_ok=True)
+        result["report_url"] = "/media/action_blocking/" + project_id + "/" + result["animation_id"] + ".json"
+        (output_dir / (result["animation_id"] + ".json")).write_text(json.dumps(result, indent=2), encoding="utf-8")
+        return result
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.post("/api/v1/projects/{project_id}/character-creator/generate", status_code=201)
