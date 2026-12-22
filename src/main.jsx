@@ -274,6 +274,13 @@ function App() {
     finally{setVideoRefreshing("");}
   }
 
+  useEffect(()=>{
+    const pending=videoJobs.filter(job=>!["succeeded","failed","canceled"].includes(job.status));
+    if(!pending.length)return;
+    const timer=window.setInterval(()=>pending.forEach(job=>refreshVideoJob(job.job_id)),8000);
+    return ()=>window.clearInterval(timer);
+  },[videoJobs]);
+
   function createProject(e) {
     e.preventDefault();
     if (!projectTitle.trim()) return;
