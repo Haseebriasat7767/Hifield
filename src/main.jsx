@@ -460,7 +460,7 @@ function App() {
                 <label>ASPECT RATIO<select value={mediaSize} onChange={e=>setMediaSize(e.target.value)}><option value="1536x1024">Landscape · 3:2</option><option value="1024x1024">Square · 1:1</option><option value="1024x1536">Portrait · 2:3</option></select></label>
                 <label>QUALITY<select value={mediaQuality} onChange={e=>setMediaQuality(e.target.value)}><option value="low">Draft · Low</option><option value="medium">Standard · Medium</option><option value="high">Premium · High</option></select></label>
                 <button className="primary-button story-submit" type="submit" disabled={mediaLoading}><Sparkles size={16}/>{mediaLoading?"Rendering image...":"Generate image"}<ArrowUpRight size={15}/></button>
-                <div className={"engine-status "+engineHealth}><i/>{engineHealth==="ready"?"API KEY DETECTED":engineHealth==="needs-key"?"ENGINE ONLINE · ADD API KEY":engineHealth==="offline"?"ENGINE OFFLINE":"CHECKING ENGINE"}</div>
+                <div className={"engine-status "+engineHealth}><i/>{engineHealth==="offline"?"ENGINE OFFLINE · START API":engineHealth==="unknown"?"CHECKING ENGINE":"IMAGE PROVIDER CONFIGURED · VERIFY CREDITS"}</div>
                 {mediaError&&<div className="engine-error">{mediaError}</div>}
                 <p className="story-note">Requires a provider account with image-generation access and billing enabled. Generated files are stored on the engine server in <code>engine/generated</code>; this development storage is local and not yet cloud-backed.</p>
               </form>
