@@ -1018,7 +1018,7 @@ function App() {
             {name:choreoActorA.trim(),stage_x:-1.1,stage_z:0,facing_degrees:90,segments:[{action:choreoActionA,duration_seconds:5,intensity:0.8,distance_metres:0.7,angle_degrees:25}]},
             {name:choreoActorB.trim(),stage_x:1.1,stage_z:0,facing_degrees:-90,segments:[{action:choreoActionB,duration_seconds:5,intensity:0.8,distance_metres:0.7,angle_degrees:-25}]}
           ],
-          dialogue:[{speaker:choreoSpeaker,text:choreoDialogue,start_seconds:0.5,duration_seconds:3,listener:choreoSpeaker===choreoActorA.trim()?choreoActorB.trim():choreoActorA.trim()}],
+          dialogue:[{speaker:choreoSpeaker===choreoActorB.trim()?choreoActorB.trim():choreoActorA.trim(),text:choreoDialogue,start_seconds:0.5,duration_seconds:3,listener:choreoSpeaker===choreoActorB.trim()?choreoActorA.trim():choreoActorB.trim()}],
           camera:{shot_type:choreoShot,focal_length_mm:50,distance_metres:6}
         })
       });
