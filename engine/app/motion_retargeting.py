@@ -21,7 +21,7 @@ DEFAULT_LENGTH_SCALE = {
     "head":0.95,"upper_arm":1.0,"forearm":1.0,"torso":1.0,
     "hip_offset":1.0,"thigh":1.0,"shin":1.0,"face":1.0
 }
-BONE_GROUP = {1:"face",2:"face",3:"face",4:"face",5:"torso",6:"torso",
+BONE_GROUP = {0:"head",1:"face",2:"face",3:"face",4:"face",5:"torso",6:"torso",
               7:"upper_arm",8:"upper_arm",9:"forearm",10:"forearm",
               11:"hip_offset",12:"hip_offset",13:"thigh",14:"thigh",15:"shin",16:"shin"}
 
@@ -80,23 +80,29 @@ def retarget_performance_report(project_id: str, performance_id: str,
             box=person.get("bbox_normalized") or [0,0,1,1]
             root=((box[0]+box[2])/2,(box[1]+box[3])/2)
         output={}
-        for i in range(17):
+        order=[11,12,5,6,0,1,2,3,4,7,8,9,10,13,14,15,16]
+        for i in order:
             if i not in valid:
                 output[JOINT_NAMES[i]]=None
                 continue
             x,y,confidence=valid[i]
-            if i in (11,12):
-                output[JOINT_NAMES[i]]={"x":round(x,5),"y":round(y,5),"confidence":round(confidence,3)}
-                continue
             parent=PARENTS.get(i)
-            if parent is not None and parent in valid and parent in range(17):
-                px,py=valid[parent][0],valid[parent][1]
-                dx,dy=x-px,y-py
+            parent_xy=None
+            if i==0 and output.get("left_shoulder") and output.get("right_shoulder"):
+                ls=output["left_shoulder"]; rs=output["right_shoulder"]
+                parent_xy=((ls["x"]+rs["x"])/2,(ls["y"]+rs["y"])/2)
+            elif parent is not None and output.get(JOINT_NAMES[parent]):
+                pp=output[JOINT_NAMES[parent]]
+                parent_xy=(pp["x"],pp["y"])
+            if parent_xy:
+                source_parent=(valid[parent][0],valid[parent][1]) if parent is not None and parent in valid else parent_xy
+                if i==0 and 5 in valid and 6 in valid:
+                    source_parent=((valid[5][0]+valid[6][0])/2,(valid[5][1]+valid[6][1])/2)
+                dx,dy=x-source_parent[0],y-source_parent[1]
                 group=BONE_GROUP.get(i,"torso")
-                length_scale=scales[group]
-                # Keep the observed direction, changing only segment length.
-                x=px+dx*length_scale
-                y=py+dy*length_scale
+                factor=scales[group]
+                x=parent_xy[0]+dx*factor
+                y=parent_xy[1]+dy*factor
             output[JOINT_NAMES[i]]={"x":round(x,5),"y":round(y,5),"confidence":round(confidence,3)}
         frames.append({"time_seconds":frame["time_seconds"],"root_normalized":[round(root[0],5),round(root[1],5)],
                        "joints":output,"source_gestures":person.get("gestures",[]),
