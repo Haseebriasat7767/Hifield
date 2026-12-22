@@ -4,7 +4,7 @@ Requires the optional tracking dependencies in engine/requirements-tracking.txt.
 Track IDs are clip-local and must not be interpreted as persistent character identities.
 """
 import json
-import os
+import re
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,6 +19,8 @@ class MotionTrackingUnavailable(RuntimeError):
 
 def track_video_motion(project_id: str, video_url: str, sample_fps: float = 2.0,
                        confidence: float = 0.35, max_frames: int = 300) -> dict:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", str(project_id)):
+        raise ValueError("Invalid project identifier.")
     try:
         import cv2
         from ultralytics import YOLO
@@ -132,13 +134,15 @@ def track_video_motion(project_id: str, video_url: str, sample_fps: float = 2.0,
     }
     root = (Path(__file__).resolve().parent.parent / settings.media_dir / "tracking_reports" / str(project_id)).resolve()
     root.mkdir(parents=True, exist_ok=True)
+    report["report_url"] = f"/media/tracking_reports/{project_id}/{run_id}.json"
     destination = root / f"{run_id}.json"
     destination.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    report["report_url"] = f"/media/tracking_reports/{project_id}/{run_id}.json"
     return report
 
 
 def list_motion_tracking_reports(project_id: str) -> list[dict]:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", str(project_id)):
+        raise ValueError("Invalid project identifier.")
     root = (Path(__file__).resolve().parent.parent / settings.media_dir / "tracking_reports" / str(project_id)).resolve()
     if not root.exists():
         return []
