@@ -261,3 +261,10 @@
   .character-creator-grid { grid-template-columns: 1fr; }
   .character-creator-grid .creator-wide { grid-column: auto; }
 }
+
+
+.facial-animation-panel { display: grid; gap: 14px; }
+.facial-animation-panel > label { display: grid; gap: 7px; color: var(--muted); font-size: 10px; letter-spacing: .09em; font-weight: 700; }
+.facial-animation-panel textarea, .facial-animation-panel input, .facial-animation-panel select { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; background: rgba(255,255,255,.035); color: var(--text); font: inherit; font-size: 13px; letter-spacing: 0; }
+.facial-animation-panel textarea { resize: vertical; line-height: 1.5; }
+.facial-animation-panel .character-creator-grid { margin-top: 2px; }
