@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  Activity, ArrowUpRight, Bell, BookOpen, Check, ChevronDown, Clapperboard, ImagePlus, Music,
+  Activity, ArrowUpRight, Bell, BookOpen, Check, ChevronDown, Clapperboard, ImagePlus, Music, ScanSearch,
   Clock3, Command, Film, FolderOpen, Gauge, Headphones, HelpCircle, Layers3, Video,
   Menu, MoreHorizontal, Plus, Search, Settings2, Sparkles, Users, WandSparkles,
   X, Zap
@@ -21,7 +21,8 @@ const navGroups = [
     { name: "Story architect", icon: BookOpen },
     { name: "Characters", icon: Users },
     { name: "World builder", icon: Layers3 },
-    { name: "Continuity", icon: Activity }
+    { name: "Continuity", icon: Activity },
+    { name: "Visual consistency", icon: ScanSearch }
   ]},
   { label: "PRODUCTION", items: [
     { name: "Scene planner", icon: Layers3 },
@@ -97,6 +98,13 @@ function App() {
   const [continuityFilter, setContinuityFilter] = useState("all");
   const [continuityLoading, setContinuityLoading] = useState(false);
   const [continuityError, setContinuityError] = useState("");
+  const [visualReferenceUrl, setVisualReferenceUrl] = useState("");
+  const [visualCandidateUrl, setVisualCandidateUrl] = useState("");
+  const [visualEntityName, setVisualEntityName] = useState("");
+  const [visualResult, setVisualResult] = useState(null);
+  const [visualLoading, setVisualLoading] = useState(false);
+  const [visualError, setVisualError] = useState("");
+
   const [sceneCount, setSceneCount] = useState("12–16 scenes");
   const [sceneFocus, setSceneFocus] = useState("");
   const [sceneConstraints, setSceneConstraints] = useState("");
@@ -166,6 +174,21 @@ function App() {
       .finally(() => { if (!cancelled) setContinuityLoading(false); });
     return () => { cancelled = true; };
   }, [activeProjectId, apiBase]);
+
+  async function compareVisualAssets(e) {
+    e.preventDefault();
+    setVisualLoading(true); setVisualError(""); setVisualResult(null);
+    try {
+      const response = await fetch(apiBase + "/api/v1/visual/compare", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reference_url: visualReferenceUrl.trim(), candidate_url: visualCandidateUrl.trim(), entity_name: visualEntityName.trim() || "Visual asset" })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || "Visual comparison failed.");
+      setVisualResult(payload);
+    } catch (error) { setVisualError(error.message || "Visual comparison failed."); }
+    finally { setVisualLoading(false); }
+  }
 
   async function addContinuityFact(e) {
     e.preventDefault();
@@ -751,6 +774,29 @@ function App() {
                 {continuityLoading && <div className="story-placeholder compact"><p>Loading project continuity...</p></div>}
                 {!continuityLoading && continuityFacts.filter(f=>continuityFilter==="all"||f.status===continuityFilter).length===0 && <div className="story-placeholder compact"><p>No continuity facts yet. Add the first immutable detail to begin your film's canon.</p><span>CANON / EMPTY</span></div>}
                 {continuityFacts.filter(f=>continuityFilter==="all"||f.status===continuityFilter).map(fact=><article className="continuity-fact" key={fact.fact_id}><div className="continuity-fact-top"><span>{fact.entity_type.replaceAll("_"," ")}</span><span className={"continuity-status status-"+fact.status}>{fact.status}</span></div><h3>{fact.name}</h3><p>{fact.canonical_description}</p>{Object.keys(fact.attributes||{}).length>0&&<pre>{JSON.stringify(fact.attributes,null,2)}</pre>}<div className="continuity-actions">{fact.status!=="canon"&&<button type="button" className="outline-button" onClick={()=>updateContinuityStatus(fact,"canon")}>Approve as canon</button>}{fact.status!=="proposed"&&<button type="button" className="outline-button" onClick={()=>updateContinuityStatus(fact,"proposed")}>Mark proposed</button>}{fact.status!=="retired"&&<button type="button" className="outline-button" onClick={()=>updateContinuityStatus(fact,"retired")}>Retire</button>}<button type="button" className="text-button" onClick={()=>removeContinuityFact(fact)}>Delete</button></div></article>)}
+              </div>
+            </div>
+          </section> : active === "Visual consistency" ? <section className="visual-workspace">
+            <div className="story-intro"><div><div className="eyebrow">07 / VISUAL CONSISTENCY ENGINE</div><h2>Catch visual drift before the edit.</h2><p>Compare a locked reference image against a new candidate for a character, costume, prop or location. Hifield scores low-level visual similarity and gives you a review signal.</p></div><div className="story-orb"><ScanSearch size={32}/></div></div>
+            <div className="visual-compare-layout">
+              <form className="story-form" onSubmit={compareVisualAssets}>
+                <div className="story-form-heading"><span>REFERENCE CHECK</span><span className="draft-pill">IMAGE ANALYSIS</span></div>
+                <label>ENTITY / ASSET NAME<input value={visualEntityName} onChange={e=>setVisualEntityName(e.target.value)} placeholder="e.g. Mara — charcoal coat"/></label>
+                <label>CANONICAL REFERENCE URL<input required value={visualReferenceUrl} onChange={e=>setVisualReferenceUrl(e.target.value)} placeholder="/media/reference.png"/></label>
+                <label>NEW CANDIDATE URL<input required value={visualCandidateUrl} onChange={e=>setVisualCandidateUrl(e.target.value)} placeholder="/media/candidate.png"/></label>
+                <button className="primary-button story-submit" type="submit" disabled={visualLoading}><ScanSearch size={16}/>{visualLoading?"Comparing images...":"Run visual comparison"} <ArrowUpRight size={15}/></button>
+                {visualError&&<div className="engine-error">{visualError}</div>}
+                <p className="story-note">Use image URLs already served by this Hifield engine, such as images generated in Media Lab. Remote URLs are not fetched.</p>
+              </form>
+              <div className="visual-result-panel">
+                <div className="story-preview-top"><div><div className="eyebrow">CONSISTENCY REPORT</div><h3>{visualResult?.entity_name || "Awaiting comparison"}</h3></div><span className="preview-number">{visualResult ? visualResult.similarity_score+"%" : "—"}</span></div>
+                {!visualResult ? <div className="story-placeholder compact"><p>Run a comparison to receive a similarity score, separate image signals and a review recommendation.</p><span>NO ANALYSIS YET</span></div> : <>
+                  <div className={"visual-verdict verdict-"+visualResult.verdict}><b>{visualResult.verdict.replaceAll("_"," ").toUpperCase()}</b><p>{visualResult.guidance}</p></div>
+                  <div className="visual-score"><div><span>Perceptual structure</span><b>{visualResult.perceptual_hash_similarity}%</b></div><div className="render-progress"><i style={{width:visualResult.perceptual_hash_similarity+"%"}}/></div></div>
+                  <div className="visual-score"><div><span>Colour distribution</span><b>{visualResult.colour_distribution_similarity}%</b></div><div className="render-progress"><i style={{width:visualResult.colour_distribution_similarity+"%"}}/></div></div>
+                  <div className="visual-method"><span>METHOD</span><p>{visualResult.method}</p><span>REVIEW NOTES</span><ul>{visualResult.limitations.map((item,i)=><li key={i}>{item}</li>)}</ul></div>
+                  <button className="outline-button" type="button" onClick={()=>navigator.clipboard?.writeText(JSON.stringify(visualResult,null,2))}>Copy comparison report</button>
+                </>}
               </div>
             </div>
           </section> : active === "Scene planner" ? <section className="scene-workspace">
