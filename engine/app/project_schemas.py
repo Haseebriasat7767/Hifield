@@ -67,3 +67,9 @@ class VisualIdentityProfileUpdate(BaseModel):
 
 class VisualIdentityCheckRequest(BaseModel):
     candidate_image_url: str = Field(min_length=8, max_length=2000)
+
+
+class VideoContinuityScanRequest(BaseModel):
+    video_url: str = Field(min_length=8, max_length=2000)
+    sample_interval_seconds: int = Field(default=2, ge=1, le=30)
+    similarity_threshold: int = Field(default=65, ge=1, le=99)
