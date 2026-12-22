@@ -124,6 +124,10 @@ function App() {
   const [temporalAnalysis, setTemporalAnalysis] = useState(null);
   const [temporalLoading, setTemporalLoading] = useState(false);
   const [temporalError, setTemporalError] = useState("");
+  const [motionTracking, setMotionTracking] = useState(null);
+  const [motionTrackingLoading, setMotionTrackingLoading] = useState(false);
+  const [motionTrackingError, setMotionTrackingError] = useState("");
+  const [motionTrackingFps, setMotionTrackingFps] = useState(2);
   const [repairTarget, setRepairTarget] = useState(null);
   const [repairProfileId, setRepairProfileId] = useState("");
   const [repairPrompt, setRepairPrompt] = useState("");
@@ -253,6 +257,23 @@ function App() {
       setToast("Temporal continuity analysis completed.");
     } catch (error) { setTemporalError(error.message || "Temporal analysis failed."); }
     finally { setTemporalLoading(false); }
+  }
+
+  async function runMotionTracking() {
+    if (!activeProjectId) { setMotionTrackingError("Select a saved project first."); return; }
+    if (!continuityVideoUrl.trim()) { setMotionTrackingError("Enter a local Hifield video URL first."); return; }
+    setMotionTrackingLoading(true); setMotionTrackingError(""); setMotionTracking(null);
+    try {
+      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/motion-tracking/track", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ video_url: continuityVideoUrl.trim(), sample_fps: Number(motionTrackingFps), confidence: 0.35, max_frames: 300 })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || "Motion tracking failed.");
+      setMotionTracking(payload);
+      setToast("Motion tracking report saved.");
+    } catch (error) { setMotionTrackingError(error.message || "Motion tracking failed."); }
+    finally { setMotionTrackingLoading(false); }
   }
 
   function prepareShotRepair(frame, comparison) {
@@ -1051,6 +1072,18 @@ function App() {
                   <ScanSearch size={15}/>{temporalLoading?"Analyzing ordered frames...":"Run temporal continuity analysis"} <ArrowUpRight size={14}/>
                 </button>
                 {temporalError&&<div className="engine-error">{temporalError}</div>}
+              </div>
+              <div className="supervisor-actions motion-tracking-actions">
+                <div className="story-preview-top"><div><div className="eyebrow">CHARACTER MOTION TRACKING ENGINE</div><h3>Track subjects through the clip</h3><p className="story-note">YOLO detection + ByteTrack assigns clip-local track IDs and records normalized bounding boxes and screen-space trajectories.</p></div></div>
+                <label>TRACKING DENSITY<select value={motionTrackingFps} onChange={e=>setMotionTrackingFps(Number(e.target.value))}><option value={1}>1 sample / second</option><option value={2}>2 samples / second</option><option value={3}>3 samples / second</option><option value={5}>5 samples / second</option></select></label>
+                <button className="outline-button" type="button" onClick={runMotionTracking} disabled={motionTrackingLoading||!continuityVideoUrl.trim()||!activeProjectId}><ScanSearch size={15}/>{motionTrackingLoading?"Detecting and tracking subjects...":"Run character motion tracking"} <ArrowUpRight size={14}/></button>
+                {motionTrackingError&&<div className="engine-error">{motionTrackingError}</div>}
+                {motionTracking&&<div className="supervisor-report"><div className="supervisor-summary"><div><span>OBJECT TRACKS</span><b>{motionTracking.objects_tracked}</b></div><div><span>FRAMES</span><b>{motionTracking.frames_sampled}</b></div><div><span>TRACKER</span><b>{motionTracking.tracker}</b></div></div>
+                  <p>{motionTracking.model} · {motionTracking.sampling_fps} samples/sec · {motionTracking.duration_seconds}s clip</p>
+                  {(motionTracking.tracks||[]).map(track=><article className="supervisor-frame" key={track.track_id}><div><b>{track.class_name} · Track #{track.track_id}</b><span>{track.summary.first_seen_seconds.toFixed(1)}s–{track.summary.last_seen_seconds.toFixed(1)}s · {track.summary.observations} observations</span><small>Screen displacement: X {track.summary.net_displacement_normalized[0]} · Y {track.summary.net_displacement_normalized[1]}</small><small>First box: {track.summary.first_bbox.join(", ")}</small><small>Last box: {track.summary.last_bbox.join(", ")}</small></div></article>)}
+                  <a className="text-button" href={apiBase+motionTracking.report_url} target="_blank" rel="noreferrer">Open saved tracking JSON report</a><p className="story-note">{(motionTracking.limitations||[]).join(" ")}</p>
+                </div>}
+                <p className="story-note">Install optional backend dependencies: <code>pip install -r engine/requirements-tracking.txt</code>. First use may download YOLO model weights.</p>
               </div>
               {temporalAnalysis&&<div className="supervisor-report temporal-report">
                 <div className="supervisor-summary">
