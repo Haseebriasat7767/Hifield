@@ -25,3 +25,21 @@ class ProjectAssetCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     media_url: str = Field(default="", max_length=2000)
     metadata: dict = Field(default_factory=dict)
+
+
+class ContinuityFactCreate(BaseModel):
+    entity_type: Literal["character", "location", "prop", "costume", "vehicle", "creature", "world_rule", "relationship", "other"]
+    name: str = Field(min_length=1, max_length=160)
+    canonical_description: str = Field(min_length=1, max_length=5000)
+    attributes: dict = Field(default_factory=dict)
+    status: Literal["canon", "proposed", "retired"] = "canon"
+    source: str = Field(default="manual", max_length=120)
+
+
+class ContinuityFactUpdate(BaseModel):
+    entity_type: Literal["character", "location", "prop", "costume", "vehicle", "creature", "world_rule", "relationship", "other"] | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    canonical_description: str | None = Field(default=None, min_length=1, max_length=5000)
+    attributes: dict | None = None
+    status: Literal["canon", "proposed", "retired"] | None = None
+    source: str | None = Field(default=None, max_length=120)
