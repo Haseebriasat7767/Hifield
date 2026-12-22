@@ -115,5 +115,5 @@ If no model key and model name are configured, the API returns a clear configura
 - Never commit real API keys. Keep them in `engine/.env` or a deployment secret manager.
 - The current adapter supports providers exposing the OpenAI-compatible chat completions API. It is not yet a proprietary foundation model.
 - The current workflow contracts produce text/JSON plans and prompts. Actual image, video, voice, music generation and FFmpeg rendering require their own media-provider adapters and workers.\n- The current API is a development foundation: authentication, rate limiting, persistent storage, job queueing, audit logs and production deployment hardening remain future work.
-- The frontend is not yet wired to this API. The next integration milestone will connect Story Architect to the engine and display generated story packages.
+- The Story Architect frontend is now wired to the story-package endpoint. The browser needs network access to the API; configure CORS origins and the Vite API URL for your deployment. Other production modules are not yet connected.
 - No runtime or production build test is claimed by this repository update.
