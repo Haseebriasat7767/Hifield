@@ -121,6 +121,9 @@ function App() {
   const [continuityScanError, setContinuityScanError] = useState("");
   const [continuityScanResult, setContinuityScanResult] = useState(null);
   const [continuityScanHistory, setContinuityScanHistory] = useState([]);
+  const [temporalAnalysis, setTemporalAnalysis] = useState(null);
+  const [temporalLoading, setTemporalLoading] = useState(false);
+  const [temporalError, setTemporalError] = useState("");
   const [repairTarget, setRepairTarget] = useState(null);
   const [repairProfileId, setRepairProfileId] = useState("");
   const [repairPrompt, setRepairPrompt] = useState("");
@@ -234,6 +237,23 @@ function App() {
     finally { setContinuityScanLoading(false); }
   }
 
+
+  async function runTemporalContinuityAnalysis() {
+    if (!activeProjectId) { setTemporalError("Select a saved project first."); return; }
+    if (!continuityVideoUrl.trim()) { setTemporalError("Enter a local Hifield video URL first."); return; }
+    setTemporalLoading(true); setTemporalError(""); setTemporalAnalysis(null);
+    try {
+      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/temporal-continuity/evaluate", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ video_url: continuityVideoUrl.trim() })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || "Temporal continuity analysis failed.");
+      setTemporalAnalysis(payload);
+      setToast("Temporal continuity analysis completed.");
+    } catch (error) { setTemporalError(error.message || "Temporal analysis failed."); }
+    finally { setTemporalLoading(false); }
+  }
 
   function prepareShotRepair(frame, comparison) {
     const profile = visualProfiles.find(item => item.profile_id === comparison.profile_id);
@@ -1026,6 +1046,30 @@ function App() {
                 {continuityScanError&&<div className="engine-error">{continuityScanError}</div>}
                 {!visualProfiles.some(p=>p.status==="active")&&<p className="story-note">Create at least one active identity profile before scanning.</p>}
               </form>
+              <div className="supervisor-actions">
+                <button className="outline-button" type="button" onClick={runTemporalContinuityAnalysis} disabled={temporalLoading||!visualProfiles.some(p=>p.status==="active")}>
+                  <ScanSearch size={15}/>{temporalLoading?"Analyzing ordered frames...":"Run temporal continuity analysis"} <ArrowUpRight size={14}/>
+                </button>
+                {temporalError&&<div className="engine-error">{temporalError}</div>}
+              </div>
+              {temporalAnalysis&&<div className="supervisor-report temporal-report">
+                <div className="supervisor-summary">
+                  <div><span>TEMPORAL STATUS</span><b>{(temporalAnalysis.overall_status||"screened").replaceAll("_"," ").toUpperCase()}</b></div>
+                  <div><span>FRAMES ANALYZED</span><b>{temporalAnalysis.frames_analyzed}</b></div>
+                  <div><span>IDENTITIES</span><b>{temporalAnalysis.profiles_analyzed}</b></div>
+                </div>
+                <p>Ordered samples: {(temporalAnalysis.sample_timestamps_seconds||[]).map(t=>Number(t).toFixed(1)+"s").join(" · ")}</p>
+                {(temporalAnalysis.results||[]).map(item=><article className="supervisor-frame" key={item.profile_id}>
+                  <div><b>{item.entity_name}</b><span>{(item.status||"screened").replaceAll("_"," ").toUpperCase()} · {item.confidence==null?"No confidence":item.confidence+"% confidence"}</span>
+                  <small>Identity: {item.identity_continuity===true?"Consistent":item.identity_continuity===false?"Possible drift":"Uncertain"}</small>
+                  <small>Motion: {item.motion_continuity===true?"Consistent":item.motion_continuity===false?"Review trajectory":"Uncertain"}</small>
+                  {(item.potential_discontinuities||[]).map((issue,index)=><small key={index}>Potential issue: {typeof issue==="string"?issue:JSON.stringify(issue)}</small>)}
+                  {(item.camera_explanations||[]).map((issue,index)=><small key={"camera"+index}>Camera/edit explanation: {typeof issue==="string"?issue:JSON.stringify(issue)}</small>)}
+                  {item.error&&<small>{item.error}</small>}
+                  <small>{item.rationale}</small></div>
+                </article>)}
+                <p className="story-note">{(temporalAnalysis.limitations||[]).join(" ")}</p>
+              </div>}
               {continuityScanResult&&<div className="supervisor-report">
                 <div className="supervisor-summary"><div><span>SCAN RESULT</span><b>{continuityScanResult.overall_status.replaceAll("_"," ").toUpperCase()}</b></div><div><span>FRAMES SAMPLED</span><b>{continuityScanResult.frames_sampled}</b></div><div><span>FLAGS</span><b>{continuityScanResult.flagged_comparisons}</b></div></div>
                 <p>{continuityScanResult.summary}</p>
