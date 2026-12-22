@@ -19,7 +19,7 @@ const navGroups = [
     { name: "Overview", icon: Gauge },
     { name: "My projects", icon: FolderOpen },
     { name: "Story architect", icon: BookOpen },
-    { name: "Characters", icon: Users }
+    { name: "Characters", icon: Users },\n    { name: "World builder", icon: Layers3 }
   ]},
   { label: "PRODUCTION", items: [
     { name: "Scene planner", icon: Layers3 },
@@ -68,6 +68,17 @@ function App() {
   const [characterLoading, setCharacterLoading] = useState(false);
   const [characterError, setCharacterError] = useState("");
   useEffect(() => { try { localStorage.setItem("hifield-characters", JSON.stringify(characters)); } catch {} }, [characters]);
+  const [worlds, setWorlds] = useState(() => { try { return JSON.parse(localStorage.getItem("hifield-worlds")) || []; } catch { return []; } });
+  const [worldName, setWorldName] = useState("");
+  const [worldSetting, setWorldSetting] = useState("");
+  const [worldEra, setWorldEra] = useState("Near future");
+  const [worldRules, setWorldRules] = useState("");
+  const [worldCulture, setWorldCulture] = useState("");
+  const [worldMood, setWorldMood] = useState("Atmospheric and cinematic");
+  const [worldResult, setWorldResult] = useState(null);
+  const [worldLoading, setWorldLoading] = useState(false);
+  const [worldError, setWorldError] = useState("");
+  useEffect(() => { try { localStorage.setItem("hifield-worlds", JSON.stringify(worlds)); } catch {} }, [worlds]);
 
   const filtered = useMemo(() => projects.filter(p => p.title.toLowerCase().includes(query.toLowerCase())), [projects, query]);
 
@@ -112,7 +123,27 @@ function App() {
     finally { setCharacterLoading(false); }
   }
 
-  function createProject(e) {
+
+  async function generateWorldBible(e) {
+    e.preventDefault();
+    if (worldName.trim().length < 2) { setWorldError("Give your world a name (at least 2 characters)."); return; }
+    if (!storyPremise.trim() && !engineResult) { setWorldError("Create a story premise in Story Architect first so the world serves the story."); return; }
+    setWorldLoading(true); setWorldError(""); setWorldResult(null);
+    try {
+      const base = (import.meta.env.VITE_HIFIELD_API_URL || "http://localhost:8000").replace(/\/$/, "");
+      const brief = { premise: storyPremise.trim() || engineResult?.logline || engineResult?.working_title || "An original cinematic story.", genre: storyGenre, format: storyFormat, tone: storyTone, target_audience: "General audience", language: "English", duration_minutes: storyFormat === "Short film" ? 15 : 100, creative_constraints: ["Maintain coherent geography and internal world logic.", "Avoid generic fantasy or science-fiction tropes unless justified by the premise."] };
+      const context = { world_seed: { name: worldName.trim(), setting: worldSetting.trim(), era: worldEra, rules_and_limits: worldRules.trim(), culture_and_society: worldCulture.trim(), mood_and_visual_language: worldMood }, approved_story_package: engineResult || null, approved_characters: characters, output_requirements: ["Create a detailed world bible with geography, history, culture, social systems and world rules.", "Design distinct filmable locations with visual and sensory descriptions.", "Define props, symbols, visual motifs and continuity constraints.", "Make rules causally consistent and explain consequences when rules are broken.", "Include reusable location reference prompts.", "Do not claim any images or environments have been generated."] };
+      const response = await fetch(base + "/api/v1/studio/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task: "world_bible", brief, context }) });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || "Engine request failed (" + response.status + ").");
+      setWorldResult(payload.content);
+      const record = { id: String(Date.now()), name: payload.content.world_name || worldName.trim(), content: payload.content, savedAt: new Date().toISOString() };
+      setWorlds(prev => [record, ...prev]);
+      setToast("World bible generated and saved.");
+    } catch (error) { setWorldError(error.message || "Could not generate the world bible."); }
+    finally { setWorldLoading(false); }
+  }
+\n  function createProject(e) {
     e.preventDefault();
     if (!projectTitle.trim()) return;
     const next = { id: Date.now(), title: projectTitle.trim(), genre: genre.toUpperCase(), updated: "Created just now", progress: 5, status: "New project", logline: logline.trim(), tone: "green", initials: projectTitle.trim().split(/\s+/).map(w => w[0]).slice(0,2).join("").toUpperCase() };
@@ -263,6 +294,29 @@ function App() {
                 <div className="story-preview-top"><div><div className="eyebrow">CAST & CONTINUITY</div><h3>Your character archive</h3></div><span className="preview-number">{String(characters.length).padStart(2,"0")}</span></div>
                 {characters.length ? characters.map((c,i)=><article className="character-card" key={c.id || i}><div className="character-card-top"><div className="character-avatar">{(c.name || "C").slice(0,1).toUpperCase()}</div><div><h4>{c.name}</h4><span>{c.story_role || c.role || "Character"}</span></div></div><p>{c.arc || c.internal_need || c.external_goal || "Character profile saved."}</p><div className="character-tags">{(c.personality || []).slice(0,3).map(t=><span key={t}>{t}</span>)}</div><details><summary>Visual identity & continuity</summary><pre>{JSON.stringify({visual_identity:c.visual_identity,voice_profile:c.voice_profile,continuity_rules:c.continuity_rules},null,2)}</pre></details><button className="text-button character-remove" type="button" onClick={()=>setCharacters(prev=>prev.filter(x=>x.id!==c.id))}>Remove from archive</button></article>) : <div className="story-placeholder"><div className="placeholder-mark"><Users size={24}/></div><p>Your generated cast profiles will appear here and remain saved in this browser.</p><span>NO CHARACTERS SAVED YET</span></div>}
                 {characterResult && <div className="engine-output"><div className="engine-output-head"><div><div className="eyebrow">LATEST ENGINE RESPONSE</div><h3>Character bible</h3></div><button className="outline-button" type="button" onClick={()=>{navigator.clipboard?.writeText(JSON.stringify(characterResult,null,2));setToast("Character bible copied.");}}>Copy JSON</button></div><div className="engine-output-scroll"><pre>{JSON.stringify(characterResult,null,2)}</pre></div></div>}
+              </div>
+            </div>
+          </section>
+ : active === "World builder" ? <section className="world-workspace">
+            <div className="story-intro"><div><div className="eyebrow">04 / WORLD INTELLIGENCE</div><h2>Build a world with its own logic.</h2><p>Design places, cultures, history and visual rules. Hifield turns your story setting into a production-ready world bible.</p></div><div className="story-orb"><Layers3 size={32}/></div></div>
+            <div className="world-layout">
+              <form className="story-form" onSubmit={generateWorldBible}>
+                <div className="story-form-heading"><span>WORLD DNA</span><span className="draft-pill">ENGINE WORKFLOW</span></div>
+                <label>WORLD NAME<input required minLength={2} value={worldName} onChange={e=>setWorldName(e.target.value)} placeholder="e.g. The Shattered Meridian"/></label>
+                <label>SETTING / GEOGRAPHY<textarea rows={3} value={worldSetting} onChange={e=>setWorldSetting(e.target.value)} placeholder="Where does this world exist? Describe its landscapes, climate and boundaries..."/></label>
+                <label>ERA<select value={worldEra} onChange={e=>setWorldEra(e.target.value)}><option>Ancient / mythic</option><option>Historical period</option><option>Present day</option><option>Near future</option><option>Far future</option><option>Alternate timeline</option><option>Timeless / surreal</option></select></label>
+                <label>WORLD RULES & LIMITS<textarea rows={4} value={worldRules} onChange={e=>setWorldRules(e.target.value)} placeholder="Technology, magic, ecology, resources, laws of nature — what is possible and what is forbidden?"/></label>
+                <label>CULTURE & SOCIETY<textarea rows={3} value={worldCulture} onChange={e=>setWorldCulture(e.target.value)} placeholder="Beliefs, power structures, traditions, tensions and everyday life..."/></label>
+                <label>MOOD & VISUAL LANGUAGE<select value={worldMood} onChange={e=>setWorldMood(e.target.value)}><option>Atmospheric and cinematic</option><option>Bleak and post-apocalyptic</option><option>Luminous and hopeful</option><option>Grand mythic scale</option><option>Grounded documentary realism</option><option>Surreal and dreamlike</option><option>Retro-futurist</option></select></label>
+                <button className="primary-button story-submit" type="submit" disabled={worldLoading}><Sparkles size={16}/>{worldLoading ? "Building world bible..." : "Generate world bible"} <ArrowUpRight size={15}/></button>
+                <div className={"engine-status " + engineHealth}><i/>{engineHealth === "ready" ? "ENGINE CONNECTED" : engineHealth === "needs-key" ? "ENGINE ONLINE · PROVIDER KEY REQUIRED" : engineHealth === "offline" ? "ENGINE OFFLINE · START API SERVER" : "CHECKING ENGINE"}</div>
+                {worldError && <div className="engine-error">{worldError}</div>}
+                <p className="story-note">Creates structured world specifications and location reference prompts. It does not render environment images or 3D assets yet.</p>
+              </form>
+              <div className="world-results">
+                <div className="story-preview-top"><div><div className="eyebrow">WORLD ARCHIVE</div><h3>Worlds & locations</h3></div><span className="preview-number">{String(worlds.length).padStart(2,"0")}</span></div>
+                {worlds.length ? worlds.map(w=><article className="world-card" key={w.id}><div className="world-card-head"><div><h4>{w.name}</h4><span>{(w.content.locations || []).length} LOCATIONS · WORLD BIBLE</span></div><button className="text-button" type="button" onClick={()=>setWorldResult(w.content)}>Open</button></div><p>{w.content.world_logline || "A world bible saved to your archive."}</p><details><summary>Explore world bible</summary><pre>{JSON.stringify(w.content,null,2)}</pre></details><button className="text-button world-remove" type="button" onClick={()=>setWorlds(prev=>prev.filter(x=>x.id!==w.id))}>Remove from archive</button></article>) : <div className="story-placeholder"><div className="placeholder-mark"><Layers3 size={24}/></div><p>Your generated worlds, locations and continuity rules will be collected here.</p><span>NO WORLDS SAVED YET</span></div>}
+                {worldResult && <div className="engine-output"><div className="engine-output-head"><div><div className="eyebrow">LATEST ENGINE RESPONSE</div><h3>{worldResult.world_name || "World bible"}</h3></div><button className="outline-button" type="button" onClick={()=>{navigator.clipboard?.writeText(JSON.stringify(worldResult,null,2));setToast("World bible copied.");}}>Copy JSON</button></div><div className="engine-output-scroll"><pre>{JSON.stringify(worldResult,null,2)}</pre></div></div>}
               </div>
             </div>
           </section> : <section className="empty-workspace"><div className="empty-icon"><WandSparkles size={25}/></div><div className="eyebrow">COMING INTO FOCUS</div><h2>{active}</h2><p>This workspace is part of the Hifield production roadmap. Phase 1 establishes the studio foundation; this module will become active as the engine grows.</p><button className="outline-button" onClick={() => setActive("Overview")}>Back to overview <ArrowUpRight size={14}/></button></section>}
