@@ -1,6 +1,8 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
+import json
+import uuid
 from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from .video_adapters import submit_kling_omni_repair
@@ -545,6 +547,13 @@ def create_project_3d_rig(project_id: str, request: Rig3DCreateRequest):
         manifest = create_humanoid_rig_manifest(
             project_id, request.character_name, request.dimensions, request.source_animation_id
         )
+        manifest_dir = MEDIA_PATH / "rig_manifests" / project_id
+        manifest_dir.mkdir(parents=True, exist_ok=True)
+        manifest_id = uuid.uuid4().hex
+        manifest_path = manifest_dir / (manifest_id + ".json")
+        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        manifest["manifest_id"] = manifest_id
+        manifest["manifest_url"] = "/media/rig_manifests/" + project_id + "/" + manifest_id + ".json"
         return manifest
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
