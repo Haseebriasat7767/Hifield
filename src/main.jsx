@@ -135,6 +135,10 @@ function App() {
   const [performanceLoading, setPerformanceLoading] = useState(false);
   const [performanceError, setPerformanceError] = useState("");
   const [performanceFps, setPerformanceFps] = useState(2);
+  const [rig3DName, setRig3DName] = useState("Hifield Character");
+  const [rig3DManifest, setRig3DManifest] = useState(null);
+  const [rig3DLoading, setRig3DLoading] = useState(false);
+  const [rig3DError, setRig3DError] = useState("");
   const [repairTarget, setRepairTarget] = useState(null);
   const [repairProfileId, setRepairProfileId] = useState("");
   const [repairPrompt, setRepairPrompt] = useState("");
@@ -325,6 +329,21 @@ function App() {
       setRetargetResult(payload); setRetargetPreviewIndex(0); setToast("Reusable 2D animation data created.");
     } catch (error) { setRetargetError(error.message || "Motion retargeting failed."); }
     finally { setRetargetLoading(false); }
+  }
+
+  async function create3DCharacterRig() {
+    if (!activeProjectId) { setRig3DError("Select a saved project first."); return; }
+    setRig3DLoading(true); setRig3DError(""); setRig3DManifest(null);
+    try {
+      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/rigging-3d/create", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ character_name: rig3DName.trim() || "Hifield Character", dimensions: {} })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || "3D rig generation failed.");
+      setRig3DManifest(payload); setToast("Procedural 3D humanoid rig manifest created.");
+    } catch (error) { setRig3DError(error.message || "3D rig generation failed."); }
+    finally { setRig3DLoading(false); }
   }
 
   function prepareShotRepair(frame, comparison) {
@@ -1146,6 +1165,21 @@ function App() {
                     {(reidentification.needs_review||[]).map((item,i)=><article className="supervisor-frame" key={"review-"+item.tracking_id+"-"+item.track_id}><div><b>Unassigned · {item.class_name} #{item.track_id}</b><span>{item.note}</span>{(item.profile_comparisons||[]).slice(0,3).map(p=><small key={p.profile_id}>{p.character_name}: {p.confidence}% · {p.verdict}</small>)}</div></article>)}
                     <a className="text-button" href={apiBase+reidentification.report_url} target="_blank" rel="noreferrer">Open identity report</a>
                     <p className="story-note">{(reidentification.limitations||[]).join(" ")}</p>
+                  </div>}
+                </div>
+                <div className="supervisor-actions rigging-3d-panel">
+                  <div className="eyebrow">HIFIELD 3D CHARACTER RIGGING ENGINE</div>
+                  <h3>Build a reusable humanoid skeleton</h3>
+                  <p className="story-note">Generate a proportion-aware 3D rest-pose rig manifest with a named bone hierarchy, starter joint limits and COCO-17 source-joint mapping.</p>
+                  <label>CHARACTER / RIG NAME<input value={rig3DName} onChange={e=>setRig3DName(e.target.value)} maxLength={120} placeholder="Character name"/></label>
+                  <button className="outline-button" type="button" onClick={create3DCharacterRig} disabled={rig3DLoading||!activeProjectId}>{rig3DLoading?"Building 3D rig...":"Generate 3D humanoid rig"} <ArrowUpRight size={14}/></button>
+                  {rig3DError&&<div className="engine-error">{rig3DError}</div>}
+                  {rig3DManifest&&<div className="supervisor-report">
+                    <div className="supervisor-summary"><div><span>BONES</span><b>{rig3DManifest.bone_count}</b></div><div><span>COORDINATES</span><b>3D / Y-UP</b></div><div><span>FORMAT</span><b>HUMANOID V1</b></div></div>
+                    <p>{rig3DManifest.character_name} · right-handed coordinates · metre units · A-pose approximation.</p>
+                    <div className="rig-bone-list">{(rig3DManifest.bones||[]).map(bone=><span key={bone.name}>{bone.name} <small>{bone.kind}</small></span>)}</div>
+                    <div className="animation-export-links"><a className="text-button" href={apiBase+rig3DManifest.manifest_url} target="_blank" rel="noreferrer">Download 3D rig manifest JSON</a><a className="text-button" href="https://raw.githubusercontent.com/Haseebriasat7767/Hifield/main/engine/tools/hifield_blender_rig_import.py" target="_blank" rel="noreferrer">Get Blender 3D rig importer</a></div>
+                    <p className="story-note">{(rig3DManifest.limitations||[]).join(" ")}</p>
                   </div>}
                 </div>
                 <div className="supervisor-actions performance-engine-panel">
