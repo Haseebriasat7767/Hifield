@@ -137,3 +137,16 @@ def list_video_continuity_scans(project_id):
             raise FileNotFoundError("Project not found.")
         rows=db.execute("SELECT * FROM video_continuity_scans WHERE project_id=? ORDER BY created_at DESC LIMIT 50",(project_id,)).fetchall()
     return [{**dict(row),"report":json.loads(row["report"])} for row in rows]
+
+
+def get_video_continuity_scan(project_id, scan_id):
+    with _db() as db:
+        row = db.execute(
+            "SELECT * FROM video_continuity_scans WHERE project_id=? AND scan_id=?",
+            (project_id, scan_id)
+        ).fetchone()
+    if row is None:
+        raise FileNotFoundError("Video continuity scan not found for this project.")
+    item = dict(row)
+    item["report"] = json.loads(item["report"])
+    return item
