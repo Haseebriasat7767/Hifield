@@ -144,7 +144,8 @@ function App() {
     } catch (error) { setWorldError(error.message || "Could not generate the world bible."); }
     finally { setWorldLoading(false); }
   }
-\n  function createProject(e) {
+
+  function createProject(e) {
     e.preventDefault();
     if (!projectTitle.trim()) return;
     const next = { id: Date.now(), title: projectTitle.trim(), genre: genre.toUpperCase(), updated: "Created just now", progress: 5, status: "New project", logline: logline.trim(), tone: "green", initials: projectTitle.trim().split(/\s+/).map(w => w[0]).slice(0,2).join("").toUpperCase() };
