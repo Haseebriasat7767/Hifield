@@ -41,7 +41,7 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - FFmpeg assembles video and still-image clips into H.264 MP4, normalizes frame size/rate, supports cross-dissolve, fade-through-black and dip-to-white transitions, burns clip subtitle text where FFmpeg has libass support, and mixes voice clips with volume, delay and fade controls.
 - Render output is saved under `engine/generated/renders` and served at `/media/renders/{job_id}.mp4`.
 - Configure FFmpeg and worker settings with `HIFIELD_FFMPEG_PATH`, `HIFIELD_RENDER_TIMEOUT`, `HIFIELD_RENDER_MAX_WORKERS`, `HIFIELD_RENDER_PRESET` and `HIFIELD_RENDER_CRF` in `engine/.env`.
-- Install FFmpeg with libass support on the engine host. This first worker uses in-process threads and JSON job files; use a durable queue/database and isolated workers for production. Original audio embedded in source video is not yet mixed, and the current browser editor still uses localStorage for its timeline.
+- Install FFmpeg with libass support on the engine host (Ubuntu/Debian: `sudo apt-get update && sudo apt-get install -y ffmpeg libass-dev`). Verify with `ffmpeg -version` before starting the API. This first worker uses in-process threads and JSON job files; use a durable queue/database and isolated workers for production. Original audio embedded in source video is not yet mixed, and the current browser editor still uses localStorage for its timeline.
 - Rendering is not claimed as live-tested in this repository environment.
 
 ### Film Editor (editable timeline foundation)
@@ -164,7 +164,7 @@ If no model key and model name are configured, the API returns a clear configura
 6. Director's Workbench connected to shot design and storyboard prompt generation; shot design and storyboard prompt generation implemented; first live still-image adapter added in Media Lab
 7. Media Lab image generation and Video Lab async job adapter — implemented initial slices; provider-specific model compatibility must be configured
 8. Voice Studio speech synthesis — initial adapter and MP3 asset library implemented
-9. Soundstage — scene-aware sound design plan and cue board implemented; music/SFX rendering and audio mixing remain next
+9. Soundstage — scene-aware sound design plan and cue board implemented; standalone music/SFX generation adapters remain next
 10. Production queue, retries and progress events
 11. Film Editor timeline and EDL export — initial browser-local editing foundation implemented; FFmpeg rendering, compositing and final audio mix remain next
 12. Production render queue, retries, progress events and FFmpeg workers\n13. Authentication, collaboration, billing, usage metering and deployment hardening
