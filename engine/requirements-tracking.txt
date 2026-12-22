@@ -1,0 +1,4 @@
+# Optional dependencies for Hifield's local object-tracking engine.
+# Install separately from engine/requirements.txt; PyTorch/model weights can be large.
+opencv-python-headless>=4.9,<5
+ultralytics>=8.3,<9
