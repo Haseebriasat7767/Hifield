@@ -159,3 +159,17 @@ class CharacterPerformanceDirectorRequest(BaseModel):
     fps: Literal[12, 24, 30] = 24
     acting_intensity: float = Field(default=0.7, ge=0.25, le=1.5)
     performance_style: Literal["conversational", "confident", "restrained", "emphatic", "storytelling"] = "conversational"
+
+
+class ActionSegment(BaseModel):
+    action: Literal["idle", "walk", "run", "stop", "turn", "sit", "stand", "reach", "point", "wave"] = "idle"
+    duration_seconds: float = Field(default=2.0, ge=0.25, le=30)
+    intensity: float = Field(default=0.8, ge=0, le=1.5)
+    angle_degrees: float = Field(default=90, ge=-180, le=180)
+    distance_metres: float = Field(default=1.0, ge=-5, le=5)
+
+
+class ActionBlockingRequest(BaseModel):
+    character_name: str = Field(default="Hifield Character", min_length=1, max_length=120)
+    fps: Literal[12, 24, 30] = 24
+    segments: list[ActionSegment] = Field(min_length=1, max_length=12)
