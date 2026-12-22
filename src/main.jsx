@@ -128,6 +128,9 @@ function App() {
   const [motionTrackingLoading, setMotionTrackingLoading] = useState(false);
   const [motionTrackingError, setMotionTrackingError] = useState("");
   const [motionTrackingFps, setMotionTrackingFps] = useState(2);
+  const [reidentification, setReidentification] = useState(null);
+  const [reidentificationLoading, setReidentificationLoading] = useState(false);
+  const [reidentificationError, setReidentificationError] = useState("");
   const [repairTarget, setRepairTarget] = useState(null);
   const [repairProfileId, setRepairProfileId] = useState("");
   const [repairPrompt, setRepairPrompt] = useState("");
@@ -274,6 +277,19 @@ function App() {
       setToast("Motion tracking report saved.");
     } catch (error) { setMotionTrackingError(error.message || "Motion tracking failed."); }
     finally { setMotionTrackingLoading(false); }
+  }
+
+  async function runCharacterReidentification() {
+    if (!activeProjectId) { setReidentificationError("Select a saved project first."); return; }
+    setReidentificationLoading(true); setReidentificationError(""); setReidentification(null);
+    try {
+      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/character-reidentification/run", { method: "POST" });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || "Character re-identification failed.");
+      setReidentification(payload);
+      setToast("Cross-shot identity report generated.");
+    } catch (error) { setReidentificationError(error.message || "Character re-identification failed."); }
+    finally { setReidentificationLoading(false); }
   }
 
   function prepareShotRepair(frame, comparison) {
@@ -1083,6 +1099,20 @@ function App() {
                   {(motionTracking.tracks||[]).map(track=><article className="supervisor-frame" key={track.track_id}><div><b>{track.class_name} · Track #{track.track_id}</b><span>{track.summary.first_seen_seconds.toFixed(1)}s–{track.summary.last_seen_seconds.toFixed(1)}s · {track.summary.observations} observations</span><small>Screen displacement: X {track.summary.net_displacement_normalized[0]} · Y {track.summary.net_displacement_normalized[1]}</small><small>First box: {track.summary.first_bbox.join(", ")}</small><small>Last box: {track.summary.last_bbox.join(", ")}</small></div></article>)}
                   <a className="text-button" href={apiBase+motionTracking.report_url} target="_blank" rel="noreferrer">Open saved tracking JSON report</a><p className="story-note">{(motionTracking.limitations||[]).join(" ")}</p>
                 </div>}
+                <div className="supervisor-actions reidentification-panel">
+                  <div className="eyebrow">CROSS-SHOT CHARACTER RE-IDENTIFICATION</div>
+                  <h3>Link tracked subjects to canonical characters</h3>
+                  <p className="story-note">Compares representative crops from saved tracking reports against approved character identity profiles. Run tracking on each shot or clip first.</p>
+                  <button className="outline-button" type="button" onClick={runCharacterReidentification} disabled={reidentificationLoading||!activeProjectId}><Users size={15}/>{reidentificationLoading?"Comparing character references...":"Identify characters across shots"} <ArrowUpRight size={14}/></button>
+                  {reidentificationError&&<div className="engine-error">{reidentificationError}</div>}
+                  {reidentification&&<div className="supervisor-report">
+                    <div className="supervisor-summary"><div><span>TRACKS CHECKED</span><b>{reidentification.tracks_considered}</b></div><div><span>LIKELY LINKS</span><b>{reidentification.assignments?.length||0}</b></div><div><span>NEEDS REVIEW</span><b>{reidentification.needs_review?.length||0}</b></div></div>
+                    {(reidentification.assignments||[]).map((item,i)=><article className="supervisor-frame" key={item.tracking_id+"-"+item.track_id}><div><b>{item.assigned_character} · {item.class_name} #{item.track_id}</b><span>{item.confidence}% match · {item.first_seen_seconds}s–{item.last_seen_seconds}s</span><small>Source tracking run: {item.tracking_id}</small><small>{item.note||"Suggested link — human approval required."}</small></div></article>)}
+                    {(reidentification.needs_review||[]).map((item,i)=><article className="supervisor-frame" key={"review-"+item.tracking_id+"-"+item.track_id}><div><b>Unassigned · {item.class_name} #{item.track_id}</b><span>{item.note}</span>{(item.profile_comparisons||[]).slice(0,3).map(p=><small key={p.profile_id}>{p.character_name}: {p.confidence}% · {p.verdict}</small>)}</div></article>)}
+                    <a className="text-button" href={apiBase+reidentification.report_url} target="_blank" rel="noreferrer">Open identity report</a>
+                    <p className="story-note">{(reidentification.limitations||[]).join(" ")}</p>
+                  </div>}
+                </div>
                 <p className="story-note">Install optional backend dependencies: <code>pip install -r engine/requirements-tracking.txt</code>. First use may download YOLO model weights.</p>
               </div>
               {temporalAnalysis&&<div className="supervisor-report temporal-report">
