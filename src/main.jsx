@@ -1133,6 +1133,25 @@ function App() {
                     <p className="story-note">{(reidentification.limitations||[]).join(" ")}</p>
                   </div>}
                 </div>
+                <div className="supervisor-actions performance-engine-panel">
+                  <div className="eyebrow">CHARACTER PERFORMANCE ENGINE</div>
+                  <h3>Analyze pose, gestures & visible expression</h3>
+                  <p className="story-note">Samples body keypoints, joint angles, gesture cues and screen-space movement. Facial annotations describe visible features only.</p>
+                  <label>PERFORMANCE SAMPLING<select value={performanceFps} onChange={e=>setPerformanceFps(Number(e.target.value))}><option value={1}>1 sample / second</option><option value={2}>2 samples / second</option><option value={3}>3 samples / second</option><option value={5}>5 samples / second</option></select></label>
+                  <button className="outline-button" type="button" onClick={runCharacterPerformance} disabled={performanceLoading||!continuityVideoUrl.trim()||!activeProjectId}><Activity size={15}/>{performanceLoading?"Analyzing performance...":"Analyze character performance"} <ArrowUpRight size={14}/></button>
+                  {performanceError&&<div className="engine-error">{performanceError}</div>}
+                  {performanceReport&&<div className="supervisor-report">
+                    <div className="supervisor-summary"><div><span>FRAMES</span><b>{performanceReport.frames_analyzed}</b></div><div><span>PEOPLE DETECTED</span><b>{performanceReport.summary.total_person_detections}</b></div><div><span>GESTURE CUES</span><b>{performanceReport.summary.visible_gesture_labels.length}</b></div></div>
+                    <p>Pose model: {performanceReport.pose_model} · {performanceReport.sampling_fps} samples/sec · {performanceReport.duration_seconds}s</p>
+                    {(performanceReport.frames||[]).map((frame,index)=><article className="supervisor-frame" key={index}><div><b>{frame.time_seconds.toFixed(2)}s · {frame.people_detected} subject(s)</b>
+                      {frame.people.map(person=><div key={person.person_index}><span>Subject {person.person_index+1} · {person.gestures.length?person.gestures.join(", "):"No heuristic gesture detected"}</span><small>Joint angles: {Object.entries(person.joint_angles_degrees).filter(([,v])=>v!==null).map(([k,v])=>k+" "+v+"°").join(" · ")||"Insufficient keypoints"}</small><small>Torso lean: {person.torso_lean_degrees===null?"Unknown":person.torso_lean_degrees+"°"} · Screen displacement: {person.screen_displacement_since_previous?person.screen_displacement_since_previous.join(", "):"First observation"}</small></div>)}
+                      {frame.visible_facial_cues&&<small>Visible face cues: {frame.visible_facial_cues.status==="analyzed"?(frame.visible_facial_cues.visible_cues||[]).join(", ")||"No clear cues":frame.visible_facial_cues.note||"Not analyzed"}</small>}
+                    </div></article>)}
+                    <a className="text-button" href={apiBase+performanceReport.report_url} target="_blank" rel="noreferrer">Open performance JSON report</a>
+                    <p className="story-note">{(performanceReport.limitations||[]).join(" ")}</p>
+                  </div>}
+                  <p className="story-note">Uses optional Ultralytics pose weights configured by <code>HIFIELD_POSE_MODEL</code>. Facial cues need a configured vision provider.</p>
+                </div>
                 <p className="story-note">Install optional backend dependencies: <code>pip install -r engine/requirements-tracking.txt</code>. First use may download YOLO model weights.</p>
               </div>
               {temporalAnalysis&&<div className="supervisor-report temporal-report">
