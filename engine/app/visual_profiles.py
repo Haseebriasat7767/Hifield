@@ -1,6 +1,7 @@
 """Project-scoped visual identity profiles and comparison history."""
 import json, sqlite3, time, uuid
 from pathlib import Path
+from contextlib import contextmanager
 from .config import settings
 from .visual_consistency import _resolve_media
 
@@ -8,12 +9,17 @@ DB_PATH=(Path(__file__).resolve().parent.parent / settings.project_db).resolve()
 
 class VisualProfileError(ValueError): pass
 
+@contextmanager
 def _db():
     conn=sqlite3.connect(str(DB_PATH),timeout=30)
     conn.row_factory=sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
     conn.execute("PRAGMA busy_timeout=30000")
-    return conn
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
 
 def initialize_visual_profiles():
     with _db() as db:
@@ -64,12 +70,10 @@ def update_visual_profile(project_id,profile_id,payload):
     fields={k:v for k,v in payload.items() if k in allowed and v is not None}
     if "reference_image_url" in fields: _resolve_media(fields["reference_image_url"])
     if "visual_attributes" in fields: fields["visual_attributes"]=json.dumps(fields["visual_attributes"])
-    fields["version_increment"]=None
     with _db() as db:
         row=db.execute("SELECT * FROM visual_identity_profiles WHERE project_id=? AND profile_id=?",(project_id,profile_id)).fetchone()
         if row is None: raise FileNotFoundError("Visual identity profile not found.")
         if not fields: return _profile(row)
-        fields.pop("version_increment")
         assignments=", ".join(f"{k}=?" for k in fields)
         db.execute(f"UPDATE visual_identity_profiles SET {assignments},version=version+1,updated_at=? WHERE project_id=? AND profile_id=?",
           [*fields.values(),time.time(),project_id,profile_id])
