@@ -13,7 +13,7 @@ from .providers import EngineConfigurationError, ModelProviderError
 from .workflows import run_studio_task
 from .render import submit_render, get_render_status, retry_render, start_render_worker, RenderError
 from .render_schemas import RenderRequest
-from .projects import initialize_projects, create_project, list_projects, get_project, update_project, delete_project, add_asset, list_assets
+from .projects import initialize_projects, create_project, list_projects, get_project, update_project, delete_project, add_asset, list_assets, get_workspace, save_workspace
 from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate
 
 app = FastAPI(
@@ -208,5 +208,22 @@ def create_project_asset(project_id: str, request: ProjectAssetCreate):
 def get_project_assets(project_id: str):
     try:
         return list_assets(project_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+
+
+@app.get("/api/v1/projects/{project_id}/workspace")
+def read_project_workspace(project_id: str):
+    try:
+        return {"project_id": project_id, "workspace": get_workspace(project_id)}
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+
+
+@app.put("/api/v1/projects/{project_id}/workspace")
+def write_project_workspace(project_id: str, workspace: dict):
+    try:
+        project = save_workspace(project_id, workspace)
+        return {"project_id": project_id, "updated_at": project["updated_at"], "saved": True}
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Project not found.") from exc
