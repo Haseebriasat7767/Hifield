@@ -53,6 +53,8 @@ def health():
         "provider_configured": bool(settings.api_key and settings.model),
         "image_provider_configured": bool(settings.api_key and settings.image_model),
         "video_provider_configured": bool(settings.video_api_key and settings.video_model),
+        "video_repair_provider_configured": bool(settings.video_api_key and settings.video_repair_model == "kwaivgi/kling-v3-omni-video" and settings.public_base_url.startswith("https://")),
+        "video_repair_model": settings.video_repair_model,
         "audio_provider_configured": bool(settings.api_key and settings.audio_model),
         "render_engine": "ffmpeg",
         "ffmpeg_configured": __import__("shutil").which(settings.ffmpeg_path) is not None or Path(settings.ffmpeg_path).is_file(),
@@ -426,6 +428,8 @@ def create_shot_repair(project_id: str, request: ShotRepairRequest):
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except VideoProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except VideoContinuityError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.post("/api/v1/projects/{project_id}/shot-repairs/evaluate")
