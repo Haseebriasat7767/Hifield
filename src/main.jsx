@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  Activity, ArrowUpRight, Bell, BookOpen, Check, ChevronDown, Clapperboard, ImagePlus,
+  Activity, ArrowUpRight, Bell, BookOpen, Check, ChevronDown, Clapperboard, ImagePlus, Music,
   Clock3, Command, Film, FolderOpen, Gauge, Headphones, HelpCircle, Layers3, Video,
   Menu, MoreHorizontal, Plus, Search, Settings2, Sparkles, Users, WandSparkles,
   X, Zap
@@ -28,6 +28,7 @@ const navGroups = [
     { name: "Media lab", icon: ImagePlus },
     { name: "Video lab", icon: Video },
     { name: "Voice studio", icon: Headphones },
+    { name: "Soundstage", icon: Music },
     { name: "Clip editor", icon: Clapperboard },
     { name: "Film editor", icon: Film },
     { name: "Assets library", icon: FolderOpen }
@@ -128,6 +129,15 @@ function App() {
   const [speechError,setSpeechError]=useState("");
   const [voiceAssets,setVoiceAssets]=useState(()=>{try{return JSON.parse(localStorage.getItem("hifield-voice-assets"))||[]}catch{return[]}});
   useEffect(()=>{try{localStorage.setItem("hifield-voice-assets",JSON.stringify(voiceAssets))}catch{}},[voiceAssets]);
+  const [soundMood,setSoundMood]=useState("Cinematic, organic, emotionally restrained");
+  const [soundFocus,setSoundFocus]=useState("Full film soundscape");
+  const [soundResult,setSoundResult]=useState(()=>{try{return JSON.parse(localStorage.getItem("hifield-sound-plan"))||null}catch{return null}});
+  const [soundLoading,setSoundLoading]=useState(false);
+  const [soundError,setSoundError]=useState("");
+  const [soundCues,setSoundCues]=useState(()=>{try{return JSON.parse(localStorage.getItem("hifield-sound-cues"))||[]}catch{return[]}});
+  useEffect(()=>{try{localStorage.setItem("hifield-sound-plan",JSON.stringify(soundResult))}catch{}},[soundResult]);
+  useEffect(()=>{try{localStorage.setItem("hifield-sound-cues",JSON.stringify(soundCues))}catch{}},[soundCues]);
+
 
   const filtered = useMemo(() => projects.filter(p => p.title.toLowerCase().includes(query.toLowerCase())), [projects, query]);
 
@@ -302,6 +312,25 @@ function App() {
       setVoiceAssets(prev=>[asset,...prev]);setToast("Voice performance generated.");
     }catch(err){setSpeechError(err.message||"Could not generate speech.");}
     finally{setSpeechLoading(false);}
+  }
+
+
+  async function generateSoundPlan(e){
+    e.preventDefault();setSoundLoading(true);setSoundError("");
+    try{
+      const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\/$/,"");
+      const selectedScenes=sceneResult?.scenes?.length?sceneResult:scenes[0]?.content||null;
+      const selectedShots=shotResult?.shots?.length?shotResult:shotPlans[0]?.content||null;
+      const brief={premise:storyPremise.trim()||engineResult?.logline||engineResult?.working_title||"An original cinematic story.",genre:storyGenre,format:storyFormat,tone:storyTone,target_audience:"General audience",language:"English",duration_minutes:storyFormat==="Short film"?15:100,creative_constraints:["Create original music and sound concepts. Do not imitate named artists, composers or existing film scores.","Make cues editorially useful and tied to supplied scenes."]};
+      const context={sound_design_direction:soundMood,scope:soundFocus,approved_scenes:selectedScenes,approved_shot_design:selectedShots,character_voice_profiles:characters.map(c=>c.content||c),available_voice_assets:voiceAssets.map(a=>({id:a.id,voice:a.voice,text:a.text,format:a.format})),output_requirements:["Create a cue sheet with scene number, cue type (music, ambience, foley, sfx or silence), detailed original description, in/out points, intensity and mix notes.","Include recurring sonic motifs, instrumentation/palette, ambience layers, foley details, transitions and dialogue priority.","Provide separate original music-generation prompts and sound-effect-generation prompts when relevant.","Use cue identifiers that are unique and stable. Do not claim audio files were generated."]};
+      const response=await fetch(base+"/api/v1/studio/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({task:"sound_plan",brief,context})});
+      const payload=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(payload.detail||"Sound plan failed ("+response.status+").");
+      const content=payload.content||{};
+      const cues=(content.sound_cues||[]).map((cue,i)=>({...cue,id:cue.cue_id||"CUE-"+String(i+1).padStart(3,"0"),approved:false}));
+      setSoundResult(content);setSoundCues(cues);setToast("Sound design plan generated.");
+    }catch(err){setSoundError(err.message||"Could not generate sound plan.");}
+    finally{setSoundLoading(false);}
   }
 
   function createProject(e) {
@@ -572,6 +601,26 @@ function App() {
               </form>
               <div className="media-gallery"><div className="story-preview-top"><div><div className="eyebrow">VOICE ASSET LIBRARY</div><h3>Generated performances</h3></div><span className="preview-number">{String(voiceAssets.length).padStart(2,"0")}</span></div>
                 {voiceAssets.length?<div className="voice-take-list">{voiceAssets.map(asset=><article className="voice-take-card" key={asset.id}><div className="video-job-head"><span className="job-state succeeded">{asset.voice} · MP3</span><span className="voice-char-count">{asset.characters} chars</span></div><p>{asset.text}</p><audio controls preload="none" src={asset.url}/><div className="voice-take-actions"><button className="text-button" type="button" onClick={()=>{navigator.clipboard?.writeText(asset.url);setToast("Audio URL copied.")}}>Copy audio URL</button><button className="text-button character-remove" type="button" onClick={()=>setVoiceAssets(prev=>prev.filter(item=>item.id!==asset.id))}>Remove</button></div></article>)}</div>:<div className="story-placeholder"><div className="placeholder-mark"><Headphones size={24}/></div><p>Your generated dialogue, character reads and narration will appear here with playable MP3 takes.</p><span>NO VOICE TAKES YET</span></div>}
+              </div>
+            </div>
+          </section>
+
+          : active === "Soundstage" ? <section className="sound-workspace">
+            <div className="story-intro"><div><div className="eyebrow">10 / SOUND & MUSIC PRODUCTION</div><h2>Design the sound of your film.</h2><p>Build an original sonic identity, plan score and sound effects, and organize every cue against approved scenes and shots.</p></div><div className="story-orb"><Music size={32}/></div></div>
+            <div className="media-layout">
+              <form className="story-form" onSubmit={generateSoundPlan}>
+                <div className="story-form-heading"><span>SOUND DESIGN BRIEF</span><span className="draft-pill">AI CUE SHEET</span></div>
+                <label>PRODUCTION SCOPE<select value={soundFocus} onChange={e=>setSoundFocus(e.target.value)}><option>Full film soundscape</option><option>Original score and music cues</option><option>Sound effects and foley</option><option>Atmosphere and environmental sound</option><option>Trailer sound design</option></select></label>
+                <label>SONIC DIRECTION<textarea rows={5} value={soundMood} onChange={e=>setSoundMood(e.target.value)} placeholder="Describe the emotional and sonic identity: instrumentation, textures, rhythm, silence, acoustic character..."/></label>
+                <div className="sound-input-context"><div><Check size={13}/> {sceneResult?.scenes?.length||scenes[0]?.content?.scenes?.length||0} scene breakdown items available</div><div><Check size={13}/> {shotResult?.shots?.length||shotPlans[0]?.content?.shots?.length||0} designed shots available</div><div><Check size={13}/> {voiceAssets.length} voice takes available</div></div>
+                <button className="primary-button story-submit" type="submit" disabled={soundLoading}><Music size={16}/>{soundLoading?"Composing sound plan...":"Generate sound plan"}<ArrowUpRight size={15}/></button>
+                {soundError&&<div className="engine-error">{soundError}</div>}
+                <p className="story-note">Uses Hifield's existing sound-plan creative workflow. It generates production instructions and original music/SFX prompts, not finished audio files. Music and sound rendering adapters will connect in a later phase.</p>
+              </form>
+              <div className="media-gallery"><div className="story-preview-top"><div><div className="eyebrow">DIRECTOR'S SOUND MAP</div><h3>Sound cue board</h3></div><span className="preview-number">{String(soundCues.length).padStart(2,"0")}</span></div>
+                {soundResult?<><div className="sound-mix-notes"><b>Recurring sonic motifs</b><p>{(soundResult.recurring_motifs||[]).join(" · ")||"No recurring motifs supplied."}</p><b>Mix strategy</b><p>{(soundResult.mix_strategy||[]).join(" · ")||"No mix notes supplied."}</p></div>
+                <div className="sound-cue-list">{soundCues.map((cue,i)=><article className={"sound-cue-card "+(cue.approved?"cue-approved":"")} key={cue.id}><div className="sound-cue-head"><span>{cue.id} · SCENE {cue.scene_number??"—"}</span><label className="cue-approve"><input type="checkbox" checked={!!cue.approved} onChange={e=>setSoundCues(prev=>prev.map((item,index)=>index===i?{...item,approved:e.target.checked}:item))}/> Approved</label></div><div className="sound-cue-type">{cue.cue_type||"sound cue"}</div><h4>{cue.description}</h4><div className="shot-specs"><div><small>IN / OUT</small><span>{cue.in_point||"TBD"} → {cue.out_point||"TBD"}</span></div><div><small>INTENSITY</small><span>{cue.intensity||"Not specified"}</span></div></div>{cue.mix_notes&&<p>{cue.mix_notes}</p>}</article>)}</div>
+                <div className="sound-export-row"><button type="button" className="outline-button" onClick={()=>{navigator.clipboard?.writeText(JSON.stringify({sound_plan:soundResult,cues:soundCues},null,2));setToast("Sound plan copied.")}}>Copy cue sheet <ArrowUpRight size={13}/></button><button type="button" className="outline-button" onClick={()=>{const blob=new Blob([JSON.stringify({sound_plan:soundResult,cues:soundCues},null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="hifield-sound-plan.json";a.click();URL.revokeObjectURL(url)}}>Export JSON</button></div></>:<div className="story-placeholder"><div className="placeholder-mark"><Music size={24}/></div><p>Generate a sound plan to create scene-linked music, ambience, foley, effects and silence cues.</p><span>NO SOUND PLAN YET</span></div>}
               </div>
             </div>
           </section>
