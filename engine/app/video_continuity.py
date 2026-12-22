@@ -113,6 +113,8 @@ def prepare_repair_references(video_url, timestamp, profile_id, profile_referenc
     """Extract a short editable source segment plus boundary stills for Kling Omni."""
     source = _video_path(video_url)
     duration = _duration(source)
+    if duration < 3.0:
+        raise VideoContinuityError("Kling Omni base-video editing requires at least 3 seconds of source footage.")
     clip_duration = min(8.0, duration)
     start = max(0.0, min(float(timestamp) - clip_duration / 2, duration - clip_duration))
     end = start + clip_duration
