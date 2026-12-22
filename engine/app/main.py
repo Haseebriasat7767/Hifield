@@ -20,6 +20,7 @@ from .visual_consistency import compare_visuals, VisualComparisonError
 from .video_continuity import scan_video, VideoContinuityError, prepare_repair_references, evaluate_replacement_video
 from .temporal_continuity import evaluate_temporal_continuity
 from .motion_tracking import track_video_motion, list_motion_tracking_reports, MotionTrackingUnavailable
+from .character_reidentification import reidentify_project_tracks
 from .visual_profiles import initialize_visual_profiles, list_visual_profiles, create_visual_profile, get_visual_profile, update_visual_profile, delete_visual_profile, save_visual_check, list_visual_checks, VisualProfileError, visual_identity_context, save_video_continuity_scan, list_video_continuity_scans, get_video_continuity_scan
 
 app = FastAPI(
@@ -495,3 +496,13 @@ def get_project_motion_tracking_reports(project_id: str):
         return list_motion_tracking_reports(project_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/projects/{project_id}/character-reidentification/run")
+def run_character_reidentification(project_id: str):
+    try:
+        return reidentify_project_tracks(project_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
