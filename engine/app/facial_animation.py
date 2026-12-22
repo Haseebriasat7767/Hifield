@@ -99,7 +99,7 @@ def generate_facial_animation(project_id: str, character_name: str, dialogue: st
         keyframes.append({
             "frame":frame,"time_seconds":round(sec,4),"viseme":vis,
             "channels":{
-                **mouth,"smile":smile,"brow_raise":brow,
+                **mouth,"smile":max(0.0,smile),"frown":max(0.0,-smile),"brow_raise":brow,
                 "blink.L":blink,"blink.R":blink,
             }
         })
