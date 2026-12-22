@@ -83,6 +83,13 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - API: `GET/POST /api/v1/projects/{project_id}/visual-profiles`, `PATCH/DELETE /api/v1/projects/{project_id}/visual-profiles/{profile_id}`, `POST /api/v1/projects/{project_id}/visual-profiles/{profile_id}/compare`, and `GET /api/v1/projects/{project_id}/visual-checks`.
 - This is a reference-management and low-level image-comparison workflow, not semantic face recognition, automated costume segmentation or frame-by-frame video identity tracking. Candidate frames must currently be supplied as local image assets.
 
+### Automatic Video Continuity Supervisor (sampled-frame screening)
+- `POST /api/v1/projects/{project_id}/video-continuity/scan` accepts a local completed video URL, sample interval (1–30 seconds) and similarity threshold. FFprobe reads duration; FFmpeg extracts up to 30 representative JPEG frames from videos up to 15 minutes / 2 GB.
+- Each sampled frame is compared against every active project visual identity profile using the existing perceptual-hash and coarse RGB histogram screening method. The report includes frame timestamps, extracted frame URLs, per-profile scores, flagged comparisons and limitations.
+- Scan reports are persisted in the project SQLite database. `GET /api/v1/projects/{project_id}/video-continuity/scans` returns the latest 50 reports.
+- Requires FFmpeg and ffprobe installed on the backend host and available on PATH (or configured via `HIFIELD_FFMPEG_PATH`).
+- This is sampled-frame low-level similarity screening, not semantic face/object recognition or confirmed identity tracking. It can produce false flags and false reassurance; unsampled moments can be missed. Human review remains required. It does not automatically regenerate shots or modify canon.
+
 ### Hifield Engine API (new foundation)
 - Python + FastAPI service in `engine/`
 - Provider-independent adapter boundary (currently an OpenAI-compatible chat API adapter)
