@@ -379,3 +379,12 @@ The project API now exposes `POST /api/v1/projects/{project_id}/action-blocking/
 The Blender bridge is `engine/tools/hifield_blender_action_blocking.py`. Select a compatible Hifield humanoid armature and run `blender --background --python engine/tools/hifield_blender_action_blocking.py -- action_track.json`. It inserts armature-object root motion and matching pose-bone rotation keyframes, and reports which channels were applied.
 
 This is a deterministic procedural blocking foundation, not production locomotion or a physics/IK system. Walking and running use simplified cyclic limb poses and linear root travel; there is no foot locking, terrain adaptation, collision avoidance, balance solver or chair-contact solution. Sit/stand poses are approximations. Local bone axes may need calibration for reconstructed or third-party rigs. Each API request creates one actor track; multi-character staging and interaction choreography require separate actor tracks and manual scene coordination. Blender runtime and visual quality have not been validated in this environment.
+
+
+### Multi-Character Choreography Engine
+
+The project API exposes `POST /api/v1/projects/{project_id}/choreography/generate`. It accepts two to four named actors, initial stage coordinates and facing directions, per-actor action sequences, timed dialogue cues and a camera shot preset. The result stores synchronized actor tracks, dialogue speaker/listener state, gaze targets, interaction event timestamps and camera-framing hints. Camera presets include two-shot, wide, medium, close-up and over-shoulder; focal length and camera distance are bounded inputs.
+
+The Blender bridge is `engine/tools/hifield_blender_choreography.py`. Select one actor armature and run the importer once per actor, passing the matching name with `--actor "Character Name"`. All actor tracks share the same FPS and timeline origin. Review stage positions, local bone axes, eyelines and timing in the scene.
+
+This milestone coordinates separate actor tracks and dialogue timing, but does not solve collisions, shared IK, hand contact, physically grounded interaction, facial lip-sync, automatic camera movement or live camera projection. Camera output is staging guidance based on initial actor positions, not a rendered camera solution. Actions within each actor track currently play sequentially. Human review and manual scene calibration are required.
