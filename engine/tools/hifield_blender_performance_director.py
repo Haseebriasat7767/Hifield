@@ -1,10 +1,24 @@
-"""Apply Hifield Character Performance Director curves to a Hifield humanoid rig.
+"""Apply Hifield full-body performance curves to a Hifield humanoid rig.
 
 Usage:
   blender character.blend --background --python hifield_blender_performance_director.py -- performance_director.json
+
+Missing rig bones are reported. Curves are additive to the imported rest pose.
 """
-import bpy, json, math, sys
+import bpy, json, sys
 from pathlib import Path
+
+CHANNEL_MAP = {
+    "head_pitch": ("head", 0, 1.0), "head_yaw": ("head", 2, 1.0),
+    "spine_pitch": ("spine", 0, 1.0), "spine_sway": ("spine", 2, 1.0),
+    "pelvis_sway": ("pelvis", 2, 1.0), "hip_shift": ("pelvis", 0, 1.0),
+    "clavicle_lift.L": ("clavicle.L", 0, 1.0), "clavicle_lift.R": ("clavicle.R", 0, 1.0),
+    "upper_arm_swing.L": ("upper_arm.L", 2, 1.0), "upper_arm_swing.R": ("upper_arm.R", 2, 1.0),
+    "elbow_bend.L": ("forearm.L", 0, 1.0), "elbow_bend.R": ("forearm.R", 0, 1.0),
+    "wrist_turn.L": ("hand.L", 2, 1.0), "wrist_turn.R": ("hand.R", 2, 1.0),
+    "knee_bend.L": ("shin.L", 0, 1.0), "knee_bend.R": ("shin.R", 0, 1.0),
+    "foot_roll.L": ("foot.L", 0, 1.0), "foot_roll.R": ("foot.R", 0, 1.0),
+}
 
 def main():
     args=sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
@@ -13,53 +27,38 @@ def main():
     if data.get("format")!="hifield_character_performance_director_v1":
         raise SystemExit("Unsupported Hifield performance director format.")
     scene=bpy.context.scene
-    fps=int(data.get("fps",24))
-    scene.render.fps=fps
+    scene.render.fps=int(data.get("fps",24))
     scene.frame_start=0
     scene.frame_end=max(1,int(data.get("keyframe_count",1))-1)
     rigs=[obj for obj in bpy.data.objects if obj.type=="ARMATURE"]
-    if not rigs: raise SystemExit("No Hifield humanoid armature found in the Blender scene.")
+    if not rigs: raise SystemExit("No humanoid armature found in the Blender scene.")
     arm=next((obj for obj in rigs if "Hifield" in obj.name),rigs[0])
-    mapping={"head_pitch":("head",0),"head_yaw":("head",2)}
-    found=set()
-    missing=set()
-    base_rotations={
-        name:tuple(arm.pose.bones[name].rotation_euler)
-        for name in ("head","upper_arm.L","upper_arm.R")
-        if arm.pose.bones.get(name)
-    }
+    base_rotations={}
+    for bone_name,_,_ in CHANNEL_MAP.values():
+        bone=arm.pose.bones.get(bone_name)
+        if bone and bone_name not in base_rotations:
+            bone.rotation_mode="XYZ"
+            base_rotations[bone_name]=tuple(bone.rotation_euler)
+    missing_bones=sorted({bone for bone,_,_ in CHANNEL_MAP.values() if arm.pose.bones.get(bone) is None})
+    applied=set()
     for item in data.get("keyframes",[]):
         frame=int(item["frame"])
         channels=item.get("channels",{})
-        for channel,(bone_name,axis) in mapping.items():
+        for channel,(bone_name,axis,gain) in CHANNEL_MAP.items():
             bone=arm.pose.bones.get(bone_name)
-            if bone is None:
-                missing.add(bone_name)
-                continue
-            bone.rotation_mode="XYZ"
-            angles=list(base_rotations.get(bone_name,(0.0,0.0,0.0)))
-            angles[axis]+=float(channels.get(channel,0.0))
-            bone.rotation_euler=angles
+            if bone is None: continue
+            values=list(base_rotations[bone_name])
+            values[axis]+=float(channels.get(channel,0.0))*gain
+            bone.rotation_euler=values
             bone.keyframe_insert(data_path="rotation_euler",frame=frame)
-            found.add(channel)
-        intensity=max(0.0,min(1.0,float(channels.get("gesture_intensity",0.0))))
-        for bone_name,sign in (("upper_arm.L",1.0),("upper_arm.R",-1.0)):
-            bone=arm.pose.bones.get(bone_name)
-            if bone is None:
-                missing.add(bone_name)
-                continue
-            bone.rotation_mode="XYZ"
-            angles=list(base_rotations.get(bone_name,(0.0,0.0,0.0)))
-            angles[1]+=sign*math.radians(9.0)*intensity
-            bone.rotation_euler=angles
-            bone.keyframe_insert(data_path="rotation_euler",frame=frame)
-            found.add("gesture_intensity")
+            if channel in channels: applied.add(channel)
     scene.frame_set(0)
-    print("Hifield performance direction applied to:",arm.name)
-    print("Animated controls:",", ".join(sorted(found)) or "none")
-    if missing: print("Missing rig bones:",", ".join(sorted(missing)))
-    print("Frames:",scene.frame_end+1,"FPS:",fps,"Duration:",data.get("duration_seconds"))
-    print("Acoustic analysis:",data.get("timing_method"))
+    print("Hifield performance applied:",arm.name)
+    print("Style:",data.get("performance_style","conversational"))
+    print("Animated channels:",", ".join(sorted(applied)) or "none")
+    if missing_bones: print("Rig bones not present:",", ".join(missing_bones))
+    print("Eye gaze channels are retained in JSON but require eye-control bones/rig mapping.")
+    print("Frames:",scene.frame_end+1,"FPS:",scene.render.fps,"Duration:",data.get("duration_seconds"))
 
 if __name__=="__main__":
     main()
