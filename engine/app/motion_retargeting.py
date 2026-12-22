@@ -86,6 +86,9 @@ def retarget_performance_report(project_id: str, performance_id: str,
                 output[JOINT_NAMES[i]]=None
                 continue
             x,y,confidence=valid[i]
+            if i in (11,12):
+                x=root[0]+(x-root[0])*scales["hip_offset"]
+                y=root[1]+(y-root[1])*scales["hip_offset"]
             parent=PARENTS.get(i)
             parent_xy=None
             if i==0 and output.get("left_shoulder") and output.get("right_shoulder"):
