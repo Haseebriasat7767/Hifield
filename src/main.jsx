@@ -312,6 +312,21 @@ function App() {
     finally { setPerformanceLoading(false); }
   }
 
+  async function runMotionRetargeting() {
+    if (!activeProjectId || !performanceReport?.performance_id) return;
+    setRetargetLoading(true); setRetargetError(""); setRetargetResult(null);
+    try {
+      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/motion-retargeting/retarget", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ performance_id: performanceReport.performance_id, subject_index: Number(retargetSubject), target_proportions: {} })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || "Motion retargeting failed.");
+      setRetargetResult(payload); setToast("Reusable 2D animation data created.");
+    } catch (error) { setRetargetError(error.message || "Motion retargeting failed."); }
+    finally { setRetargetLoading(false); }
+  }
+
   function prepareShotRepair(frame, comparison) {
     const profile = visualProfiles.find(item => item.profile_id === comparison.profile_id);
     setRepairTarget({ frame, comparison });
@@ -1147,6 +1162,12 @@ function App() {
                       {frame.people.map(person=><div key={person.person_index}><span>Subject {person.person_index+1} · {person.gestures.length?person.gestures.join(", "):"No heuristic gesture detected"}</span><small>Joint angles: {Object.entries(person.joint_angles_degrees).filter(([,v])=>v!==null).map(([k,v])=>k+" "+v+"°").join(" · ")||"Insufficient keypoints"}</small><small>Torso lean: {person.torso_lean_degrees===null?"Unknown":person.torso_lean_degrees+"°"} · Screen displacement: {person.screen_displacement_since_previous?person.screen_displacement_since_previous.join(", "):"First observation"}</small></div>)}
                       {frame.visible_facial_cues&&<small>Visible face cues: {frame.visible_facial_cues.status==="analyzed"?(frame.visible_facial_cues.visible_cues||[]).join(", ")||"No clear cues":frame.visible_facial_cues.note||"Not analyzed"}</small>}
                     </div></article>)}
+                    <div className="retargeting-controls">
+                      <label>SUBJECT TO RETARGET<select value={retargetSubject} onChange={e=>setRetargetSubject(Number(e.target.value))}>{[...new Set((performanceReport.frames||[]).flatMap(f=>(f.people||[]).map(p=>p.person_index)))].sort((a,b)=>a-b).map(index=><option key={index} value={index}>Detected subject {index+1}</option>)}</select></label>
+                      <button className="outline-button" type="button" onClick={runMotionRetargeting} disabled={retargetLoading||!performanceReport.performance_id}>{retargetLoading?"Retargeting motion...":"Create reusable 2D animation"} <ArrowUpRight size={14}/></button>
+                      {retargetError&&<div className="engine-error">{retargetError}</div>}
+                      {retargetResult&&<div className="supervisor-report"><div className="supervisor-summary"><div><span>KEYFRAMES</span><b>{retargetResult.keyframe_count}</b></div><div><span>SKIPPED</span><b>{retargetResult.source_frames_skipped}</b></div><div><span>FORMAT</span><b>2D SKELETON</b></div></div><p>Animation data is ready for binding to a compatible 2D puppet rig. It preserves sampled joint directions and applies target proportion scales.</p><a className="text-button" href={apiBase+retargetResult.animation_url} target="_blank" rel="noreferrer">Open retargeted animation JSON</a><p className="story-note">{(retargetResult.limitations||[]).join(" ")}</p></div>}
+                    </div>
                     <a className="text-button" href={apiBase+performanceReport.report_url} target="_blank" rel="noreferrer">Open performance JSON report</a>
                     <p className="story-note">{(performanceReport.limitations||[]).join(" ")}</p>
                   </div>}
