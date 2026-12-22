@@ -7,6 +7,7 @@ import json
 import sqlite3
 import time
 from pathlib import Path
+from contextlib import contextmanager
 from .config import settings
 
 DB_PATH = (Path(__file__).resolve().parent.parent / settings.render_db).resolve()
@@ -19,6 +20,16 @@ def _connect():
     connection.execute("PRAGMA journal_mode=WAL")
     connection.execute("PRAGMA busy_timeout=30000")
     return connection
+
+
+@contextmanager
+def _connection():
+    db = _connect()
+    try:
+        yield db
+        db.commit()
+    finally:
+        db.close()
 
 
 def initialize_queue():
