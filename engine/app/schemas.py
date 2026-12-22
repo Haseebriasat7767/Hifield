@@ -43,3 +43,13 @@ class ImageGenerationRequest(BaseModel):
     prompt: str = Field(min_length=8, max_length=4000)
     size: Literal["1024x1024", "1536x1024", "1024x1536"] = "1536x1024"
     quality: Literal["low", "medium", "high"] = "medium"
+
+
+class VideoGenerationRequest(BaseModel):
+    prompt: str = Field(min_length=8, max_length=4000)
+    duration_seconds: int = Field(default=5, ge=3, le=15)
+    aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
+    image_url: str | None = Field(default=None, max_length=2000)
+
+class VideoJobStatusRequest(BaseModel):
+    job_id: str = Field(min_length=1, max_length=100)
