@@ -151,3 +151,10 @@ class AudioAlignedFacialAnimationRequest(BaseModel):
     audio_url: str = Field(min_length=8, max_length=500)
     fps: Literal[12, 24, 30] = 24
     emotion: Literal["neutral", "happy", "sad", "angry", "fearful", "surprised"] = "neutral"
+
+
+class CharacterPerformanceDirectorRequest(BaseModel):
+    character_name: str = Field(min_length=1, max_length=120)
+    audio_url: str = Field(min_length=8, max_length=500)
+    fps: Literal[12, 24, 30] = 24
+    acting_intensity: float = Field(default=0.7, ge=0.25, le=1.5)
