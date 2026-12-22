@@ -18,7 +18,8 @@ from .render import submit_render, get_render_status, retry_render, start_render
 from .render_schemas import RenderRequest
 from .projects import initialize_projects, create_project, list_projects, get_project, update_project, delete_project, add_asset, list_assets, get_workspace, save_workspace, initialize_continuity, list_continuity_facts, create_continuity_fact, update_continuity_fact, delete_continuity_fact, continuity_context
 from .facial_animation import generate_facial_animation
-from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest, VideoContinuityScanRequest, ShotRepairRequest, ShotRepairEvaluationRequest, TemporalContinuityRequest, MotionTrackingRequest, CharacterPerformanceRequest, MotionRetargetRequest, Rig3DCreateRequest, CharacterMeshCreateRequest, CharacterConceptRequest, FacialAnimationRequest
+from .audio_alignment import build_audio_aligned_animation, AudioAlignmentError
+from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest, VideoContinuityScanRequest, ShotRepairRequest, ShotRepairEvaluationRequest, TemporalContinuityRequest, MotionTrackingRequest, CharacterPerformanceRequest, MotionRetargetRequest, Rig3DCreateRequest, CharacterMeshCreateRequest, CharacterConceptRequest, FacialAnimationRequest, AudioAlignedFacialAnimationRequest
 from .visual_consistency import compare_visuals, VisualComparisonError
 from .video_continuity import scan_video, VideoContinuityError, prepare_repair_references, evaluate_replacement_video
 from .temporal_continuity import evaluate_temporal_continuity
@@ -566,6 +567,29 @@ def generate_project_facial_animation(project_id: str, request: FacialAnimationR
         raise HTTPException(status_code=404, detail="Project not found.") from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/projects/{project_id}/facial-animation/align-audio", status_code=201)
+def align_project_facial_animation(project_id: str, request: AudioAlignedFacialAnimationRequest):
+    """Transcribe a local generated voice asset and align facial keyframes to audio word timestamps."""
+    try:
+        get_project(project_id)
+        result = build_audio_aligned_animation(
+            project_id, request.character_name, request.audio_url, request.fps, request.emotion
+        )
+        output_dir = MEDIA_PATH / "facial_animations" / project_id
+        output_dir.mkdir(parents=True, exist_ok=True)
+        output_path = output_dir / (result["animation_id"] + ".json")
+        result["animation_url"] = "/media/facial_animations/" + project_id + "/" + result["animation_id"] + ".json"
+        result["blender_script_url"] = "https://raw.githubusercontent.com/Haseebriasat7767/Hifield/main/engine/tools/hifield_blender_facial_animation.py"
+        output_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+        return result
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except AudioAlignmentError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @app.post("/api/v1/projects/{project_id}/character-creator/generate", status_code=201)
