@@ -121,6 +121,12 @@ function App() {
   const [continuityScanError, setContinuityScanError] = useState("");
   const [continuityScanResult, setContinuityScanResult] = useState(null);
   const [continuityScanHistory, setContinuityScanHistory] = useState([]);
+  const [repairTarget, setRepairTarget] = useState(null);
+  const [repairProfileId, setRepairProfileId] = useState("");
+  const [repairPrompt, setRepairPrompt] = useState("");
+  const [repairDuration, setRepairDuration] = useState(5);
+  const [repairLoading, setRepairLoading] = useState(false);
+  const [repairError, setRepairError] = useState("");
 
   const [sceneCount, setSceneCount] = useState("12–16 scenes");
   const [sceneFocus, setSceneFocus] = useState("");
@@ -226,6 +232,57 @@ function App() {
       setToast("Video continuity scan completed.");
     } catch (error) { setContinuityScanError(error.message || "Video continuity scan failed."); }
     finally { setContinuityScanLoading(false); }
+  }
+
+
+  function prepareShotRepair(frame, comparison) {
+    const profile = visualProfiles.find(item => item.profile_id === comparison.profile_id);
+    setRepairTarget({ frame, comparison });
+    setRepairProfileId(comparison.profile_id);
+    setRepairPrompt("Regenerate this exact story moment as a clean cinematic shot. Preserve the scene action, camera framing, subject position, screen direction, environment, time of day and lighting. Correct visual continuity for " + comparison.entity_name + ". Do not introduce new characters, costume changes, props or background changes. Match approved identity notes: " + (profile?.description || "Use the approved project visual identity.") + ". Maintain realistic motion and stable composition.");
+    setRepairError("");
+  }
+
+  async function submitShotRepair(e) {
+    e.preventDefault();
+    if (!activeProjectId || !repairTarget || !continuityScanResult) return;
+    if (repairPrompt.trim().length < 8) { setRepairError("Add a clear shot direction before regenerating."); return; }
+    setRepairLoading(true); setRepairError("");
+    try {
+      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/shot-repairs", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          profile_id: repairProfileId, scan_id: continuityScanResult.scan_id,
+          frame_index: repairTarget.frame.frame_index,
+          timestamp_seconds: repairTarget.frame.timestamp_seconds,
+          prompt: repairPrompt.trim(), duration_seconds: Number(repairDuration), aspect_ratio: "16:9"
+        })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || "Could not submit shot repair.");
+      setVideoJobs(prev => [{ ...payload, video_url: payload.video_url ? apiBase + payload.video_url : null, createdAt: new Date().toISOString(), repair_approved: false }, ...prev]);
+      setToast("Replacement shot submitted. Review it before approval.");
+      setRepairTarget(null);
+    } catch (error) { setRepairError(error.message || "Shot repair submission failed."); }
+    finally { setRepairLoading(false); }
+  }
+
+  function approveRepairToTimeline(job) {
+    if (!job.video_url || job.status !== "succeeded" || !job.repair_context) return;
+    const assetId = "repair-" + job.job_id;
+    if (!timeline.some(clip => clip.assetId === assetId)) {
+      const duration = Number(job.request?.duration_seconds || repairDuration || 5);
+      const clip = {
+        id: "clip-" + assetId, assetId, label: "Approved repair · " + (job.repair_context.profile_name || "replacement shot"),
+        kind: "video", url: job.video_url, track: "V1",
+        start: timeline.filter(item => (item.track || "V1") === "V1").reduce((n, item) => Math.max(n, item.start + (item.duration - item.trimIn - item.trimOut)), 0),
+        duration, trimIn: 0, trimOut: 0, transition: "cut", volume: 100, fadeIn: 0, fadeOut: 0, subtitle: "",
+        repair_context: job.repair_context
+      };
+      setTimeline(prev => [...prev, clip]);
+    }
+    setVideoJobs(prev => prev.map(item => item.job_id === job.job_id ? { ...item, repair_approved: true } : item));
+    setToast("Replacement approved and added to Film Editor.");
   }
 
   async function createVisualProfile(e) {
@@ -955,8 +1012,19 @@ function App() {
               {continuityScanResult&&<div className="supervisor-report">
                 <div className="supervisor-summary"><div><span>SCAN RESULT</span><b>{continuityScanResult.overall_status.replaceAll("_"," ").toUpperCase()}</b></div><div><span>FRAMES SAMPLED</span><b>{continuityScanResult.frames_sampled}</b></div><div><span>FLAGS</span><b>{continuityScanResult.flagged_comparisons}</b></div></div>
                 <p>{continuityScanResult.summary}</p>
-                <div className="supervisor-frames">{continuityScanResult.frames.map(frame=><article className={"supervisor-frame "+(frame.status==="review"?"needs-review":"")} key={frame.frame_index}><img src={apiBase+frame.frame_url} alt={"Extracted frame at "+frame.timestamp_label}/><div><b>{frame.timestamp_label}</b><span>{frame.status==="review"?"REVIEW REQUIRED":"SCREENED"}</span>{frame.comparisons.map((item,i)=><small key={i}>{item.entity_name}: {item.similarity_score==null?"Not compared":item.similarity_score+"%"}</small>)}</div></article>)}</div>
+                <div className="supervisor-frames">{continuityScanResult.frames.map(frame=><article className={"supervisor-frame "+(frame.status==="review"?"needs-review":"")} key={frame.frame_index}><img src={apiBase+frame.frame_url} alt={"Extracted frame at "+frame.timestamp_label}/><div><b>{frame.timestamp_label}</b><span>{frame.status==="review"?"REVIEW REQUIRED":"SCREENED"}</span>{frame.comparisons.map((item,i)=><small key={i}>{item.entity_name}: {item.similarity_score==null?"Not compared":item.similarity_score+"%"}</small>)}{(frame.flagged_entities||[]).map(item=><button className="text-button repair-trigger" type="button" key={item.profile_id} onClick={()=>prepareShotRepair(frame,item)}>Repair {item.entity_name}</button>)}</div></article>)}</div>
                 <p className="story-note">These are screening flags, not confirmed identity mismatches. Review the actual frame and surrounding footage before taking action.</p>
+                {repairTarget&&<form className="shot-repair-form" onSubmit={submitShotRepair}>
+                  <div className="story-form-heading"><span>SHOT REPAIR WORKBENCH</span><span className="draft-pill">HUMAN REVIEW</span></div>
+                  <div className="repair-target-preview"><img src={apiBase+repairTarget.frame.frame_url} alt="Selected flagged frame"/><div><b>{repairTarget.comparison.entity_name} · {repairTarget.frame.timestamp_label}</b><small>Flagged similarity: {repairTarget.comparison.similarity_score}%</small></div></div>
+                  <label>CANONICAL IDENTITY PROFILE<select value={repairProfileId} onChange={e=>setRepairProfileId(e.target.value)}>{visualProfiles.filter(p=>p.status==="active").map(profile=><option key={profile.profile_id} value={profile.profile_id}>{profile.entity_type} · {profile.name}</option>)}</select></label>
+                  <label>REPLACEMENT SHOT DIRECTION<textarea rows={6} value={repairPrompt} onChange={e=>setRepairPrompt(e.target.value)}/></label>
+                  <label>CLIP LENGTH<select value={repairDuration} onChange={e=>setRepairDuration(Number(e.target.value))}><option value={3}>3 seconds</option><option value={5}>5 seconds</option><option value={8}>8 seconds</option><option value={10}>10 seconds</option><option value={15}>15 seconds</option></select></label>
+                  <button className="primary-button story-submit" type="submit" disabled={repairLoading||!repairProfileId}><Sparkles size={15}/>{repairLoading?"Submitting replacement...":"Generate replacement shot"}<ArrowUpRight size={15}/></button>
+                  {repairError&&<div className="engine-error">{repairError}</div>}
+                  <p className="story-note">The sampled frame identifies the repair target and timestamp. The provider receives the written repair prompt and canonical identity notes; local frame pixels are not sent as a reference image.</p>
+                </form>}
+                {videoJobs.filter(job=>job.repair_context?.project_id===activeProjectId).length>0&&<div className="repair-job-list"><div className="eyebrow">REPLACEMENT SHOTS</div>{videoJobs.filter(job=>job.repair_context?.project_id===activeProjectId).map(job=><article className="video-job-card" key={job.job_id}><div className="video-job-head"><span className={"job-state "+(job.status||"starting")}>{job.status||"starting"}</span><small>{job.repair_context.profile_name} · {Number(job.repair_context.timestamp_seconds).toFixed(1)}s target</small></div><p>{job.prompt}</p>{job.video_url&&<video className="generated-video" controls preload="metadata" src={job.video_url}/ >}{job.error&&<div className="engine-error">{job.error}</div>}{job.status==="succeeded"&&<button className="primary-button" type="button" disabled={job.repair_approved} onClick={()=>approveRepairToTimeline(job)}>{job.repair_approved?"Approved · in Film Editor":"Approve replacement & add to timeline"}</button>}</article>)}</div>}
               </div>}
               {continuityScanHistory.length>0&&<div className="visual-method"><span>PROJECT SCAN HISTORY</span>{continuityScanHistory.slice(0,10).map(scan=><p key={scan.scan_id}>{new Date(scan.created_at*1000).toLocaleString()} · {scan.flagged_comparisons} flags · {scan.overall_status.replaceAll("_"," ")}</p>)}</div>}
             </div>
