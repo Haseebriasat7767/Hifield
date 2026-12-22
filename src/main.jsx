@@ -20,7 +20,8 @@ const navGroups = [
     { name: "My projects", icon: FolderOpen },
     { name: "Story architect", icon: BookOpen },
     { name: "Characters", icon: Users },
-    { name: "World builder", icon: Layers3 }
+    { name: "World builder", icon: Layers3 },
+    { name: "Continuity", icon: Activity }
   ]},
   { label: "PRODUCTION", items: [
     { name: "Scene planner", icon: Layers3 },
@@ -88,6 +89,14 @@ function App() {
   const [worldError, setWorldError] = useState("");
   useEffect(() => { try { localStorage.setItem("hifield-worlds", JSON.stringify(worlds)); } catch {} }, [worlds]);
   const [scenes, setScenes] = useState(() => { try { return JSON.parse(localStorage.getItem("hifield-scenes")) || []; } catch { return []; } });
+  const [continuityFacts, setContinuityFacts] = useState([]);
+  const [continuityName, setContinuityName] = useState("");
+  const [continuityType, setContinuityType] = useState("character");
+  const [continuityDescription, setContinuityDescription] = useState("");
+  const [continuityAttributes, setContinuityAttributes] = useState("");
+  const [continuityFilter, setContinuityFilter] = useState("all");
+  const [continuityLoading, setContinuityLoading] = useState(false);
+  const [continuityError, setContinuityError] = useState("");
   const [sceneCount, setSceneCount] = useState("12–16 scenes");
   const [sceneFocus, setSceneFocus] = useState("");
   const [sceneConstraints, setSceneConstraints] = useState("");
@@ -146,6 +155,57 @@ function App() {
   const [renderError,setRenderError]=useState("");
   const [renderPoll,setRenderPoll]=useState(false);
   const apiBase=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\\/$/,"");
+  useEffect(() => {
+    if (!activeProjectId) { setContinuityFacts([]); return; }
+    let cancelled = false;
+    setContinuityLoading(true);
+    fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/continuity")
+      .then(response => { if (!response.ok) throw new Error("Could not load project canon."); return response.json(); })
+      .then(records => { if (!cancelled) setContinuityFacts(Array.isArray(records) ? records : []); })
+      .catch(error => { if (!cancelled) setContinuityError(error.message); })
+      .finally(() => { if (!cancelled) setContinuityLoading(false); });
+    return () => { cancelled = true; };
+  }, [activeProjectId, apiBase]);
+
+  async function addContinuityFact(e) {
+    e.preventDefault();
+    if (!activeProjectId) { setContinuityError("Create or select a saved project first."); return; }
+    setContinuityLoading(true); setContinuityError("");
+    try {
+      let attributes = {};
+      if (continuityAttributes.trim()) attributes = JSON.parse(continuityAttributes);
+      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/continuity", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ entity_type: continuityType, name: continuityName.trim(), canonical_description: continuityDescription.trim(), attributes, status: "canon", source: "manual" })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || "Could not add continuity fact.");
+      setContinuityFacts(prev => [...prev, payload].sort((a,b) => a.entity_type.localeCompare(b.entity_type) || a.name.localeCompare(b.name)));
+      setContinuityName(""); setContinuityDescription(""); setContinuityAttributes("");
+      setToast("Canonical continuity fact saved.");
+    } catch (error) { setContinuityError(error.message || "Could not save continuity fact."); }
+    finally { setContinuityLoading(false); }
+  }
+
+  async function updateContinuityStatus(fact, status) {
+    try {
+      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/continuity/" + fact.fact_id, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || "Could not update canon.");
+      setContinuityFacts(prev => prev.map(item => item.fact_id === fact.fact_id ? payload : item));
+    } catch (error) { setContinuityError(error.message || "Could not update continuity fact."); }
+  }
+
+  async function removeContinuityFact(fact) {
+    try {
+      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/continuity/" + fact.fact_id, { method: "DELETE" });
+      if (!response.ok) throw new Error("Could not remove continuity fact.");
+      setContinuityFacts(prev => prev.filter(item => item.fact_id !== fact.fact_id));
+    } catch (error) { setContinuityError(error.message || "Could not remove continuity fact."); }
+  }
+
   useEffect(() => {
     let activeRequest = true;
     fetch(apiBase + "/api/v1/projects")
@@ -301,7 +361,7 @@ function App() {
     try {
       const base = (import.meta.env.VITE_HIFIELD_API_URL || "http://localhost:8000").replace(/\/$/, "");
       const brief = { premise: storyPremise.trim() || engineResult?.logline || engineResult?.working_title || "An original cinematic story.", genre: storyGenre, format: storyFormat, tone: storyTone, target_audience: "General audience", language: "English", duration_minutes: storyFormat === "Short film" ? 15 : 100, creative_constraints: ["Maintain a distinctive, original character identity.", "Avoid stereotypes and contradictory traits."] };
-      const context = { seed_character: { name: characterName.trim(), role: characterRole, goal: characterGoal.trim(), flaw: characterFlaw.trim(), backstory: characterBackstory.trim() }, visual_direction: characterStyle, existing_characters: characters, approved_story_package: engineResult || null, output_requirements: ["Create a detailed character bible.", "Include a stable visual identity prompt for image/reference-sheet generation.", "Define voice, emotional behaviour, relationships and arc.", "List immutable continuity locks and allowed changes.", "Do not claim any image or voice asset has been generated."] };
+      const context = { project_id: activeProjectId, seed_character: { name: characterName.trim(), role: characterRole, goal: characterGoal.trim(), flaw: characterFlaw.trim(), backstory: characterBackstory.trim() }, visual_direction: characterStyle, existing_characters: characters, approved_story_package: engineResult || null, output_requirements: ["Create a detailed character bible.", "Include a stable visual identity prompt for image/reference-sheet generation.", "Define voice, emotional behaviour, relationships and arc.", "List immutable continuity locks and allowed changes.", "Do not claim any image or voice asset has been generated."] };
       const response = await fetch(base + "/api/v1/studio/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task: "character_bible", brief, context }) });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.detail || "Engine request failed (" + response.status + ").");
@@ -322,7 +382,7 @@ function App() {
     try {
       const base = (import.meta.env.VITE_HIFIELD_API_URL || "http://localhost:8000").replace(/\/$/, "");
       const brief = { premise: storyPremise.trim() || engineResult?.logline || engineResult?.working_title || "An original cinematic story.", genre: storyGenre, format: storyFormat, tone: storyTone, target_audience: "General audience", language: "English", duration_minutes: storyFormat === "Short film" ? 15 : 100, creative_constraints: ["Maintain coherent geography and internal world logic.", "Avoid generic fantasy or science-fiction tropes unless justified by the premise."] };
-      const context = { world_seed: { name: worldName.trim(), setting: worldSetting.trim(), era: worldEra, rules_and_limits: worldRules.trim(), culture_and_society: worldCulture.trim(), mood_and_visual_language: worldMood }, approved_story_package: engineResult || null, approved_characters: characters, output_requirements: ["Create a detailed world bible with geography, history, culture, social systems and world rules.", "Design distinct filmable locations with visual and sensory descriptions.", "Define props, symbols, visual motifs and continuity constraints.", "Make rules causally consistent and explain consequences when rules are broken.", "Include reusable location reference prompts.", "Do not claim any images or environments have been generated."] };
+      const context = { project_id: activeProjectId, world_seed: { name: worldName.trim(), setting: worldSetting.trim(), era: worldEra, rules_and_limits: worldRules.trim(), culture_and_society: worldCulture.trim(), mood_and_visual_language: worldMood }, approved_story_package: engineResult || null, approved_characters: characters, output_requirements: ["Create a detailed world bible with geography, history, culture, social systems and world rules.", "Design distinct filmable locations with visual and sensory descriptions.", "Define props, symbols, visual motifs and continuity constraints.", "Make rules causally consistent and explain consequences when rules are broken.", "Include reusable location reference prompts.", "Do not claim any images or environments have been generated."] };
       const response = await fetch(base + "/api/v1/studio/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task: "world_bible", brief, context }) });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.detail || "Engine request failed (" + response.status + ").");
@@ -341,7 +401,7 @@ function App() {
     try {
       const base = (import.meta.env.VITE_HIFIELD_API_URL || "http://localhost:8000").replace(/\/$/, "");
       const brief = { premise: storyPremise.trim() || engineResult?.logline || engineResult?.working_title || "An original cinematic story.", genre: storyGenre, format: storyFormat, tone: storyTone, target_audience: "General audience", language: "English", duration_minutes: storyFormat === "Short film" ? 15 : 100, creative_constraints: ["Build a causally connected, filmable sequence.", "Every scene must change action, information, conflict or emotion."] };
-      const context = { scene_count_target: sceneCount, scene_focus: sceneFocus.trim(), production_constraints: sceneConstraints.trim(), approved_story_package: engineResult || null, approved_characters: characters, approved_worlds: worlds.map(w => w.content), output_requirements: ["Return a numbered scene breakdown with slugline, purpose, story beat, characters, action, conflict, emotional turn, entry and exit state, location, props and continuity notes.", "Maintain character and world continuity.", "Make scene transitions causal; avoid repetitive scenes.", "Include interior/exterior and time-of-day in every slugline.", "Do not claim media assets have been generated."] };
+      const context = { project_id: activeProjectId, scene_count_target: sceneCount, scene_focus: sceneFocus.trim(), production_constraints: sceneConstraints.trim(), approved_story_package: engineResult || null, approved_characters: characters, approved_worlds: worlds.map(w => w.content), output_requirements: ["Return a numbered scene breakdown with slugline, purpose, story beat, characters, action, conflict, emotional turn, entry and exit state, location, props and continuity notes.", "Maintain character and world continuity.", "Make scene transitions causal; avoid repetitive scenes.", "Include interior/exterior and time-of-day in every slugline.", "Do not claim media assets have been generated."] };
       const response = await fetch(base + "/api/v1/studio/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task: "scene_breakdown", brief, context }) });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.detail || "Engine request failed (" + response.status + ").");
@@ -361,7 +421,7 @@ function App() {
     try{
       const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\/$/,"");
       const brief={premise:storyPremise.trim()||engineResult?.logline||engineResult?.working_title||"An original cinematic story.",genre:storyGenre,format:storyFormat,tone:storyTone,target_audience:"General audience",language:"English",duration_minutes:storyFormat==="Short film"?15:100,creative_constraints:["Preserve approved scene action and continuity.","Design practical coverage for generation and editing."]};
-      const context={approved_scene_breakdown:selected,approved_characters:characters,approved_worlds:worlds.map(w=>w.content),visual_style:shotStyle,coverage_strategy:coverage,output_requirements:["Create a numbered shootable shot list for every supplied scene.","Specify shot size, angle, camera movement, lens intent, composition, lighting, performance, duration, transition and continuity constraints.","Maintain screen direction, geography, eyelines, character appearance and lighting.","Do not claim media has been generated."]};
+      const context={project_id:activeProjectId,approved_scene_breakdown:selected,approved_characters:characters,approved_worlds:worlds.map(w=>w.content),visual_style:shotStyle,coverage_strategy:coverage,output_requirements:["Create a numbered shootable shot list for every supplied scene.","Specify shot size, angle, camera movement, lens intent, composition, lighting, performance, duration, transition and continuity constraints.","Maintain screen direction, geography, eyelines, character appearance and lighting.","Do not claim media has been generated."]};
       const r=await fetch(base+"/api/v1/studio/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({task:"shot_design",brief,context})});const p=await r.json().catch(()=>({}));if(!r.ok)throw new Error(p.detail||"Shot design failed ("+r.status+").");
       setShotResult(p.content);setShotPlans(prev=>[{id:String(Date.now()),name:engineResult?.working_title||"Shot plan",content:p.content},...prev]);setToast("Shot plan generated and saved.");
     }catch(err){setShotError(err.message||"Could not generate shot plan.");}finally{setShotLoading(false);}
@@ -372,7 +432,7 @@ function App() {
     try{
       const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\/$/,"");
       const brief={premise:storyPremise.trim()||engineResult?.logline||engineResult?.working_title||"An original cinematic story.",genre:storyGenre,format:storyFormat,tone:storyTone,target_audience:"General audience",language:"English",duration_minutes:storyFormat==="Short film"?15:100,creative_constraints:["Preserve approved shot design and character identity."]};
-      const context={approved_shot_plan:selected,approved_scene_breakdown:sceneResult||scenes[0]?.content||null,approved_characters:characters,approved_worlds:worlds.map(w=>w.content),visual_style:shotStyle,output_requirements:["Create storyboard frame prompts mapped to approved shot IDs.","Include frame ID, scene number, shot ID, detailed image prompt and composition.","Lock character appearance, costume, props, geography, screen direction, time of day and lighting.","Include negative constraints for identity drift and continuity errors.","Prompts are not rendered images."]};
+      const context={project_id:activeProjectId,approved_shot_plan:selected,approved_scene_breakdown:sceneResult||scenes[0]?.content||null,approved_characters:characters,approved_worlds:worlds.map(w=>w.content),visual_style:shotStyle,output_requirements:["Create storyboard frame prompts mapped to approved shot IDs.","Include frame ID, scene number, shot ID, detailed image prompt and composition.","Lock character appearance, costume, props, geography, screen direction, time of day and lighting.","Include negative constraints for identity drift and continuity errors.","Prompts are not rendered images."]};
       const r=await fetch(base+"/api/v1/studio/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({task:"storyboard_prompts",brief,context})});const p=await r.json().catch(()=>({}));if(!r.ok)throw new Error(p.detail||"Storyboard generation failed ("+r.status+").");
       setStoryboardResult(p.content);setStoryboardArchive(prev=>[{id:String(Date.now()),name:engineResult?.working_title||"Storyboard prompts",content:p.content},...prev]);setToast("Storyboard prompts generated and saved.");
     }catch(err){setStoryboardError(err.message||"Could not generate storyboard prompts.");}finally{setStoryboardLoading(false);}
@@ -453,7 +513,7 @@ function App() {
       const selectedScenes=sceneResult?.scenes?.length?sceneResult:scenes[0]?.content||null;
       const selectedShots=shotResult?.shots?.length?shotResult:shotPlans[0]?.content||null;
       const brief={premise:storyPremise.trim()||engineResult?.logline||engineResult?.working_title||"An original cinematic story.",genre:storyGenre,format:storyFormat,tone:storyTone,target_audience:"General audience",language:"English",duration_minutes:storyFormat==="Short film"?15:100,creative_constraints:["Create original music and sound concepts. Do not imitate named artists, composers or existing film scores.","Make cues editorially useful and tied to supplied scenes."]};
-      const context={sound_design_direction:soundMood,scope:soundFocus,approved_scenes:selectedScenes,approved_shot_design:selectedShots,character_voice_profiles:characters.map(c=>c.content||c),available_voice_assets:voiceAssets.map(a=>({id:a.id,voice:a.voice,text:a.text,format:a.format})),output_requirements:["Create a cue sheet with scene number, cue type (music, ambience, foley, sfx or silence), detailed original description, in/out points, intensity and mix notes.","Include recurring sonic motifs, instrumentation/palette, ambience layers, foley details, transitions and dialogue priority.","Provide separate original music-generation prompts and sound-effect-generation prompts when relevant.","Use cue identifiers that are unique and stable. Do not claim audio files were generated."]};
+      const context={project_id:activeProjectId,sound_design_direction:soundMood,scope:soundFocus,approved_scenes:selectedScenes,approved_shot_design:selectedShots,character_voice_profiles:characters.map(c=>c.content||c),available_voice_assets:voiceAssets.map(a=>({id:a.id,voice:a.voice,text:a.text,format:a.format})),output_requirements:["Create a cue sheet with scene number, cue type (music, ambience, foley, sfx or silence), detailed original description, in/out points, intensity and mix notes.","Include recurring sonic motifs, instrumentation/palette, ambience layers, foley details, transitions and dialogue priority.","Provide separate original music-generation prompts and sound-effect-generation prompts when relevant.","Use cue identifiers that are unique and stable. Do not claim audio files were generated."]};
       const response=await fetch(base+"/api/v1/studio/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({task:"sound_plan",brief,context})});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(payload.detail||"Sound plan failed ("+response.status+").");
@@ -657,6 +717,27 @@ function App() {
                 <div className="story-preview-top"><div><div className="eyebrow">WORLD ARCHIVE</div><h3>Worlds & locations</h3></div><span className="preview-number">{String(worlds.length).padStart(2,"0")}</span></div>
                 {worlds.length ? worlds.map(w=><article className="world-card" key={w.id}><div className="world-card-head"><div><h4>{w.name}</h4><span>{(w.content.locations || []).length} LOCATIONS · WORLD BIBLE</span></div><button className="text-button" type="button" onClick={()=>setWorldResult(w.content)}>Open</button></div><p>{w.content.world_logline || "A world bible saved to your archive."}</p><details><summary>Explore world bible</summary><pre>{JSON.stringify(w.content,null,2)}</pre></details><button className="text-button world-remove" type="button" onClick={()=>setWorlds(prev=>prev.filter(x=>x.id!==w.id))}>Remove from archive</button></article>) : <div className="story-placeholder"><div className="placeholder-mark"><Layers3 size={24}/></div><p>Your generated worlds, locations and continuity rules will be collected here.</p><span>NO WORLDS SAVED YET</span></div>}
                 {worldResult && <div className="engine-output"><div className="engine-output-head"><div><div className="eyebrow">LATEST ENGINE RESPONSE</div><h3>{worldResult.world_name || "World bible"}</h3></div><button className="outline-button" type="button" onClick={()=>{navigator.clipboard?.writeText(JSON.stringify(worldResult,null,2));setToast("World bible copied.");}}>Copy JSON</button></div><div className="engine-output-scroll"><pre>{JSON.stringify(worldResult,null,2)}</pre></div></div>}
+              </div>
+            </div>
+          </section> : active === "Continuity" ? <section className="continuity-workspace">
+            <div className="story-intro"><div><div className="eyebrow">06 / CONTINUITY INTELLIGENCE</div><h2>Protect the truth of your film.</h2><p>Build a canonical source of truth for character identity, costumes, props, locations, relationships and world rules. Creative workflows receive these approved facts as context.</p></div><div className="story-orb"><Activity size={32}/></div></div>
+            {!activeProjectId && <div className="engine-error">Select a saved project from the top bar to create its continuity bible.</div>}
+            <div className="continuity-layout">
+              <form className="story-form" onSubmit={addContinuityFact}>
+                <div className="story-form-heading"><span>CANONICAL FACT</span><span className="draft-pill">PROJECT MEMORY</span></div>
+                <label>ENTITY TYPE<select value={continuityType} onChange={e=>setContinuityType(e.target.value)}><option value="character">Character</option><option value="location">Location</option><option value="prop">Prop</option><option value="costume">Costume</option><option value="vehicle">Vehicle</option><option value="creature">Creature</option><option value="world_rule">World rule</option><option value="relationship">Relationship</option><option value="other">Other</option></select></label>
+                <label>NAME / IDENTIFIER<input required maxLength={160} value={continuityName} onChange={e=>setContinuityName(e.target.value)} placeholder="e.g. Mara Voss / The Signal Key"/></label>
+                <label>CANONICAL DESCRIPTION<textarea required rows={5} maxLength={5000} value={continuityDescription} onChange={e=>setContinuityDescription(e.target.value)} placeholder="Describe what must remain true across every scene, image and clip..."/></label>
+                <label>STRUCTURED ATTRIBUTES <span className="optional">OPTIONAL JSON</span><textarea rows={3} value={continuityAttributes} onChange={e=>setContinuityAttributes(e.target.value)} placeholder='{"costume":"charcoal coat","eye_color":"hazel"}'/></label>
+                {continuityError && <div className="engine-error">{continuityError}</div>}
+                <button className="primary-button story-submit" type="submit" disabled={continuityLoading || !activeProjectId}><Plus size={15}/>{continuityLoading ? "Saving canon..." : "Add canonical fact"}</button>
+                <p className="story-note">Facts are saved to the selected project's database. Avoid storing temporary scene states as permanent canon; use scene-specific continuity notes for those.</p>
+              </form>
+              <div className="continuity-board">
+                <div className="continuity-board-head"><div><span className="eyebrow">PROJECT CANON</span><h3>{projects.find(project=>project.id===activeProjectId)?.title || "No project selected"}</h3><p>{continuityFacts.filter(f=>f.status==="canon").length} approved facts · {continuityFacts.length} total records</p></div><select value={continuityFilter} onChange={e=>setContinuityFilter(e.target.value)}><option value="all">All statuses</option><option value="canon">Canon only</option><option value="proposed">Proposed</option><option value="retired">Retired</option></select></div>
+                {continuityLoading && <div className="story-placeholder compact"><p>Loading project continuity...</p></div>}
+                {!continuityLoading && continuityFacts.filter(f=>continuityFilter==="all"||f.status===continuityFilter).length===0 && <div className="story-placeholder compact"><p>No continuity facts yet. Add the first immutable detail to begin your film's canon.</p><span>CANON / EMPTY</span></div>}
+                {continuityFacts.filter(f=>continuityFilter==="all"||f.status===continuityFilter).map(fact=><article className="continuity-fact" key={fact.fact_id}><div className="continuity-fact-top"><span>{fact.entity_type.replaceAll("_"," ")}</span><span className={"continuity-status status-"+fact.status}>{fact.status}</span></div><h3>{fact.name}</h3><p>{fact.canonical_description}</p>{Object.keys(fact.attributes||{}).length>0&&<pre>{JSON.stringify(fact.attributes,null,2)}</pre>}<div className="continuity-actions">{fact.status!=="canon"&&<button type="button" className="outline-button" onClick={()=>updateContinuityStatus(fact,"canon")}>Approve as canon</button>}{fact.status!=="proposed"&&<button type="button" className="outline-button" onClick={()=>updateContinuityStatus(fact,"proposed")}>Mark proposed</button>}{fact.status!=="retired"&&<button type="button" className="outline-button" onClick={()=>updateContinuityStatus(fact,"retired")}>Retire</button>}<button type="button" className="text-button" onClick={()=>removeContinuityFact(fact)}>Delete</button></div></article>)}
               </div>
             </div>
           </section> : active === "Scene planner" ? <section className="scene-workspace">
