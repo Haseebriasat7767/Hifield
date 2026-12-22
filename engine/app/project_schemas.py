@@ -90,3 +90,7 @@ class ShotRepairEvaluationRequest(BaseModel):
     profile_id: str = Field(min_length=1, max_length=100)
     replacement_video_url: str = Field(min_length=8, max_length=2000)
     neighbor_reference_urls: list[str] = Field(default_factory=list, max_length=2)
+
+
+class TemporalContinuityRequest(BaseModel):
+    video_url: str = Field(min_length=8, max_length=2000)
