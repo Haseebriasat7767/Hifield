@@ -11,6 +11,8 @@ from .audio import generate_speech, AudioProviderError
 from .creative_engine import build_story_package
 from .providers import EngineConfigurationError, ModelProviderError
 from .workflows import run_studio_task
+from .render import submit_render, get_render_status, RenderError
+from .render_schemas import RenderRequest
 
 app = FastAPI(
     title="Hifield Engine API",
@@ -38,6 +40,8 @@ def health():
         "image_provider_configured": bool(settings.api_key and settings.image_model),
         "video_provider_configured": bool(settings.video_api_key and settings.video_model),
         "audio_provider_configured": bool(settings.api_key and settings.audio_model),
+        "render_engine": "ffmpeg",
+        "ffmpeg_configured": __import__("shutil").which(settings.ffmpeg_path) is not None or Path(settings.ffmpeg_path).is_file(),
         "provider_adapter": settings.provider,
     }
 
@@ -120,3 +124,19 @@ def create_speech(request: SpeechGenerationRequest):
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except AudioProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/render")
+def create_render(request: RenderRequest):
+    try:
+        return submit_render(request.model_dump(), request.title, request.width, request.height, request.fps)
+    except RenderError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/render/{job_id}")
+def render_status(job_id: str):
+    try:
+        return get_render_status(job_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Render job not found.") from exc
