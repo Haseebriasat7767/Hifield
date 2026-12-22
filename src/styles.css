@@ -95,3 +95,13 @@
 @media(max-width:560px){.editor-main,.editor-assets,.editor-preview{padding:12px}.clip-controls{grid-template-columns:1fr 1fr}.timeline-ruler{flex-direction:column}.clip-actions>*{flex:1}.editor-toolbar .sound-export-row{flex-direction:column}}
 
 .render-status-card{display:grid;gap:10px;padding:13px;margin-top:14px;border:1px solid #394b5e;border-radius:8px;background:#111e2a}.render-status-card>div:first-child{display:grid;gap:5px}.render-status-card b{font-size:9px;letter-spacing:.8px;color:#ffad94}.render-status-card span,.render-status-card small{font-size:9px;line-height:1.5;color:#aab7c5}.render-status-card a{display:inline-flex;align-items:center;gap:6px;color:#a9dfc2;font-size:10px;text-decoration:none}.render-progress{height:5px;border-radius:9px;overflow:hidden;background:#283747}.render-progress i{display:block;height:100%;background:#ff967a;transition:width .3s}
+
+
+/* Active project context */
+.project-context-select{display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--line,rgba(255,255,255,.1));border-radius:10px;background:rgba(255,255,255,.035);position:relative}
+.project-context-select>span{font-size:9px;letter-spacing:.12em;color:var(--muted,#8b8b96);font-weight:700}
+.project-context-select select{max-width:155px;min-width:90px;border:0;outline:0;background:transparent;color:inherit;font:inherit;font-size:12px}
+.project-context-select option{background:#17171d;color:#fff}
+.project-context-select i{width:6px;height:6px;border-radius:50%;background:#d69b55;display:block;flex:none}
+.project-context-select i.sync-online{background:#67c99b;box-shadow:0 0 8px rgba(103,201,155,.45)}
+@media(max-width:760px){.project-context-select{max-width:140px;padding:6px 7px;gap:5px}.project-context-select>span{display:none}.project-context-select select{max-width:105px;font-size:11px}}
