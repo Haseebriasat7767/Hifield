@@ -49,7 +49,7 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - Separate video/image and dialogue/audio lanes, plus approved Soundstage cue references.
 - Clip inspector supports track assignment, source trims, transition metadata, volume, fades and subtitle/editorial text.
 - Reorder clips, preview selected source media and export a structured Hifield EDL JSON.
-- This milestone does not render a combined MP4, composite transitions, burn subtitles or mix audio; FFmpeg render workers and server-side project persistence remain future work.
+- The editable timeline submits EDLs to the FFmpeg render API and can retrieve completed MP4 output. Timeline editing and project assets still use browser-local storage; server-side project/version persistence remains future work.
 
 ### Soundstage (sound-design planning workspace)
 - Soundstage calls the existing `sound_plan` creative workflow using the story brief, available scene breakdown, shot design, character voice profiles and generated voice-take metadata.
@@ -167,7 +167,7 @@ If no model key and model name are configured, the API returns a clear configura
 9. Soundstage — scene-aware sound design plan and cue board implemented; standalone music/SFX generation adapters remain next
 10. Production queue, retries and progress events
 11. Film Editor and FFmpeg render engine — editable browser timeline, EDL export, asynchronous local FFmpeg worker, MP4 output, transitions, subtitle burn-in and voice-track mixing implemented as an initial development slice
-12. Durable render queue, worker isolation, real progress events, project database and source-video audio mixing
+12. SQLite durable render queue and restart recovery — implemented initial single-host slice; next: worker isolation, granular FFmpeg progress, project database and source-video audio mixing
 13. Authentication, collaboration, billing, usage metering and deployment hardening
 
 ## Security and limitations
@@ -175,6 +175,6 @@ If no model key and model name are configured, the API returns a clear configura
 - Never commit real API keys. Keep them in `engine/.env` or a deployment secret manager.
 - The current adapter supports providers exposing the OpenAI-compatible chat completions API. It is not yet a proprietary foundation model.
 - The current workflow contracts produce text/JSON plans and prompts. Video and speech use external provider adapters; music and sound-effect rendering plus FFmpeg mixing still require their own adapters/workers. The image and speech adapters call configured external APIs; they are not Hifield-trained foundation models.
-- The current API is a development foundation: authentication, rate limiting, persistent storage, job queueing, audit logs and production deployment hardening remain future work.
+- The current API is a development foundation: authentication, rate limiting, project/asset persistence, audit logs and production deployment hardening remain future work. The render queue persists job state in SQLite on one host; it is not a distributed multi-host queue.
 - Story Architect, Character Intelligence and World Intelligence are wired to the story-package, character-bible and world-bible endpoints. The browser needs network access to the API; configure CORS origins and the Vite API URL for your deployment. Character archive persistence is currently browser-local; server-side project memory is not yet implemented.
 - Generated image files are stored on the backend filesystem for development. Use persistent object storage before deploying multiple workers or ephemeral hosting. No runtime or production build test is claimed by this repository update.
