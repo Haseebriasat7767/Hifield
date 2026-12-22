@@ -16,6 +16,7 @@ class Settings:
     video_api_key: str = os.getenv("HIFIELD_VIDEO_API_KEY", "")
     video_model: str = os.getenv("HIFIELD_VIDEO_MODEL", "")
     video_dir: str = os.getenv("HIFIELD_VIDEO_DIR", "generated/videos")
+    public_base_url: str = os.getenv("HIFIELD_PUBLIC_BASE_URL", "").rstrip("/")
     audio_model: str = os.getenv("HIFIELD_AUDIO_MODEL", "gpt-4o-mini-tts")
     ffmpeg_path: str = os.getenv("HIFIELD_FFMPEG_PATH", "ffmpeg")
     render_timeout: int = int(os.getenv("HIFIELD_RENDER_TIMEOUT", "3600"))
