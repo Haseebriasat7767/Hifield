@@ -11,6 +11,7 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - Editable three-act screenplay structure workspace
 - Character Intelligence workspace with character DNA inputs, cast-bible generation, visual identity and voice profiles, continuity details, and browser-local character archive
 - World Intelligence workspace with world DNA inputs, world-bible generation, location design, cultures, rules, visual motifs, continuity constraints and browser-local world archive
+- Scene Intelligence workspace connected to the scene-breakdown workflow, using approved story, character and world context; scene archive, continuity details, JSON copy and export
 
 ### Hifield Engine API (new foundation)
 - Python + FastAPI service in `engine/`
@@ -106,7 +107,7 @@ If no model key and model name are configured, the API returns a clear configura
 2. Story Architect and screenplay structure — local drafting slice implemented
 3. Hifield Engine API and structured creative generation — API foundation and ten workflow contracts added; configure a provider to generate
 4. Character and World Intelligence frontends connected to the character-bible and world-bible workflows; persistent cross-project continuity memory remains next
-5. Scene breakdown, shot design and storyboard generation
+5. Scene Intelligence frontend connected to scene breakdown generation; shot design and storyboard generation are next
 6. Voice, dialogue, sound and music workflows
 7. Image/video generation adapters and production queue
 8. Timeline editing, compositing, audio mix and export
