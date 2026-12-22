@@ -3,6 +3,7 @@ from fastapi.staticfiles import StaticFiles
 from pathlib import Path
 from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
+from .video_adapters import submit_kling_omni_repair
 from .schemas import StoryPackageRequest, StudioTaskRequest, GenerationResult, ImageGenerationRequest
 from .media import generate_image, MediaProviderError
 from .video import submit_video_job, refresh_video_job, VideoProviderError
@@ -14,9 +15,9 @@ from .workflows import run_studio_task
 from .render import submit_render, get_render_status, retry_render, start_render_worker, RenderError
 from .render_schemas import RenderRequest
 from .projects import initialize_projects, create_project, list_projects, get_project, update_project, delete_project, add_asset, list_assets, get_workspace, save_workspace, initialize_continuity, list_continuity_facts, create_continuity_fact, update_continuity_fact, delete_continuity_fact, continuity_context
-from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest, VideoContinuityScanRequest, ShotRepairRequest
+from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest, VideoContinuityScanRequest, ShotRepairRequest, ShotRepairEvaluationRequest
 from .visual_consistency import compare_visuals, VisualComparisonError
-from .video_continuity import scan_video, VideoContinuityError
+from .video_continuity import scan_video, VideoContinuityError, prepare_repair_references, evaluate_replacement_video
 from .visual_profiles import initialize_visual_profiles, list_visual_profiles, create_visual_profile, get_visual_profile, update_visual_profile, delete_visual_profile, save_visual_check, list_visual_checks, VisualProfileError, visual_identity_context, save_video_continuity_scan, list_video_continuity_scans, get_video_continuity_scan
 
 app = FastAPI(
@@ -381,22 +382,27 @@ def create_shot_repair(project_id: str, request: ShotRepairRequest):
             "while correcting the named identity drift. Maintain natural motion, "
             f"screen direction, lighting and scene geography.\n\n{identity}"
         )[:3900]
-        # Replicate must be able to fetch the extracted frame. A relative /media URL
-        # is only valid inside Hifield, so require an explicitly configured public base.
         if not settings.public_base_url.startswith("https://"):
-            raise HTTPException(
-                status_code=503,
-                detail="Image-conditioned shot repair requires HIFIELD_PUBLIC_BASE_URL set to the public HTTPS origin serving Hifield /media files."
-            )
-        frame_url = target_frame.get("frame_url", "")
-        if not frame_url.startswith("/media/"):
-            raise HTTPException(status_code=422, detail="The saved scan frame is not a local Hifield media asset.")
-        conditioned_frame_url = settings.public_base_url + frame_url
-        result = submit_video_job({
+            raise HTTPException(status_code=503, detail="Multi-reference repair requires HIFIELD_PUBLIC_BASE_URL set to the public HTTPS origin serving Hifield media.")
+        refs = prepare_repair_references(
+            scan_record["video_url"], request.timestamp_seconds, request.profile_id,
+            profile["reference_image_url"], settings.public_base_url
+        )
+        repair_prompt = (
+            f"{repair_prompt}\n\n"
+            "EDIT THE PROVIDED BASE VIDEO. Preserve its original action, timing, actor movement, "
+            "camera movement, composition, screen direction, environment and lighting. Correct "
+            "only the named identity drift using the canonical character reference image. "
+            "Use the two neighboring-footage images to preserve the shot's visual context. "
+            "Do not change unrelated subjects, props, set dressing or action."
+        )[:3900]
+        result = submit_kling_omni_repair({
             "prompt": repair_prompt,
-            "duration_seconds": request.duration_seconds,
+            "duration_seconds": int(round(refs["segment_duration_seconds"])),
             "aspect_ratio": request.aspect_ratio,
-            "image_url": conditioned_frame_url
+            "reference_video_url": refs["reference_video_url"],
+            "reference_image_urls": refs["reference_image_urls"],
+            "video_reference_type": "base",
         })
         result["repair_context"] = {
             "project_id": project_id, "scan_id": request.scan_id,
@@ -405,9 +411,11 @@ def create_shot_repair(project_id: str, request: ShotRepairRequest):
             "profile_id": profile["profile_id"],
             "profile_name": profile["name"],
             "repair_prompt": repair_prompt,
-            "conditioning_image_url": frame_url,
-            "conditioning_mode": "first-frame image-to-video",
-            "duration_seconds": request.duration_seconds,
+            "conditioning_mode": "kling-omni-base-video-edit-with-multi-reference-images",
+            "reference_video_url": refs["source_segment_url"],
+            "reference_image_urls": refs["neighbor_frame_urls"],
+            "segment_start_seconds": refs["segment_start_seconds"],
+            "duration_seconds": refs["segment_duration_seconds"],
             "approval_required": True
         }
         return result
@@ -417,3 +425,23 @@ def create_shot_repair(project_id: str, request: ShotRepairRequest):
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except VideoProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/projects/{project_id}/shot-repairs/evaluate")
+def evaluate_shot_repair(project_id: str, request: ShotRepairEvaluationRequest):
+    try:
+        scan_record = get_video_continuity_scan(project_id, request.scan_id)
+        profile = get_visual_profile(project_id, request.profile_id)
+        if profile.get("status") != "active":
+            raise HTTPException(status_code=409, detail="The selected identity profile is not active.")
+        report = evaluate_replacement_video(
+            request.replacement_video_url, [profile],
+            scan_record["report"].get("neighbor_reference_urls", []),
+        )
+        report["scan_id"] = request.scan_id
+        report["profile_id"] = request.profile_id
+        return report
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except VideoContinuityError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
