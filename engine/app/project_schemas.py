@@ -108,3 +108,9 @@ class CharacterPerformanceRequest(BaseModel):
     sample_fps: float = Field(default=2.0, ge=0.25, le=5.0)
     max_frames: int = Field(default=120, ge=10, le=600)
     analyze_expressions: bool = True
+
+
+class MotionRetargetRequest(BaseModel):
+    performance_id: str = Field(min_length=32, max_length=32)
+    subject_index: int = Field(default=0, ge=0, le=30)
+    target_proportions: dict[str, float] = Field(default_factory=dict)
