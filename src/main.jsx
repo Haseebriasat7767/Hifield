@@ -719,7 +719,7 @@ function App() {
   }
 
   useEffect(()=>{
-    const pending=videoJobs.filter(job=>!["succeeded","failed","canceled"].includes(job.status));
+    const pending=videoJobs.filter(job=>!["succeeded","failed","canceled"].includes(job.status)||(job.status==="succeeded"&&job.repair_context&&!job.repair_evaluation&&!job.repair_evaluation_loading&&!job.repair_evaluation_error));
     if(!pending.length)return;
     const timer=window.setInterval(()=>pending.forEach(job=>refreshVideoJob(job.job_id)),8000);
     return ()=>window.clearInterval(timer);
