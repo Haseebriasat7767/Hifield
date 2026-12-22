@@ -61,9 +61,9 @@ def scan_video(video_url, profiles, sample_interval=2, threshold=65):
         frames=sorted(frame_dir.glob("frame_*.jpg"))
         if not frames: raise VideoContinuityError("FFmpeg did not extract any frames.")
         results=[]
-        semantic_budget = 12
-        semantic_used = 0
-        for index,frame in enumerate(frames):
+    semantic_budget = 12
+    semantic_used = 0
+    for index,frame in enumerate(frames):
             timestamp=min(index*interval,duration)
             frame_url="/media/continuity_frames/"+scan_id+"/"+frame.name
             comparisons=[]
