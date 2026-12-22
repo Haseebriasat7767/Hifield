@@ -370,3 +370,12 @@ The browser preview is a 2D keyframe viewer. There is not yet a real-time 3D vie
 - Five selectable delivery styles are available: conversational, confident, restrained, emphatic and storytelling. The style and acting-intensity controls shape the amplitude of the generated acting curves.
 - `engine/tools/hifield_blender_performance_director.py` maps the channels onto the Hifield 21-bone humanoid rig where matching bones exist. The importer reports missing bones and keeps gaze values in the JSON for future eye-control rigs.
 - This is a procedural acting layer driven by measured audio energy, word timing and pause/emphasis events. It is not a learned motion-capture system, biomechanical simulation, foot-contact solver, IK locomotion or automatic emotion recognition. Walking, sitting, turning and character-to-character reaction choreography remain separate action/blocking systems.
+
+
+### Action & Scene Blocking Engine
+
+The project API now exposes `POST /api/v1/projects/{project_id}/action-blocking/generate`. Supply a character name, FPS (12/24/30), and an ordered list of up to 12 action segments. Supported primitives are idle, walk, run, stop, turn, sit, stand, reach, point and wave. Each segment accepts duration, intensity, turn angle and root-travel distance. Hifield emits a timestamped per-frame root-motion and named-bone rotation track at `/media/action_blocking/{project_id}/{animation_id}.json`.
+
+The Blender bridge is `engine/tools/hifield_blender_action_blocking.py`. Select a compatible Hifield humanoid armature and run `blender --background --python engine/tools/hifield_blender_action_blocking.py -- action_track.json`. It inserts armature-object root motion and matching pose-bone rotation keyframes, and reports which channels were applied.
+
+This is a deterministic procedural blocking foundation, not production locomotion or a physics/IK system. Walking and running use simplified cyclic limb poses and linear root travel; there is no foot locking, terrain adaptation, collision avoidance, balance solver or chair-contact solution. Sit/stand poses are approximations. Local bone axes may need calibration for reconstructed or third-party rigs. Each API request creates one actor track; multi-character staging and interaction choreography require separate actor tracks and manual scene coordination. Blender runtime and visual quality have not been validated in this environment.
