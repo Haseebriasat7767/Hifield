@@ -14,8 +14,8 @@ from .workflows import run_studio_task
 from .render import submit_render, get_render_status, retry_render, start_render_worker, RenderError
 from .render_schemas import RenderRequest
 from .projects import initialize_projects, create_project, list_projects, get_project, update_project, delete_project, add_asset, list_assets, get_workspace, save_workspace, initialize_continuity, list_continuity_facts, create_continuity_fact, update_continuity_fact, delete_continuity_fact, continuity_context
-from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest
-from .visual_consistency import compare_visuals, VisualComparisonError
+from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest
+from .visual_consistency import compare_visuals, VisualComparisonError\nfrom .visual_profiles import initialize_visual_profiles, list_visual_profiles, create_visual_profile, get_visual_profile, update_visual_profile, delete_visual_profile, save_visual_check, list_visual_checks, VisualProfileError
 
 app = FastAPI(
     title="Hifield Engine API",
@@ -286,3 +286,42 @@ def compare_visual_consistency(request: VisualCompareRequest):
         return compare_visuals(request.reference_url, request.candidate_url, request.entity_name)
     except VisualComparisonError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/v1/projects/{project_id}/visual-profiles")
+def get_visual_identity_profiles(project_id: str):
+    try: return list_visual_profiles(project_id)
+    except FileNotFoundError as exc: raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+@app.post("/api/v1/projects/{project_id}/visual-profiles", status_code=201)
+def add_visual_identity_profile(project_id: str, request: VisualIdentityProfileCreate):
+    try: return create_visual_profile(project_id, request.model_dump())
+    except FileNotFoundError as exc: raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except VisualProfileError as exc: raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except VisualComparisonError as exc: raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+@app.patch("/api/v1/projects/{project_id}/visual-profiles/{profile_id}")
+def patch_visual_identity_profile(project_id: str, profile_id: str, request: VisualIdentityProfileUpdate):
+    try: return update_visual_profile(project_id, profile_id, request.model_dump(exclude_unset=True))
+    except FileNotFoundError as exc: raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except VisualComparisonError as exc: raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+@app.delete("/api/v1/projects/{project_id}/visual-profiles/{profile_id}")
+def remove_visual_identity_profile(project_id: str, profile_id: str):
+    try: return delete_visual_profile(project_id, profile_id)
+    except FileNotFoundError as exc: raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+@app.get("/api/v1/projects/{project_id}/visual-checks")
+def get_visual_identity_checks(project_id: str, profile_id: str | None = None):
+    try: return list_visual_checks(project_id, profile_id)
+    except FileNotFoundError as exc: raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+@app.post("/api/v1/projects/{project_id}/visual-profiles/{profile_id}/compare")
+def compare_visual_identity_profile(project_id: str, profile_id: str, request: VisualIdentityCheckRequest):
+    try:
+        profile = get_visual_profile(project_id, profile_id)
+        report = compare_visuals(profile["reference_image_url"], request.candidate_image_url, profile["name"])
+        saved = save_visual_check(project_id, profile_id, request.candidate_image_url, report)
+        return saved
+    except FileNotFoundError as exc: raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except VisualComparisonError as exc: raise HTTPException(status_code=422, detail=str(exc)) from exc
