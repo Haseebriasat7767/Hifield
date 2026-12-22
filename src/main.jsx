@@ -38,6 +38,9 @@ const navGroups = [
 function App() {
   const [active, setActive] = useState("Overview");
   const [projects, setProjects] = useState(() => { try { return JSON.parse(localStorage.getItem("hifield-projects")) || initialProjects; } catch { return initialProjects; } });
+  const [activeProjectId, setActiveProjectId] = useState(() => localStorage.getItem("hifield-active-project") || "");
+  const [workspaceReady, setWorkspaceReady] = useState(false);
+  const [workspaceSync, setWorkspaceSync] = useState("local");
   useEffect(() => { localStorage.setItem("hifield-projects", JSON.stringify(projects)); }, [projects]);
   const [showCreate, setShowCreate] = useState(false);
   const [showMobileNav, setShowMobileNav] = useState(false);
@@ -148,22 +151,73 @@ function App() {
     fetch(apiBase + "/api/v1/projects")
       .then(response => { if (!response.ok) throw new Error("Project service unavailable"); return response.json(); })
       .then(records => {
-        if (!activeRequest || !Array.isArray(records) || records.length === 0) return;
-        setProjects(records.map(record => ({
-          id: record.project_id,
-          title: record.title,
-          genre: (record.genre || "Drama").toUpperCase(),
-          updated: "Updated " + new Date(record.updated_at * 1000).toLocaleString(),
-          progress: record.status === "completed" ? 100 : 5,
-          status: (record.status || "development").replaceAll("-", " "),
-          logline: record.description || "",
-          tone: "violet",
-          initials: record.title.split(/\\s+/).map(word => word[0]).slice(0, 2).join("").toUpperCase()
-        })));
+        if (!activeRequest || !Array.isArray(records)) return;
+        if (records.length) {
+          setProjects(records.map(record => ({
+            id: record.project_id, title: record.title,
+            genre: (record.genre || "Drama").toUpperCase(),
+            updated: "Updated " + new Date(record.updated_at * 1000).toLocaleString(),
+            progress: record.status === "completed" ? 100 : 5,
+            status: (record.status || "development").replaceAll("-", " "),
+            logline: record.description || "", tone: "violet",
+            initials: record.title.split(/\\s+/).map(word => word[0]).slice(0, 2).join("").toUpperCase()
+          })));
+          const saved = localStorage.getItem("hifield-active-project");
+          setActiveProjectId(records.some(item => item.project_id === saved) ? saved : records[0].project_id);
+        }
       })
-      .catch(() => {});
+      .catch(() => setWorkspaceSync("local"));
     return () => { activeRequest = false; };
   }, [apiBase]);
+
+  useEffect(() => {
+    if (!activeProjectId) { setWorkspaceReady(false); return; }
+    localStorage.setItem("hifield-active-project", activeProjectId);
+    let cancelled = false;
+    setWorkspaceReady(false);
+    fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/workspace")
+      .then(response => { if (!response.ok) throw new Error("Workspace unavailable"); return response.json(); })
+      .then(({workspace = {}}) => {
+        if (cancelled) return;
+        if (workspace.storyPremise !== undefined) setStoryPremise(workspace.storyPremise);
+        if (workspace.storyGenre) setStoryGenre(workspace.storyGenre);
+        if (workspace.storyTone) setStoryTone(workspace.storyTone);
+        if (workspace.storyFormat) setStoryFormat(workspace.storyFormat);
+        if (workspace.engineResult !== undefined) setEngineResult(workspace.engineResult);
+        if (workspace.outline !== undefined) setOutline(workspace.outline);
+        if (workspace.characters) setCharacters(workspace.characters);
+        if (workspace.worlds) setWorlds(workspace.worlds);
+        if (workspace.scenes) setScenes(workspace.scenes);
+        if (workspace.shotPlans) setShotPlans(workspace.shotPlans);
+        if (workspace.storyboardArchive) setStoryboardArchive(workspace.storyboardArchive);
+        if (workspace.mediaAssets) setMediaAssets(workspace.mediaAssets);
+        if (workspace.videoJobs) setVideoJobs(workspace.videoJobs);
+        if (workspace.voiceAssets) setVoiceAssets(workspace.voiceAssets);
+        if (workspace.soundResult !== undefined) setSoundResult(workspace.soundResult);
+        if (workspace.soundCues) setSoundCues(workspace.soundCues);
+        if (workspace.timeline) setTimeline(workspace.timeline);
+        setWorkspaceSync("synced");
+        setWorkspaceReady(true);
+      })
+      .catch(() => { if (!cancelled) { setWorkspaceSync("local"); setWorkspaceReady(true); } });
+    return () => { cancelled = true; };
+  }, [activeProjectId, apiBase]);
+
+  useEffect(() => {
+    if (!activeProjectId || !workspaceReady) return;
+    const workspace = { storyPremise, storyGenre, storyTone, storyFormat, engineResult, outline, characters, worlds, scenes, shotPlans, storyboardArchive, mediaAssets, videoJobs, voiceAssets, soundResult, soundCues, timeline };
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/workspace", {
+          method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(workspace)
+        });
+        if (!response.ok) throw new Error("Project workspace save failed");
+        setWorkspaceSync("synced");
+      } catch { setWorkspaceSync("local"); }
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [activeProjectId, workspaceReady, apiBase, storyPremise, storyGenre, storyTone, storyFormat, engineResult, outline, characters, worlds, scenes, shotPlans, storyboardArchive, mediaAssets, videoJobs, voiceAssets, soundResult, soundCues, timeline]);
+
   async function startFilmRender(){
     if(!timeline.some(c=>c.track==="V1"&&(c.kind==="video"||c.kind==="image"))){setRenderError("Add at least one video or image clip to the V1 track.");return;}
     setRenderLoading(true);setRenderError("");
@@ -426,6 +480,7 @@ function App() {
       setToast("Project created locally. Connect the Hifield Engine to sync it.");
     }
     setProjects(prev => [next, ...prev.filter(project => project.id !== next.id)]);
+    if (typeof next.id === "string") setActiveProjectId(next.id);
     setShowCreate(false);
     setActive("My projects");
     setProjectTitle("");
@@ -477,6 +532,7 @@ function App() {
             <div className="breadcrumb">Studio <span>/</span> <b>{active}</b></div>
           </div>
           <div className="topbar-actions">
+            <label className="project-context-select" title="Active film project"><span>PROJECT</span><select value={activeProjectId} onChange={e => setActiveProjectId(e.target.value)}><option value="">Local workspace</option>{projects.filter(project => typeof project.id === "string").map(project => <option key={project.id} value={project.id}>{project.title}</option>)}</select><i className={workspaceSync === "synced" ? "sync-online" : ""}/></label>
             <div className="search-box"><Search size={15}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search projects..." /><kbd>⌘ K</kbd></div>
             <button className="icon-button notification-button" aria-label="Notifications"><Bell size={18}/><i/></button>
             <div className="top-avatar">HA</div>
