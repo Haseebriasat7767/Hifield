@@ -599,7 +599,7 @@ def direct_character_performance(project_id: str, request: CharacterPerformanceD
     try:
         get_project(project_id)
         result = build_character_performance_director(
-            project_id, request.character_name, request.audio_url, request.fps, request.acting_intensity
+            project_id, request.character_name, request.audio_url, request.fps, request.acting_intensity, request.performance_style
         )
         output_dir = MEDIA_PATH / "performance_director" / project_id
         output_dir.mkdir(parents=True, exist_ok=True)
