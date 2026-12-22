@@ -173,3 +173,33 @@ class ActionBlockingRequest(BaseModel):
     character_name: str = Field(default="Hifield Character", min_length=1, max_length=120)
     fps: Literal[12, 24, 30] = 24
     segments: list[ActionSegment] = Field(min_length=1, max_length=12)
+
+
+
+class ChoreographyActor(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    stage_x: float = Field(default=-1.0, ge=-10, le=10)
+    stage_z: float = Field(default=0.0, ge=-10, le=10)
+    facing_degrees: float = Field(default=0.0, ge=-180, le=180)
+    segments: list[ActionSegment] = Field(default_factory=list, max_length=12)
+
+
+class DialogueCue(BaseModel):
+    speaker: str = Field(min_length=1, max_length=120)
+    listener: str | None = Field(default=None, max_length=120)
+    text: str = Field(default="", max_length=1000)
+    start_seconds: float = Field(default=0, ge=0, le=600)
+    duration_seconds: float = Field(default=2, ge=0.1, le=60)
+
+
+class CameraStaging(BaseModel):
+    shot_type: Literal["two_shot", "wide", "medium", "close_up", "over_shoulder"] = "two_shot"
+    focal_length_mm: float = Field(default=50, ge=18, le=135)
+    distance_metres: float = Field(default=6, ge=1, le=30)
+
+
+class MultiCharacterChoreographyRequest(BaseModel):
+    actors: list[ChoreographyActor] = Field(min_length=2, max_length=4)
+    dialogue: list[DialogueCue] = Field(default_factory=list, max_length=40)
+    camera: CameraStaging = Field(default_factory=CameraStaging)
+    fps: Literal[12, 24, 30] = 24
