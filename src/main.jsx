@@ -121,6 +121,14 @@ function App() {
   const [videoRefreshing,setVideoRefreshing]=useState("");
   useEffect(()=>{try{localStorage.setItem("hifield-video-jobs",JSON.stringify(videoJobs))}catch{}},[videoJobs]);
 
+  const [speechText,setSpeechText]=useState("");
+  const [speechVoice,setSpeechVoice]=useState("coral");
+  const [speechDirection,setSpeechDirection]=useState("Speak naturally with clear diction and cinematic emotional restraint.");
+  const [speechLoading,setSpeechLoading]=useState(false);
+  const [speechError,setSpeechError]=useState("");
+  const [voiceAssets,setVoiceAssets]=useState(()=>{try{return JSON.parse(localStorage.getItem("hifield-voice-assets"))||[]}catch{return[]}});
+  useEffect(()=>{try{localStorage.setItem("hifield-voice-assets",JSON.stringify(voiceAssets))}catch{}},[voiceAssets]);
+
   const filtered = useMemo(() => projects.filter(p => p.title.toLowerCase().includes(query.toLowerCase())), [projects, query]);
 
   async function generateStoryPackage() {
@@ -280,6 +288,21 @@ function App() {
     const timer=window.setInterval(()=>pending.forEach(job=>refreshVideoJob(job.job_id)),8000);
     return ()=>window.clearInterval(timer);
   },[videoJobs]);
+
+  async function generateSpeech(e){
+    e.preventDefault();
+    if(!speechText.trim()){setSpeechError("Add dialogue or narration before generating.");return;}
+    setSpeechLoading(true);setSpeechError("");
+    try{
+      const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\/$/,"");
+      const response=await fetch(base+"/api/v1/media/speech",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:speechText.trim(),voice:speechVoice,instructions:speechDirection.trim()})});
+      const payload=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(payload.detail||"Speech generation failed ("+response.status+").");
+      const asset={...payload,url:base+payload.url,createdAt:new Date().toISOString()};
+      setVoiceAssets(prev=>[asset,...prev]);setToast("Voice performance generated.");
+    }catch(err){setSpeechError(err.message||"Could not generate speech.");}
+    finally{setSpeechLoading(false);}
+  }
 
   function createProject(e) {
     e.preventDefault();
@@ -532,6 +555,23 @@ function App() {
               </form>
               <div className="media-gallery"><div className="story-preview-top"><div><div className="eyebrow">RENDER QUEUE</div><h3>Video generation jobs</h3></div><span className="preview-number">{String(videoJobs.length).padStart(2,"0")}</span></div>
                 {videoJobs.length? <div className="video-job-list">{videoJobs.map(job=><article className="video-job-card" key={job.job_id}><div className="video-job-head"><span className={"job-state "+(job.status||"starting")}>{job.status||"starting"}</span><button className="text-button" type="button" disabled={videoRefreshing===job.job_id||["succeeded","failed","canceled"].includes(job.status)} onClick={()=>refreshVideoJob(job.job_id)}>{videoRefreshing===job.job_id?"Checking...":"Refresh status"}</button></div><p>{job.prompt}</p><div className="shot-specs"><div><small>MODEL</small><span>{job.model||"Configured provider"}</span></div><div><small>JOB ID</small><span>{job.job_id}</span></div></div>{job.error&&<div className="engine-error">{job.error}</div>}{job.video_url&&<video className="generated-video" controls preload="metadata" src={job.video_url}/>}</article>)}</div>:<div className="story-placeholder"><div className="placeholder-mark"><Video size={24}/></div><p>Your submitted renders and completed clips will appear here. Video generation runs asynchronously.</p><span>NO VIDEO JOBS YET</span></div>}
+              </div>
+            </div>
+          </section> 
+          : active === "Voice studio" ? <section className="voice-workspace">
+            <div className="story-intro"><div><div className="eyebrow">09 / VOICE & PERFORMANCE</div><h2>Give every line a performance.</h2><p>Generate dialogue, narration and character reads with a selectable synthetic voice and direction. Keep each take in your voice asset library.</p></div><div className="story-orb"><Headphones size={32}/></div></div>
+            <div className="media-layout">
+              <form className="story-form" onSubmit={generateSpeech}>
+                <div className="story-form-heading"><span>VOICE PERFORMANCE</span><span className="draft-pill">SPEECH SYNTHESIS</span></div>
+                <label>DIALOGUE / NARRATION<textarea required maxLength={4096} rows={9} value={speechText} onChange={e=>setSpeechText(e.target.value)} placeholder="Paste a character's dialogue, a narration passage or a voice-over script..."/></label>
+                <div className="video-options"><label>VOICE IDENTITY<select value={speechVoice} onChange={e=>setSpeechVoice(e.target.value)}>{["alloy","ash","ballad","coral","echo","fable","onyx","nova","sage","shimmer","verse","marin","cedar"].map(v=><option key={v} value={v}>{v[0].toUpperCase()+v.slice(1)}</option>)}</select></label><label>PERFORMANCE DIRECTION<input value={speechDirection} onChange={e=>setSpeechDirection(e.target.value)} maxLength={1000} placeholder="Warm, restrained, urgent..."/></label></div>
+                <button className="primary-button story-submit" type="submit" disabled={speechLoading}><Headphones size={16}/>{speechLoading?"Generating performance...":"Generate voice take"}<ArrowUpRight size={15}/></button>
+                {speechError&&<div className="engine-error">{speechError}</div>}
+                <p className="story-note">Uses the configured speech API with the main Hifield API key. Each request creates an MP3 file on the engine server. Voice names and available controls depend on the selected speech model; this first adapter sends text, voice and performance instructions. Provider charges may apply.</p>
+                <div className="engine-status"><i/>MODEL: { "gpt-4o-mini-tts" } · MP3 OUTPUT</div>
+              </form>
+              <div className="media-gallery"><div className="story-preview-top"><div><div className="eyebrow">VOICE ASSET LIBRARY</div><h3>Generated performances</h3></div><span className="preview-number">{String(voiceAssets.length).padStart(2,"0")}</span></div>
+                {voiceAssets.length?<div className="voice-take-list">{voiceAssets.map(asset=><article className="voice-take-card" key={asset.id}><div className="video-job-head"><span className="job-state succeeded">{asset.voice} · MP3</span><span className="voice-char-count">{asset.characters} chars</span></div><p>{asset.text}</p><audio controls preload="none" src={asset.url}/><div className="voice-take-actions"><button className="text-button" type="button" onClick={()=>{navigator.clipboard?.writeText(asset.url);setToast("Audio URL copied.")}}>Copy audio URL</button><button className="text-button character-remove" type="button" onClick={()=>setVoiceAssets(prev=>prev.filter(item=>item.id!==asset.id))}>Remove</button></div></article>)}</div>:<div className="story-placeholder"><div className="placeholder-mark"><Headphones size={24}/></div><p>Your generated dialogue, character reads and narration will appear here with playable MP3 takes.</p><span>NO VOICE TAKES YET</span></div>}
               </div>
             </div>
           </section>
