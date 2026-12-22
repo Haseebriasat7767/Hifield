@@ -491,4 +491,7 @@ def run_project_motion_tracking(project_id: str, request: MotionTrackingRequest)
 
 @app.get("/api/v1/projects/{project_id}/motion-tracking/reports")
 def get_project_motion_tracking_reports(project_id: str):
-    return list_motion_tracking_reports(project_id)
+    try:
+        return list_motion_tracking_reports(project_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
