@@ -16,6 +16,7 @@ class Settings:
     video_api_key: str = os.getenv("HIFIELD_VIDEO_API_KEY", "")
     video_model: str = os.getenv("HIFIELD_VIDEO_MODEL", "")
     video_dir: str = os.getenv("HIFIELD_VIDEO_DIR", "generated/videos")
+    audio_model: str = os.getenv("HIFIELD_AUDIO_MODEL", "gpt-4o-mini-tts")
     request_timeout: int = int(os.getenv("HIFIELD_REQUEST_TIMEOUT", "120"))
     max_output_tokens: int = int(os.getenv("HIFIELD_MAX_OUTPUT_TOKENS", "6000"))
     cors_origins: tuple[str, ...] = tuple(
