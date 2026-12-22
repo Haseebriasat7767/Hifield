@@ -104,6 +104,15 @@ function App() {
   const [visualResult, setVisualResult] = useState(null);
   const [visualLoading, setVisualLoading] = useState(false);
   const [visualError, setVisualError] = useState("");
+  const [visualProfiles, setVisualProfiles] = useState([]);
+  const [visualProfileName, setVisualProfileName] = useState("");
+  const [visualProfileType, setVisualProfileType] = useState("character");
+  const [visualProfileDescription, setVisualProfileDescription] = useState("");
+  const [visualProfileReference, setVisualProfileReference] = useState("");
+  const [visualProfileAttributes, setVisualProfileAttributes] = useState("");
+  const [visualProfileLoading, setVisualProfileLoading] = useState(false);
+  const [visualProfileError, setVisualProfileError] = useState("");
+  const [visualChecks, setVisualChecks] = useState([]);
 
   const [sceneCount, setSceneCount] = useState("12–16 scenes");
   const [sceneFocus, setSceneFocus] = useState("");
@@ -174,6 +183,64 @@ function App() {
       .finally(() => { if (!cancelled) setContinuityLoading(false); });
     return () => { cancelled = true; };
   }, [activeProjectId, apiBase]);
+
+  useEffect(() => {
+    if (!activeProjectId) { setVisualProfiles([]); setVisualChecks([]); return; }
+    let cancelled = false;
+    fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/visual-profiles")
+      .then(r => { if (!r.ok) throw new Error("Could not load visual identity profiles."); return r.json(); })
+      .then(rows => { if (!cancelled) setVisualProfiles(Array.isArray(rows) ? rows : []); })
+      .catch(error => { if (!cancelled) setVisualProfileError(error.message); });
+    fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/visual-checks")
+      .then(r => { if (!r.ok) throw new Error("Could not load comparison history."); return r.json(); })
+      .then(rows => { if (!cancelled) setVisualChecks(Array.isArray(rows) ? rows : []); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [activeProjectId, apiBase]);
+
+  async function createVisualProfile(e) {
+    e.preventDefault();
+    if (!activeProjectId) { setVisualProfileError("Create or select a saved project first."); return; }
+    setVisualProfileLoading(true); setVisualProfileError("");
+    try {
+      const visual_attributes = visualProfileAttributes.trim() ? JSON.parse(visualProfileAttributes) : {};
+      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/visual-profiles", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ entity_type: visualProfileType, name: visualProfileName.trim(), description: visualProfileDescription.trim(), reference_image_url: visualProfileReference.trim(), visual_attributes })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || "Could not save identity profile.");
+      setVisualProfiles(prev => [...prev, payload].sort((a,b) => a.entity_type.localeCompare(b.entity_type) || a.name.localeCompare(b.name)));
+      setVisualProfileName(""); setVisualProfileDescription(""); setVisualProfileReference(""); setVisualProfileAttributes("");
+      setToast("Visual identity profile saved to this project.");
+    } catch (error) { setVisualProfileError(error.message || "Could not save identity profile."); }
+    finally { setVisualProfileLoading(false); }
+  }
+
+  async function compareAgainstVisualProfile(profile) {
+    if (!visualCandidateUrl.trim()) { setVisualError("Enter a candidate image URL first."); return; }
+    setVisualLoading(true); setVisualError(""); setVisualResult(null);
+    try {
+      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/visual-profiles/" + encodeURIComponent(profile.profile_id) + "/compare", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ candidate_image_url: visualCandidateUrl.trim() })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || "Visual identity comparison failed.");
+      setVisualResult(payload.report);
+      setVisualChecks(prev => [payload, ...prev.filter(x => x.check_id !== payload.check_id)]);
+    } catch (error) { setVisualError(error.message || "Visual identity comparison failed."); }
+    finally { setVisualLoading(false); }
+  }
+
+  async function deleteVisualProfile(profile) {
+    try {
+      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/visual-profiles/" + encodeURIComponent(profile.profile_id), { method: "DELETE" });
+      if (!response.ok) throw new Error("Could not delete visual profile.");
+      setVisualProfiles(prev => prev.filter(x => x.profile_id !== profile.profile_id));
+      setVisualChecks(prev => prev.filter(x => x.profile_id !== profile.profile_id));
+    } catch (error) { setVisualProfileError(error.message || "Could not delete profile."); }
+  }
 
   async function compareVisualAssets(e) {
     e.preventDefault();
@@ -778,15 +845,30 @@ function App() {
             </div>
           </section> : active === "Visual consistency" ? <section className="visual-workspace">
             <div className="story-intro"><div><div className="eyebrow">07 / VISUAL CONSISTENCY ENGINE</div><h2>Catch visual drift before the edit.</h2><p>Compare a locked reference image against a new candidate for a character, costume, prop or location. Hifield scores low-level visual similarity and gives you a review signal.</p></div><div className="story-orb"><ScanSearch size={32}/></div></div>
+            <div className="visual-identity-grid">
+              <form className="story-form" onSubmit={createVisualProfile}>
+                <div className="story-form-heading"><span>IDENTITY LIBRARY</span><span className="draft-pill">PROJECT CANON</span></div>
+                <label>ENTITY TYPE<select value={visualProfileType} onChange={e=>setVisualProfileType(e.target.value)}><option value="character">Character</option><option value="costume">Costume</option><option value="prop">Prop</option><option value="location">Location</option><option value="vehicle">Vehicle</option><option value="creature">Creature</option><option value="other">Other</option></select></label>
+                <label>PROFILE NAME<input required value={visualProfileName} onChange={e=>setVisualProfileName(e.target.value)} placeholder="e.g. Mara — canonical look"/></label>
+                <label>IDENTITY NOTES<textarea value={visualProfileDescription} onChange={e=>setVisualProfileDescription(e.target.value)} placeholder="Face, hair, silhouette, costume, distinctive marks..." rows={3}/></label>
+                <label>REFERENCE IMAGE URL<input required value={visualProfileReference} onChange={e=>setVisualProfileReference(e.target.value)} placeholder="/media/reference.png"/></label>
+                <label>STRUCTURED VISUAL ATTRIBUTES (JSON)<textarea value={visualProfileAttributes} onChange={e=>setVisualProfileAttributes(e.target.value)} placeholder={'{"hair":"dark","coat":"charcoal","signature_prop":"silver ring"}'} rows={3}/></label>
+                <button className="primary-button story-submit" type="submit" disabled={visualProfileLoading}><Plus size={16}/>{visualProfileLoading?"Saving profile...":"Save canonical identity"} <ArrowUpRight size={15}/></button>
+                {visualProfileError&&<div className="engine-error">{visualProfileError}</div>}
+                <p className="story-note">Profiles are saved to the active project. Reference images must already exist in Hifield's local /media library.</p>
+              </form>
+              <div className="visual-result-panel">
+                <div className="story-preview-top"><div><div className="eyebrow">PROJECT IDENTITY LIBRARY</div><h3>Canonical references</h3></div><span className="preview-number">{visualProfiles.length}</span></div>
+                {!activeProjectId ? <div className="story-placeholder compact"><p>Select a saved project to create identity profiles.</p></div> : visualProfiles.length===0 ? <div className="story-placeholder compact"><p>No visual identity profiles saved yet.</p><span>LIBRARY EMPTY</span></div> : <div className="visual-profile-list">{visualProfiles.map(profile=><article className="visual-profile-card" key={profile.profile_id}><img src={apiBase+profile.reference_image_url} alt={profile.name}/><div className="visual-profile-info"><span>{profile.entity_type.toUpperCase()} · V{profile.version}</span><b>{profile.name}</b><p>{profile.description||"No identity notes added."}</p><small>{profile.reference_image_url}</small></div><button className="text-button" type="button" onClick={()=>deleteVisualProfile(profile)}>Delete</button></article>)}</div>}
+              </div>
+            </div>
             <div className="visual-compare-layout">
-              <form className="story-form" onSubmit={compareVisualAssets}>
-                <div className="story-form-heading"><span>REFERENCE CHECK</span><span className="draft-pill">IMAGE ANALYSIS</span></div>
-                <label>ENTITY / ASSET NAME<input value={visualEntityName} onChange={e=>setVisualEntityName(e.target.value)} placeholder="e.g. Mara — charcoal coat"/></label>
-                <label>CANONICAL REFERENCE URL<input required value={visualReferenceUrl} onChange={e=>setVisualReferenceUrl(e.target.value)} placeholder="/media/reference.png"/></label>
-                <label>NEW CANDIDATE URL<input required value={visualCandidateUrl} onChange={e=>setVisualCandidateUrl(e.target.value)} placeholder="/media/candidate.png"/></label>
-                <button className="primary-button story-submit" type="submit" disabled={visualLoading}><ScanSearch size={16}/>{visualLoading?"Comparing images...":"Run visual comparison"} <ArrowUpRight size={15}/></button>
+              <form className="story-form" onSubmit={e=>{e.preventDefault();if(!visualProfiles.length)setVisualError("Save a canonical identity profile first.");else compareAgainstVisualProfile(visualProfiles[0]);}}>
+                <div className="story-form-heading"><span>SHOT-TO-SHOT CHECK</span><span className="draft-pill">IDENTITY MATCH</span></div>
+                <label>CANDIDATE IMAGE URL<input required value={visualCandidateUrl} onChange={e=>setVisualCandidateUrl(e.target.value)} placeholder="/media/new-shot.png"/></label>
+                <div className="visual-profile-list">{visualProfiles.map(profile=><article className="visual-profile-card compact-profile" key={profile.profile_id}><img src={apiBase+profile.reference_image_url} alt={profile.name}/><div className="visual-profile-info"><b>{profile.name}</b><span>{profile.entity_type}</span></div><button className="outline-button" type="button" disabled={visualLoading} onClick={()=>compareAgainstVisualProfile(profile)}>Compare</button></article>)}</div>
                 {visualError&&<div className="engine-error">{visualError}</div>}
-                <p className="story-note">Use image URLs already served by this Hifield engine, such as images generated in Media Lab. Remote URLs are not fetched.</p>
+                <p className="story-note">Choose the matching entity's profile to compare a new still against its canonical reference. The report is saved in project history.</p>
               </form>
               <div className="visual-result-panel">
                 <div className="story-preview-top"><div><div className="eyebrow">CONSISTENCY REPORT</div><h3>{visualResult?.entity_name || "Awaiting comparison"}</h3></div><span className="preview-number">{visualResult ? visualResult.similarity_score+"%" : "—"}</span></div>
@@ -797,6 +879,7 @@ function App() {
                   <div className="visual-method"><span>METHOD</span><p>{visualResult.method}</p><span>REVIEW NOTES</span><ul>{visualResult.limitations.map((item,i)=><li key={i}>{item}</li>)}</ul></div>
                   <button className="outline-button" type="button" onClick={()=>navigator.clipboard?.writeText(JSON.stringify(visualResult,null,2))}>Copy comparison report</button>
                 </>}
+                {visualChecks.length>0&&<div className="visual-method"><span>RECENT PROJECT CHECKS</span>{visualChecks.slice(0,8).map(check=><p key={check.check_id}>{new Date(check.created_at*1000).toLocaleString()} · {check.similarity_score}% · {check.verdict.replaceAll("_"," ")}</p>)}</div>}
               </div>
             </div>
           </section> : active === "Scene planner" ? <section className="scene-workspace">
