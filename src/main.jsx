@@ -113,6 +113,7 @@ function App() {
   const [visualProfileLoading, setVisualProfileLoading] = useState(false);
   const [visualProfileError, setVisualProfileError] = useState("");
   const [visualChecks, setVisualChecks] = useState([]);
+  const [selectedVisualProfileId, setSelectedVisualProfileId] = useState("");
 
   const [sceneCount, setSceneCount] = useState("12–16 scenes");
   const [sceneFocus, setSceneFocus] = useState("");
@@ -228,9 +229,25 @@ function App() {
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.detail || "Visual identity comparison failed.");
       setVisualResult(payload.report);
+      setSelectedVisualProfileId(profile.profile_id);
       setVisualChecks(prev => [payload, ...prev.filter(x => x.check_id !== payload.check_id)]);
     } catch (error) { setVisualError(error.message || "Visual identity comparison failed."); }
     finally { setVisualLoading(false); }
+  }
+
+  async function approveCandidateAsReference() {
+    const profile = visualProfiles.find(item => item.profile_id === selectedVisualProfileId);
+    if (!profile || !visualCandidateUrl.trim()) return;
+    try {
+      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/visual-profiles/" + encodeURIComponent(profile.profile_id), {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reference_image_url: visualCandidateUrl.trim() })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || "Could not promote reference image.");
+      setVisualProfiles(prev => prev.map(item => item.profile_id === payload.profile_id ? payload : item));
+      setToast("Candidate approved as the new canonical reference.");
+    } catch (error) { setVisualProfileError(error.message || "Could not promote reference image."); }
   }
 
   async function deleteVisualProfile(profile) {
@@ -877,7 +894,7 @@ function App() {
                   <div className="visual-score"><div><span>Perceptual structure</span><b>{visualResult.perceptual_hash_similarity}%</b></div><div className="render-progress"><i style={{width:visualResult.perceptual_hash_similarity+"%"}}/></div></div>
                   <div className="visual-score"><div><span>Colour distribution</span><b>{visualResult.colour_distribution_similarity}%</b></div><div className="render-progress"><i style={{width:visualResult.colour_distribution_similarity+"%"}}/></div></div>
                   <div className="visual-method"><span>METHOD</span><p>{visualResult.method}</p><span>REVIEW NOTES</span><ul>{visualResult.limitations.map((item,i)=><li key={i}>{item}</li>)}</ul></div>
-                  <button className="outline-button" type="button" onClick={()=>navigator.clipboard?.writeText(JSON.stringify(visualResult,null,2))}>Copy comparison report</button>
+                  <div className="visual-result-actions"><button className="outline-button" type="button" onClick={()=>navigator.clipboard?.writeText(JSON.stringify(visualResult,null,2))}>Copy comparison report</button><button className="primary-button" type="button" disabled={!selectedVisualProfileId||!visualCandidateUrl.trim()} onClick={approveCandidateAsReference}>Approve candidate as new reference</button></div>
                 </>}
                 {visualChecks.length>0&&<div className="visual-method"><span>RECENT PROJECT CHECKS</span>{visualChecks.slice(0,8).map(check=><p key={check.check_id}>{new Date(check.created_at*1000).toLocaleString()} · {check.similarity_score}% · {check.verdict.replaceAll("_"," ")}</p>)}</div>}
               </div>
