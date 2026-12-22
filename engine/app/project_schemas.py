@@ -121,3 +121,8 @@ class Rig3DCreateRequest(BaseModel):
     character_name: str = Field(default="Hifield Character", min_length=1, max_length=120)
     dimensions: dict[str, float] = Field(default_factory=dict)
     source_animation_id: str | None = Field(default=None, min_length=32, max_length=32)
+
+
+class CharacterMeshCreateRequest(BaseModel):
+    rig_manifest_id: str = Field(min_length=32, max_length=32)
+    style: Literal["cinematic_stylized", "realistic_blockout", "toon"] = "cinematic_stylized"
