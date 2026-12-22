@@ -392,10 +392,10 @@ def create_shot_repair(project_id: str, request: ShotRepairRequest):
         )
         repair_prompt = (
             f"{repair_prompt}\n\n"
-            "EDIT THE PROVIDED BASE VIDEO. Preserve its original action, timing, actor movement, "
+            "EDIT <<<video_1>>> as the base footage. Preserve its original action, timing, actor movement, "
             "camera movement, composition, screen direction, environment and lighting. Correct "
-            "only the named identity drift using the canonical character reference image. "
-            "Use the two neighboring-footage images to preserve the shot's visual context. "
+            "only the named identity drift using <<<image_1>>> as the canonical character reference. "
+            "Use <<<image_2>>> and <<<image_3>>> as preceding and following shot context references. "
             "Do not change unrelated subjects, props, set dressing or action."
         )[:3900]
         result = submit_kling_omni_repair({
