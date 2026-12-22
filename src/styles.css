@@ -227,3 +227,37 @@
   color: inherit; background: rgba(255,255,255,.045);
   border: 1px solid rgba(255,255,255,.14); border-radius: 9px;
 }
+
+
+/* Advanced Character Creator */
+.character-creator-panel { margin-top: 18px; }
+.character-creator-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+.character-creator-grid label {
+  display: grid; gap: 7px; min-width: 0;
+  color: #91a0b3; font-size: 9px; letter-spacing: 1px; font-weight: 700;
+}
+.character-creator-grid input,
+.character-creator-grid select,
+.character-creator-grid textarea {
+  width: 100%; min-width: 0; box-sizing: border-box;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: #0c131d; color: var(--text);
+  padding: 11px 12px; font: inherit; font-size: 12px; letter-spacing: 0;
+}
+.character-creator-grid textarea { resize: vertical; line-height: 1.55; }
+.character-creator-grid select option { background: #171b23; }
+.character-creator-grid .creator-wide { grid-column: 1 / -1; }
+.character-concept-image {
+  display: block; width: 100%; max-height: 560px;
+  object-fit: contain; border-radius: 10px;
+  border: 1px solid var(--line); background: #111722;
+}
+@media(max-width:600px) {
+  .character-creator-grid { grid-template-columns: 1fr; }
+  .character-creator-grid .creator-wide { grid-column: auto; }
+}
