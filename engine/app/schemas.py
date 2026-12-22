@@ -53,3 +53,9 @@ class VideoGenerationRequest(BaseModel):
 
 class VideoJobStatusRequest(BaseModel):
     job_id: str = Field(min_length=1, max_length=100)
+
+
+class SpeechGenerationRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=4096)
+    voice: Literal["alloy", "ash", "ballad", "coral", "echo", "fable", "onyx", "nova", "sage", "shimmer", "verse", "marin", "cedar"] = "coral"
+    instructions: str = Field(default="Speak naturally with clear diction and cinematic emotional restraint.", max_length=1000)
