@@ -127,7 +127,7 @@ def prepare_repair_references(video_url, timestamp, profile_id, profile_referenc
     video_path = root / "source_segment.mp4"
     try:
         subprocess.run([ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{start:.3f}", "-i", str(source), "-t", f"{clip_duration:.3f}", "-map", "0:v:0", "-map", "0:a?", "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(video_path)], capture_output=True, text=True, timeout=180, check=True)
-        points = [max(0.0, start - 0.5), min(duration, end + 0.5)]
+        points = [max(0.0, start - 0.5), min(max(0.0, duration - 0.1), end + 0.5)]
         still_urls = []
         for index, point in enumerate(points):
             still = root / f"neighbor_{index + 1}.jpg"
