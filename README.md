@@ -6,7 +6,7 @@ Hifield is being built as an independent creative-production platform. Hifield o
 
 ### Studio frontend
 - Responsive cinematic React + Vite workspace
-- Project creation and local project persistence
+- Project creation synced to the persistent project API when the engine is online, with a browser-local fallback
 - Story brief builder
 - Editable three-act screenplay structure workspace
 - Character Intelligence workspace with character DNA inputs, cast-bible generation, visual identity and voice profiles, continuity details, and browser-local character archive
@@ -49,7 +49,7 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - Separate video/image and dialogue/audio lanes, plus approved Soundstage cue references.
 - Clip inspector supports track assignment, source trims, transition metadata, volume, fades and subtitle/editorial text.
 - Reorder clips, preview selected source media and export a structured Hifield EDL JSON.
-- The editable timeline submits EDLs to the FFmpeg render API and can retrieve completed MP4 output. Timeline editing and project assets still use browser-local storage; server-side project/version persistence remains future work.
+- The editable timeline submits EDLs to the FFmpeg render API and can retrieve completed MP4 output. Project metadata now syncs through the persistent project API; timeline state and existing character/world/scene archives remain browser-local pending migration into project-scoped asset records.
 
 ### Soundstage (sound-design planning workspace)
 - Soundstage calls the existing `sound_plan` creative workflow using the story brief, available scene breakdown, shot design, character voice profiles and generated voice-take metadata.
