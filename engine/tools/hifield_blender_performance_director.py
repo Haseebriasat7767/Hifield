@@ -20,7 +20,7 @@ def main():
     if not rigs: raise SystemExit("No Hifield humanoid armature found in the Blender scene.")
     arm=next((obj for obj in rigs if "Hifield" in obj.name),rigs[0])
     mapping={"head_pitch":("head",0),"head_yaw":("head",2)}
-    found=set(); missing=set()
+    found=set(); missing=set()\n    base_rotations={name:tuple(arm.pose.bones[name].rotation_euler) for name in ("head","upper_arm.L","upper_arm.R") if arm.pose.bones.get(name)}
     for item in data.get("keyframes",[]):
         frame=int(item["frame"]); channels=item.get("channels",{})
         for channel,(bone_name,axis) in mapping.items():
