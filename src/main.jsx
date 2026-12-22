@@ -151,6 +151,14 @@ function App() {
   const [characterMeshLoading, setCharacterMeshLoading] = useState(false);
   const [characterMeshError, setCharacterMeshError] = useState("");
   const [characterMeshStyle, setCharacterMeshStyle] = useState("cinematic_stylized");
+  const [facialDialogue,setFacialDialogue]=useState("");
+  const [facialDuration,setFacialDuration]=useState(4);
+  const [facialEmotion,setFacialEmotion]=useState("neutral");
+  const [facialDelivery,setFacialDelivery]=useState("natural");
+  const [facialFps,setFacialFps]=useState(12);
+  const [facialAnimation,setFacialAnimation]=useState(null);
+  const [facialLoading,setFacialLoading]=useState(false);
+  const [facialError,setFacialError]=useState("");
   const [repairTarget, setRepairTarget] = useState(null);
   const [repairProfileId, setRepairProfileId] = useState("");
   const [repairPrompt, setRepairPrompt] = useState("");
@@ -359,6 +367,26 @@ function App() {
       setToast("Character concept created and saved to project identity profiles.");
     } catch (error) { setCharacterCreatorError(error.message || "Character concept generation failed."); }
     finally { setCharacterCreatorLoading(false); }
+  }
+
+  async function generateFacialAnimation() {
+    if (!activeProjectId) { setFacialError("Select a saved project first."); return; }
+    if (facialDialogue.trim().length < 1) { setFacialError("Enter the character dialogue first."); return; }
+    setFacialLoading(true); setFacialError(""); setFacialAnimation(null);
+    try {
+      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/facial-animation/generate", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({
+          character_name:rig3DName.trim() || characterCreatorName.trim() || "Hifield Character",
+          dialogue:facialDialogue.trim(), duration_seconds:Number(facialDuration),
+          fps:Number(facialFps), emotion:facialEmotion, delivery:facialDelivery
+        })
+      });
+      const payload = await response.json().catch(()=>({}));
+      if (!response.ok) throw new Error(payload.detail || "Facial animation generation failed.");
+      setFacialAnimation(payload); setToast("Dialogue facial animation timeline generated.");
+    } catch(error) { setFacialError(error.message || "Facial animation generation failed."); }
+    finally { setFacialLoading(false); }
   }
 
   async function create3DCharacterRig() {
@@ -1261,6 +1289,27 @@ function App() {
                       <p className="story-note">{(characterMesh.limitations||[]).join(" ")}</p>
                     </div>}
                   </div>
+                </div>
+                <div className="supervisor-actions facial-animation-panel">
+                  <div className="eyebrow">FACIAL PERFORMANCE & LIP SYNC</div>
+                  <h3>Animate dialogue and expressions</h3>
+                  <p className="story-note">Create a timed viseme and expression track from dialogue, then apply its shape-key animation to a reconstructed Blender character.</p>
+                  <label>CHARACTER DIALOGUE<textarea value={facialDialogue} onChange={e=>setFacialDialogue(e.target.value)} rows={4} maxLength={4000} placeholder="Type the exact line spoken by the character..."/></label>
+                  <div className="character-creator-grid">
+                    <label>DURATION (SECONDS)<input type="number" min="0.5" max="120" step="0.5" value={facialDuration} onChange={e=>setFacialDuration(e.target.value)}/></label>
+                    <label>ANIMATION FPS<select value={facialFps} onChange={e=>setFacialFps(Number(e.target.value))}><option value={12}>12 FPS</option><option value={24}>24 FPS</option><option value={30}>30 FPS</option></select></label>
+                    <label>EXPRESSION<select value={facialEmotion} onChange={e=>setFacialEmotion(e.target.value)}><option value="neutral">Neutral</option><option value="happy">Happy</option><option value="sad">Sad</option><option value="angry">Angry</option><option value="fearful">Fearful</option><option value="surprised">Surprised</option></select></label>
+                    <label>DELIVERY<select value={facialDelivery} onChange={e=>setFacialDelivery(e.target.value)}><option value="natural">Natural</option><option value="whisper">Whisper</option><option value="projected">Projected</option><option value="shout">Shout</option><option value="singing">Singing</option></select></label>
+                  </div>
+                  <button className="outline-button" type="button" onClick={generateFacialAnimation} disabled={facialLoading||!activeProjectId}>{facialLoading?"Building facial keyframes...":"Generate facial animation"} <ArrowUpRight size={14}/></button>
+                  {facialError&&<div className="engine-error">{facialError}</div>}
+                  {facialAnimation&&<div className="supervisor-report">
+                    <div className="supervisor-summary"><div><span>KEYFRAMES</span><b>{facialAnimation.keyframe_count}</b></div><div><span>FPS</span><b>{facialAnimation.fps}</b></div><div><span>VISEMES</span><b>{facialAnimation.viseme_events?.length||0}</b></div></div>
+                    <p>{facialAnimation.character_name} · {facialAnimation.emotion} · {facialAnimation.delivery} · estimated text timing.</p>
+                    <div className="animation-export-links"><a className="text-button" href={apiBase+facialAnimation.animation_url} target="_blank" rel="noreferrer">Download facial animation JSON</a><a className="text-button" href={facialAnimation.blender_script_url} target="_blank" rel="noreferrer">Get Blender facial animation importer</a></div>
+                    <p className="story-note">In Blender, open your reconstructed .blend file, then run the importer with this animation JSON. Audio is not automatically analyzed or aligned.</p>
+                    <p className="story-note">{(facialAnimation.limitations||[]).join(" ")}</p>
+                  </div>}
                 </div>
                 <div className="supervisor-actions performance-engine-panel">
                   <div className="eyebrow">CHARACTER PERFORMANCE ENGINE</div>
