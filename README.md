@@ -65,7 +65,7 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - Project workspace persistence: `GET/PUT /api/v1/projects/{project_id}/workspace` stores and restores the active creative workspace as structured project data.
 - Continuity Intelligence stores canonical facts for characters, locations, props, costumes, vehicles, creatures, world rules and relationships. Facts can be canon, proposed or retired, with structured attributes and duplicate protection.
 - Continuity API: `GET/POST /api/v1/projects/{project_id}/continuity`, `PATCH/DELETE /api/v1/projects/{project_id}/continuity/{fact_id}`, and `GET /api/v1/projects/{project_id}/continuity/context`.
-- Creative workflow requests that include `context.project_id` automatically receive approved canonical facts and continuity instructions in their model context. The current UI passes the active project ID to the connected story-production workflows.
+- Creative workflow requests that include `context.project_id` automatically receive approved canonical facts and continuity instructions in their model context. The current UI passes the active project ID to character, world, scene, shot, storyboard and sound workflows; approved canon is also appended to image, video and speech generation prompts where the corresponding provider is configured.
 - Project and asset metadata survive browser refreshes and backend restarts. Media bytes remain in the existing local media store; browser localStorage archives are not migrated automatically and cloud object storage is not included.
 - Configure the database file with `HIFIELD_PROJECT_DB` (default `generated/hifield_projects.sqlite3`).
 
