@@ -102,7 +102,7 @@ def _run_render(job_id: str, edl: dict, title: str, width: int, height: int, fps
             index = len(inputs)
             inputs.extend(["-loop", "1", "-t", str(duration), "-i", str(source)] if clip.get("kind") == "image" else ["-ss", str(trim_in), "-t", str(duration), "-i", str(source)])
             transition = clip.get("transition", "cut")
-            overlap = 0.5 if video_meta and transition in ("cross-dissolve", "fade-through-black", "dip-to-white") else 0.0
+            overlap = min(0.5, duration, cursor) if video_meta and transition in ("cross-dissolve", "fade-through-black", "dip-to-white") else 0.0
             start = max(0.0, cursor - overlap)
             video_meta.append({"index": index, "duration": duration, "start": start, "subtitle": str(clip.get("subtitle", "")).strip(), "transition": transition, "overlap": overlap})
             cursor = start + duration
