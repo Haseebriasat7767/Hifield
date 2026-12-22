@@ -114,6 +114,13 @@ function App() {
   const [visualProfileError, setVisualProfileError] = useState("");
   const [visualChecks, setVisualChecks] = useState([]);
   const [selectedVisualProfileId, setSelectedVisualProfileId] = useState("");
+  const [continuityVideoUrl, setContinuityVideoUrl] = useState("");
+  const [continuitySampleInterval, setContinuitySampleInterval] = useState(2);
+  const [continuityThreshold, setContinuityThreshold] = useState(65);
+  const [continuityScanLoading, setContinuityScanLoading] = useState(false);
+  const [continuityScanError, setContinuityScanError] = useState("");
+  const [continuityScanResult, setContinuityScanResult] = useState(null);
+  const [continuityScanHistory, setContinuityScanHistory] = useState([]);
 
   const [sceneCount, setSceneCount] = useState("12–16 scenes");
   const [sceneFocus, setSceneFocus] = useState("");
@@ -196,8 +203,30 @@ function App() {
       .then(r => { if (!r.ok) throw new Error("Could not load comparison history."); return r.json(); })
       .then(rows => { if (!cancelled) setVisualChecks(Array.isArray(rows) ? rows : []); })
       .catch(() => {});
+    fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/video-continuity/scans")
+      .then(r => { if (!r.ok) throw new Error("Could not load video continuity history."); return r.json(); })
+      .then(rows => { if (!cancelled) setContinuityScanHistory(Array.isArray(rows) ? rows : []); })
+      .catch(() => {});
     return () => { cancelled = true; };
   }, [activeProjectId, apiBase]);
+
+  async function runAutomaticContinuityScan(e) {
+    e.preventDefault();
+    if (!activeProjectId) { setContinuityScanError("Select a saved project first."); return; }
+    setContinuityScanLoading(true); setContinuityScanError(""); setContinuityScanResult(null);
+    try {
+      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/video-continuity/scan", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ video_url: continuityVideoUrl.trim(), sample_interval_seconds: Number(continuitySampleInterval), similarity_threshold: Number(continuityThreshold) })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || "Video continuity scan failed.");
+      setContinuityScanResult(payload.report);
+      setContinuityScanHistory(prev => [payload, ...prev.filter(x => x.scan_id !== payload.scan_id)]);
+      setToast("Video continuity scan completed.");
+    } catch (error) { setContinuityScanError(error.message || "Video continuity scan failed."); }
+    finally { setContinuityScanLoading(false); }
+  }
 
   async function createVisualProfile(e) {
     e.preventDefault();
@@ -910,6 +939,26 @@ function App() {
                 </>}
                 {visualChecks.length>0&&<div className="visual-method"><span>RECENT PROJECT CHECKS</span>{visualChecks.slice(0,8).map(check=><p key={check.check_id}>{new Date(check.created_at*1000).toLocaleString()} · {check.similarity_score}% · {check.verdict.replaceAll("_"," ")}</p>)}</div>}
               </div>
+            </div>
+            <div className="visual-result-panel video-supervisor-panel">
+              <div className="story-preview-top"><div><div className="eyebrow">AUTOMATIC VIDEO CONTINUITY SUPERVISOR</div><h3>Inspect a completed clip</h3><p className="story-note">Extract representative frames and screen each against active project references.</p></div><span className="preview-number">{continuityScanHistory.length}</span></div>
+              <form className="supervisor-form" onSubmit={runAutomaticContinuityScan}>
+                <label>LOCAL VIDEO URL<input required value={continuityVideoUrl} onChange={e=>setContinuityVideoUrl(e.target.value)} placeholder="/media/videos/your-clip.mp4"/></label>
+                <div className="supervisor-settings">
+                  <label>FRAME INTERVAL<select value={continuitySampleInterval} onChange={e=>setContinuitySampleInterval(Number(e.target.value))}><option value={1}>Every 1 second</option><option value={2}>Every 2 seconds</option><option value={3}>Every 3 seconds</option><option value={5}>Every 5 seconds</option><option value={10}>Every 10 seconds</option></select></label>
+                  <label>REVIEW THRESHOLD<select value={continuityThreshold} onChange={e=>setContinuityThreshold(Number(e.target.value))}><option value={55}>55% — sensitive</option><option value={65}>65% — balanced</option><option value={75}>75% — strict</option><option value={85}>85% — very strict</option></select></label>
+                </div>
+                <button className="primary-button story-submit" type="submit" disabled={continuityScanLoading||!visualProfiles.some(p=>p.status==="active")}><ScanSearch size={16}/>{continuityScanLoading?"Extracting and checking frames...":"Run automatic continuity scan"} <ArrowUpRight size={15}/></button>
+                {continuityScanError&&<div className="engine-error">{continuityScanError}</div>}
+                {!visualProfiles.some(p=>p.status==="active")&&<p className="story-note">Create at least one active identity profile before scanning.</p>}
+              </form>
+              {continuityScanResult&&<div className="supervisor-report">
+                <div className="supervisor-summary"><div><span>SCAN RESULT</span><b>{continuityScanResult.overall_status.replaceAll("_"," ").toUpperCase()}</b></div><div><span>FRAMES SAMPLED</span><b>{continuityScanResult.frames_sampled}</b></div><div><span>FLAGS</span><b>{continuityScanResult.flagged_comparisons}</b></div></div>
+                <p>{continuityScanResult.summary}</p>
+                <div className="supervisor-frames">{continuityScanResult.frames.map(frame=><article className={"supervisor-frame "+(frame.status==="review"?"needs-review":"")} key={frame.frame_index}><img src={apiBase+frame.frame_url} alt={"Extracted frame at "+frame.timestamp_label}/><div><b>{frame.timestamp_label}</b><span>{frame.status==="review"?"REVIEW REQUIRED":"SCREENED"}</span>{frame.comparisons.map((item,i)=><small key={i}>{item.entity_name}: {item.similarity_score==null?"Not compared":item.similarity_score+"%"}</small>)}</div></article>)}</div>
+                <p className="story-note">These are screening flags, not confirmed identity mismatches. Review the actual frame and surrounding footage before taking action.</p>
+              </div>}
+              {continuityScanHistory.length>0&&<div className="visual-method"><span>PROJECT SCAN HISTORY</span>{continuityScanHistory.slice(0,10).map(scan=><p key={scan.scan_id}>{new Date(scan.created_at*1000).toLocaleString()} · {scan.flagged_comparisons} flags · {scan.overall_status.replaceAll("_"," ")}</p>)}</div>}
             </div>
           </section> : active === "Scene planner" ? <section className="scene-workspace">
             <div className="story-intro"><div><div className="eyebrow">05 / SCENE INTELLIGENCE</div><h2>Turn the story into filmable scenes.</h2><p>Build a causal scene sequence with character movement, conflict, emotional turns and continuity — ready for shot design.</p></div><div className="story-orb"><Clapperboard size={32}/></div></div>
