@@ -29,7 +29,7 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - Video model input schemas vary; the adapter sends `prompt`, `duration`, `aspect_ratio` and optional `image`. Choose a Replicate model that accepts these fields or adapt the provider mapping.
 - This is an external model adapter, not a Hifield-trained video foundation model. Local filesystem job storage is for development, not multi-instance production.
 
-### Hifield Engine API (new foundation)
+### Voice & Audio Generation (first speech adapter)\n- Voice Studio generates dialogue and narration as MP3 using the configured speech endpoint.\n- Selectable voice identity and performance instructions; generated takes appear in a browser-local audio library with playback.\n- Uses `HIFIELD_API_KEY`, `HIFIELD_API_BASE` and `HIFIELD_AUDIO_MODEL` (default `gpt-4o-mini-tts`); audio files are stored under `engine/generated/audio` and served through `/media/audio`.\n- This first slice is speech synthesis only. Music composition, sound-effect generation, multi-speaker dialogue mixing and timeline synchronization are not implemented yet.\n\n### Hifield Engine API (new foundation)
 - Python + FastAPI service in `engine/`
 - Provider-independent adapter boundary (currently an OpenAI-compatible chat API adapter)
 - Secure environment-based model credentials
@@ -69,7 +69,7 @@ Edit `engine/.env` and set:
 - `HIFIELD_VIDEO_API_BASE`: Replicate API base (default `https://api.replicate.com`)
 - `HIFIELD_VIDEO_API_KEY`: Replicate API token (separate from image API key)
 - `HIFIELD_VIDEO_MODEL`: Replicate model slug in `owner/name` format; use a model compatible with the adapter input fields
-- `HIFIELD_VIDEO_DIR`: local video/job storage folder (default `generated/videos`)
+- `HIFIELD_VIDEO_DIR`: local video/job storage folder (default `generated/videos`)\n- `HIFIELD_AUDIO_MODEL`: speech model supported by the configured audio speech endpoint (default `gpt-4o-mini-tts`)
 - `HIFIELD_CORS_ORIGINS`: comma-separated frontend origins
 
 Start the API from the `engine` directory:
@@ -80,7 +80,7 @@ uvicorn app.main:app --reload --port 8000
 
 API documentation is available at `http://localhost:8000/docs`.
 Health check: `GET http://localhost:8000/health`.
-Story package: `POST http://localhost:8000/api/v1/story/package`.\nVideo submit: `POST http://localhost:8000/api/v1/media/videos`; refresh: `POST http://localhost:8000/api/v1/media/videos/status` with `{ "job_id": "..." }`.
+Story package: `POST http://localhost:8000/api/v1/story/package`.\nSpeech generation: `POST http://localhost:8000/api/v1/media/speech`.\nVideo submit: `POST http://localhost:8000/api/v1/media/videos`; refresh: `POST http://localhost:8000/api/v1/media/videos/status` with `{ "job_id": "..." }`.
 Studio workflow: `POST http://localhost:8000/api/v1/studio/run` with a `task` value such as `character_bible`, `world_bible`, `scene_breakdown`, `shot_design`, `storyboard_prompts`, `voice_script`, `sound_plan`, `video_prompts`, `edit_decision_list` or `production_plan`.
 
 Example request:
@@ -132,7 +132,7 @@ If no model key and model name are configured, the API returns a clear configura
 5. Scene Intelligence frontend connected to scene breakdown generation
 6. Director's Workbench connected to shot design and storyboard prompt generation; shot design and storyboard prompt generation implemented; first live still-image adapter added in Media Lab
 7. Media Lab image generation and Video Lab async job adapter — implemented initial slices; provider-specific model compatibility must be configured
-8. Voice, dialogue, sound and music workflows
+8. Voice Studio speech synthesis — initial adapter and MP3 asset library implemented; music, SFX, multi-speaker and timeline sync remain next
 9. Production queue, retries and progress events
 10. Timeline editing, compositing, audio mix and export
 11. Authentication, collaboration, billing, usage metering and deployment hardening
@@ -141,6 +141,6 @@ If no model key and model name are configured, the API returns a clear configura
 
 - Never commit real API keys. Keep them in `engine/.env` or a deployment secret manager.
 - The current adapter supports providers exposing the OpenAI-compatible chat completions API. It is not yet a proprietary foundation model.
-- The current workflow contracts produce text/JSON plans and prompts. Video, voice, music generation and FFmpeg rendering still require their own media-provider adapters and workers. The first image adapter calls the configured Images API; it is not a Hifield-trained image model.\n- The current API is a development foundation: authentication, rate limiting, persistent storage, job queueing, audit logs and production deployment hardening remain future work.
+- The current workflow contracts produce text/JSON plans and prompts. Video and speech use external provider adapters; music, sound-effect generation and FFmpeg rendering still require their own adapters/workers. The image and speech adapters call configured external APIs; they are not Hifield-trained foundation models.\n- The current API is a development foundation: authentication, rate limiting, persistent storage, job queueing, audit logs and production deployment hardening remain future work.
 - Story Architect, Character Intelligence and World Intelligence are wired to the story-package, character-bible and world-bible endpoints. The browser needs network access to the API; configure CORS origins and the Vite API URL for your deployment. Character archive persistence is currently browser-local; server-side project memory is not yet implemented.
 - Generated image files are stored on the backend filesystem for development. Use persistent object storage before deploying multiple workers or ephemeral hosting. No runtime or production build test is claimed by this repository update.
