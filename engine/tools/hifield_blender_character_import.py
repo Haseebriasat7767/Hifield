@@ -8,6 +8,11 @@ import bpy, json, math, sys
 from pathlib import Path
 from mathutils import Vector
 
+def to_blender(point):
+    # Hifield manifests are Y-up with +Z forward; Blender scenes are Z-up.
+    x, y, z = (float(v) for v in point)
+    return Vector((x, -z, y))
+
 def main():
     args = sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
     if not args: raise SystemExit("Pass a Hifield character mesh manifest JSON path after --")
@@ -26,7 +31,7 @@ def main():
     created={}
     for spec in rig.get("bones",[]):
         bone=arm_data.edit_bones.new(spec["name"])
-        bone.head=Vector(spec["head"]); bone.tail=Vector(spec["tail"])
+        bone.head=to_blender(spec["head"]); bone.tail=to_blender(spec["tail"])
         if (bone.tail-bone.head).length<0.01: bone.tail=bone.head+Vector((0,0.03,0))
         created[bone.name]=bone
     for spec in rig.get("bones",[]):
@@ -35,7 +40,7 @@ def main():
     mat=bpy.data.materials.get("Hifield_Skin") or bpy.data.materials.new("Hifield_Skin")
     mat.diffuse_color=(0.55,0.34,0.25,1)
     for part in data.get("parts",[]):
-        a=Vector(part["head"]); b=Vector(part["tail"]); axis=b-a
+        a=to_blender(part["head"]); b=to_blender(part["tail"]); axis=b-a
         if axis.length<0.02: continue
         mid=(a+b)*0.5
         bpy.ops.mesh.primitive_uv_sphere_add(segments=int(part.get("segments",16)), ring_count=int(part.get("rings",8)), location=mid)
