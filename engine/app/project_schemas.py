@@ -43,3 +43,9 @@ class ContinuityFactUpdate(BaseModel):
     attributes: dict | None = None
     status: Literal["canon", "proposed", "retired"] | None = None
     source: str | None = Field(default=None, max_length=120)
+
+
+class VisualCompareRequest(BaseModel):
+    reference_url: str = Field(min_length=8, max_length=2000)
+    candidate_url: str = Field(min_length=8, max_length=2000)
+    entity_name: str = Field(default="Visual asset", max_length=160)
