@@ -238,3 +238,10 @@ If no model key and model name are configured, the API returns a clear configura
 - Requires a public HTTPS `HIFIELD_PUBLIC_BASE_URL` reachable by Replicate, FFmpeg/ffprobe, and a model/account that supports Kling Video 3.0 Omni inputs. The adapter is explicit and does not silently fall back to generic video generation.
 - A replacement evaluation endpoint samples opening, middle and closing frames and compares them to the canonical profile and neighboring context stills. It returns screening scores, not semantic recognition or a guarantee of identity. Human approval remains mandatory.
 - Model documentation: https://replicate.com/kwaivgi/kling-v3-omni-video/readme . The model accepts reference video and up to 4 reference images when a reference video is supplied; clips are limited to 15 seconds and reference video to 3–10 seconds.
+
+
+### Semantic visual continuity evaluation
+
+Replacement-shot evaluation now supplements the perceptual-hash/colour screen with a configurable vision-language model. It compares sampled replacement frames with the approved identity reference and reports a semantic identity verdict, confidence, visible-face status, stable traits, differences, and camera/lighting changes. Camera angle, crop, pose, exposure and lighting changes are explicitly not sufficient on their own to call an identity mismatch. An uncertain model result is not treated as a confirmed mismatch; failed semantic requests fall back to the existing perceptual screen for that comparison.
+
+Configure `HIFIELD_API_KEY`, `HIFIELD_API_BASE`, and `HIFIELD_VISION_MODEL` (default: `gpt-4o-mini`, which must support image inputs). The health endpoint reports semantic vision readiness. The evaluator sends resized local reference/frame images to the configured model provider, so review your provider's data handling terms before enabling it. Semantic scores are probabilistic, can be wrong, and are not biometric face recognition. Neighbor-boundary checks still use low-level visual similarity. Human approval remains mandatory.
