@@ -93,6 +93,7 @@ def _run_render(job_id: str, edl: dict, title: str, width: int, height: int, fps
         inputs = []
         video_meta = []
         cursor = 0.0
+        previous_transition = None
         for clip in video_clips:
             source = _safe_source(clip.get("url", ""))
             trim_in = max(0.0, float(clip.get("trimIn", 0)))
@@ -100,8 +101,11 @@ def _run_render(job_id: str, edl: dict, title: str, width: int, height: int, fps
             duration = min(duration, 1800)
             index = len(inputs)
             inputs.extend(["-loop", "1", "-t", str(duration), "-i", str(source)] if clip.get("kind") == "image" else ["-ss", str(trim_in), "-t", str(duration), "-i", str(source)])
-            video_meta.append({"index": index, "duration": duration, "start": cursor, "subtitle": str(clip.get("subtitle", "")).strip()})
-            cursor += duration
+            transition = clip.get("transition", "cut")
+            overlap = 0.5 if video_meta and transition in ("cross-dissolve", "fade-through-black", "dip-to-white") else 0.0
+            start = max(0.0, cursor - overlap)
+            video_meta.append({"index": index, "duration": duration, "start": start, "subtitle": str(clip.get("subtitle", "")).strip(), "transition": transition, "overlap": overlap})
+            cursor = start + duration
         if cursor > _MAX_DURATION:
             raise RenderError("The assembled picture duration exceeds the one-hour render limit.")
         for clip in audio_clips:
@@ -113,9 +117,29 @@ def _run_render(job_id: str, edl: dict, title: str, width: int, height: int, fps
         vlabels = []
         for n, meta in enumerate(video_meta):
             label = f"v{n}"
-            filters.append(f"[{meta['index']}:v]trim=duration={meta['duration']:.3f},setpts=PTS-STARTPTS,scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p[{label}]")
+            filters.append(f"[{meta['index']}:v]trim=duration={meta['duration']:.3f},setpts=PTS-STARTPTS,scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p,settb=AVTB[{label}]")
             vlabels.append(f"[{label}]")
-        filters.append("".join(vlabels) + f"concat=n={len(vlabels)}:v=1:a=0[vout]")
+        if len(vlabels) == 1:
+            filters.append(f"{vlabels[0]}null[vout]")
+        else:
+            previous = vlabels[0]
+            elapsed = video_meta[0]["duration"]
+            for n in range(1, len(vlabels)):
+                meta = video_meta[n]
+                transition = meta["transition"]
+                overlap = meta["overlap"]
+                if overlap:
+                    effect = "fade" if transition == "cross-dissolve" else "fadeblack" if transition == "fade-through-black" else "fadewhite"
+                    elapsed -= overlap
+                    next_label = f"vx{n}"
+                    filters.append(f"{previous}{vlabels[n]}xfade=transition={effect}:duration={overlap:.3f}:offset={elapsed:.3f}[{next_label}]")
+                    previous = f"[{next_label}]"
+                else:
+                    next_label = f"vx{n}"
+                    filters.append(f"{previous}{vlabels[n]}concat=n=2:v=1:a=0[{next_label}]")
+                    previous = f"[{next_label}]"
+                elapsed += meta["duration"]
+            filters.append(f"{previous}null[vout]")
         audio_labels = []
         for n, clip in enumerate(audio_clips):
             input_index = len(video_meta) + n
@@ -125,7 +149,14 @@ def _run_render(job_id: str, edl: dict, title: str, width: int, height: int, fps
             delay = int(start * 1000)
             volume = max(0.0, min(1.5, float(clip.get("volume", 100)) / 100))
             label = f"a{n}"
-            filters.append(f"[{input_index}:a]atrim=start={trim_in:.3f}:duration={duration:.3f},asetpts=PTS-STARTPTS,volume={volume:.3f},adelay={delay}|{delay}[{label}]")
+            fade_in = max(0.0, min(float(clip.get("fadeIn", 0)), duration))
+            fade_out = max(0.0, min(float(clip.get("fadeOut", 0)), duration))
+            audio_filter = f"[{input_index}:a]atrim=start={trim_in:.3f}:duration={duration:.3f},asetpts=PTS-STARTPTS,volume={volume:.3f}"
+            if fade_in:
+                audio_filter += f",afade=t=in:st=0:d={fade_in:.3f}"
+            if fade_out:
+                audio_filter += f",afade=t=out:st={max(0.0,duration-fade_out):.3f}:d={fade_out:.3f}"
+            filters.append(audio_filter + f",adelay={delay}|{delay}[{label}]")
             audio_labels.append(f"[{label}]")
         if audio_labels:
             filters.append("".join(audio_labels) + f"amix=inputs={len(audio_labels)}:duration=longest:dropout_transition=2,alimiter=limit=0.95[aout]")
