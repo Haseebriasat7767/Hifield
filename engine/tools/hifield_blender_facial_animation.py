@@ -14,6 +14,7 @@ CHANNEL_TO_KEY = {
     "mouth_round": ("Hifield_Unified_Body", "Mouth_Round"),
     "mouth_closed": ("Hifield_Unified_Body", "Mouth_Closed"),
     "smile": ("Hifield_Unified_Body", "Smile"),
+    "frown": ("Hifield_Unified_Body", "Frown"),
     "brow_raise": ("Hifield_Unified_Body", "Brow_Raise"),
     "blink.L": ("Hifield_Eye_L", "Blink"),
     "blink.R": ("Hifield_Eye_R", "Blink"),
