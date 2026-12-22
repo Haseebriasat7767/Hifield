@@ -182,3 +182,20 @@
 .supervisor-frame span{font-size:8px;letter-spacing:.08em;color:#e7a18b}
 .supervisor-frame small{font-size:9px;color:var(--muted,#a3a3ad);overflow-wrap:anywhere}
 @media(max-width:560px){.supervisor-settings{grid-template-columns:1fr}.supervisor-summary{grid-template-columns:1fr 1fr}.supervisor-frames{grid-template-columns:1fr}}
+
+
+/* Shot repair and approval */
+.shot-repair-form{display:grid;gap:12px;margin-top:16px;padding:16px;border:1px solid #694638;border-radius:10px;background:linear-gradient(145deg,#1b1a1d,#101722)}
+.shot-repair-form label{display:grid;gap:7px;color:#aebbc9;font-size:9px;letter-spacing:.7px}
+.shot-repair-form input,.shot-repair-form textarea,.shot-repair-form select{width:100%;border:1px solid #2b3949;border-radius:7px;background:#0a111a;color:#edf0f5;padding:11px;font:400 11px 'DM Sans',sans-serif;outline:0}
+.shot-repair-form textarea{resize:vertical;line-height:1.6}
+.repair-target-preview{display:flex;align-items:center;gap:12px;padding:10px;border:1px solid #2b3949;border-radius:8px;background:#0b121b}
+.repair-target-preview img{width:112px;aspect-ratio:16/9;object-fit:cover;border-radius:5px}
+.repair-target-preview div{display:grid;gap:6px;min-width:0}
+.repair-target-preview b{font-size:10px;color:#f0f2f5}
+.repair-target-preview small{font-size:9px;color:#8d9bad}
+.repair-trigger{display:block;margin-top:7px;color:#ffad94;text-align:left}
+.repair-job-list{display:grid;gap:11px;margin-top:18px}
+.repair-job-list>.eyebrow{margin:5px 0}
+.repair-job-list .video-job-card .primary-button{margin-top:12px}
+@media(max-width:600px){.shot-repair-form{padding:12px}.repair-target-preview img{width:86px}}
