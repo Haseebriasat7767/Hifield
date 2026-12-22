@@ -59,8 +59,9 @@ def _features(samples: list[int], rate: int, window_s: float=0.08) -> list[dict[
     return result
 
 def build_character_performance_director(project_id: str, character_name: str, audio_url: str,
-                                         fps: int=24, acting_intensity: float=0.7) -> dict[str,Any]:
+                                         fps: int=24, acting_intensity: float=0.7, performance_style: str="conversational") -> dict[str,Any]:
     if not 0.25<=acting_intensity<=1.5: raise ValueError("acting_intensity must be between 0.25 and 1.5.")
+    if performance_style not in {"conversational","confident","restrained","emphatic","storytelling"}: raise ValueError("Unsupported performance style.")
     audio_path=_audio_file(audio_url)
     aligned=transcribe_word_timestamps(audio_url)
     samples,rate=_decode_pcm(audio_path)
@@ -90,6 +91,11 @@ def build_character_performance_director(project_id: str, character_name: str, a
         beat=any(abs(sec-p["time_seconds"])<0.10 for p in peaks)
         phrase_release=any(abs(sec-p["time_seconds"])<0.16 for p in pauses)
         scale=acting_intensity
+        style_gain={"conversational":1.0,"confident":0.9,"restrained":0.45,"emphatic":1.35,"storytelling":1.15}[performance_style]
+        drive=min(1.0,energy*scale*style_gain)
+        phrase_phase=math.sin(2*math.pi*sec/3.2)
+        alternating=math.sin(2*math.pi*sec/2.4)
+        gesture_pulse=1.0 if beat else (0.35 if energy>0.58 else 0.0)
         nod=(0.055*scale*energy) if beat else (0.0 if phrase_release else 0.012*scale*energy)
         gesture=min(1.0,energy*scale)
         keyframes.append({"frame":frame,"time_seconds":round(sec,4),
@@ -97,10 +103,10 @@ def build_character_performance_director(project_id: str, character_name: str, a
             "delivery_level":"strong" if energy>=0.72 else ("steady" if energy>=0.3 else "quiet"),
             "channels":{"head_pitch":round(nod,4),"head_yaw":round((0.012 if beat else 0.0)*scale,4),
                 "gaze_x":round(0.025 if phrase_release else 0.0,4),"gaze_y":round(-0.01*energy,4),
-                "gesture_intensity":round(gesture,3)}})
+                "gesture_intensity":round(gesture,3), "spine_pitch":round(0.012*drive+(0.018*drive if beat else 0.0),4), "spine_sway":round(0.012*phrase_phase*drive,4), "pelvis_sway":round(0.008*alternating*drive,4), "clavicle_lift.L":round(0.025*drive*gesture_pulse,4), "clavicle_lift.R":round(0.025*drive*gesture_pulse,4), "upper_arm_swing.L":round(0.20*drive*gesture_pulse*(1.0 if beat else 0.55),4), "upper_arm_swing.R":round(-0.16*drive*gesture_pulse*(1.0 if beat else 0.55),4), "elbow_bend.L":round(0.12*drive*gesture_pulse,4), "elbow_bend.R":round(0.10*drive*gesture_pulse,4), "wrist_turn.L":round(0.06*drive*gesture_pulse,4), "wrist_turn.R":round(-0.05*drive*gesture_pulse,4), "hip_shift":round(0.012*alternating*drive,4), "knee_bend.L":round(0.008*max(0.0,alternating)*drive,4), "knee_bend.R":round(0.008*max(0.0,-alternating)*drive,4), "foot_roll.L":round(0.004*max(0.0,alternating)*drive,4), "foot_roll.R":round(0.004*max(0.0,-alternating)*drive,4)}})
     return {"format":"hifield_character_performance_director_v1","performance_id":uuid.uuid4().hex,
         "project_id":project_id,"character_name":character_name,"audio_url":audio_url,
-        "duration_seconds":round(duration,3),"fps":fps,"acting_intensity":acting_intensity,
+        "duration_seconds":round(duration,3),"fps":fps,"acting_intensity":acting_intensity,"performance_style":performance_style,
         "timing_method":"audio_word_timestamps_plus_pcm_energy_and_autocorrelation_pitch",
         "transcript":aligned["text"],"aligned_words":words,"vocal_features":{
             "sample_window_seconds":0.08,"mean_rms":round(statistics.mean(f["rms"] for f in features),5),
@@ -109,6 +115,6 @@ def build_character_performance_director(project_id: str, character_name: str, a
             "median_pitch_hz":round(statistics.median([f["pitch_hz"] for f in features if f["pitch_hz"]>0]),1) if any(f["pitch_hz"]>0 for f in features) else None},
         "director_beats":pauses+peaks,"keyframes":keyframes,"keyframe_count":len(keyframes),
         "limitations":["Energy and pitch are acoustic cues, not emotion recognition or acting-intent inference.",
-            "Head and gesture curves are restrained procedural suggestions; they are not full-body motion capture.",
+            "Full-body curves are procedural acting suggestions, not captured biomechanics or a learned motion prior.",
             "Pitch estimates from short windows can be unreliable for noise, music, breathy or overlapping voices.",
-            "The Blender importer requires a Hifield humanoid rig with head, neck, spine and upper_arm.L/R bones."]}
+            "The Blender importer requires a Hifield humanoid rig with pelvis, spine, clavicle, upper_arm, forearm, hand, thigh, shin and foot bones."]}
