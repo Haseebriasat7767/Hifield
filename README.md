@@ -7,6 +7,7 @@ Hifield is being built as an independent creative-production platform. Hifield o
 ### Studio frontend
 - Responsive cinematic React + Vite workspace
 - Project creation synced to the persistent project API when the engine is online, with a browser-local fallback
+- Active project switcher connects each workspace to its own saved story, characters, worlds, scenes, shot plans, storyboard prompts, media/voice/video asset metadata, sound plan/cues and edit timeline; workspace changes autosave to the project's SQLite record
 - Story brief builder
 - Editable three-act screenplay structure workspace
 - Character Intelligence workspace with character DNA inputs, cast-bible generation, visual identity and voice profiles, continuity details, and browser-local character archive
@@ -61,6 +62,7 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - SQLite project records with title, description, genre, format, lifecycle status and structured project data.
 - Project CRUD endpoints: `POST/GET /api/v1/projects`, `GET/PATCH/DELETE /api/v1/projects/{project_id}`.
 - Project asset catalog endpoints: `POST/GET /api/v1/projects/{project_id}/assets` for characters, worlds, scenes, shots, storyboards, images, video, audio, documents and renders.
+- Project workspace persistence: `GET/PUT /api/v1/projects/{project_id}/workspace` stores and restores the active creative workspace as structured project data.
 - Project and asset metadata survive browser refreshes and backend restarts. Media bytes remain in the existing local media store; browser localStorage archives are not migrated automatically and cloud object storage is not included.
 - Configure the database file with `HIFIELD_PROJECT_DB` (default `generated/hifield_projects.sqlite3`).
 
@@ -168,7 +170,7 @@ If no model key and model name are configured, the API returns a clear configura
 1. Studio UX and project foundation — implemented initial slice
 2. Story Architect and screenplay structure — local drafting slice implemented
 3. Hifield Engine API and structured creative generation — API foundation and ten workflow contracts added; configure a provider to generate
-4. Character and World Intelligence frontends connected to the character-bible and world-bible workflows; persistent project/asset catalog API added, browser archive migration and cross-project continuity memory remain next
+4. Character and World Intelligence frontends connected to the character-bible and world-bible workflows; persistent project/asset catalog API added, workspace autosave and project switching now connect the major creative modules; dedicated version history, canonical continuity retrieval and server-side media-byte storage remain next
 5. Scene Intelligence frontend connected to scene breakdown generation
 6. Director's Workbench connected to shot design and storyboard prompt generation; shot design and storyboard prompt generation implemented; first live still-image adapter added in Media Lab
 7. Media Lab image generation and Video Lab async job adapter — implemented initial slices; provider-specific model compatibility must be configured
