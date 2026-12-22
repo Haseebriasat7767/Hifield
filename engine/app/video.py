@@ -46,7 +46,7 @@ def _normalise(prediction: dict, local_id: str, request_data: dict | None = None
         "status": status, "error": prediction.get("error"),
         "progress": 100 if status == "succeeded" else 0,
         "video_url": None, "prompt": (request_data or {}).get("prompt", ""),
-        "model": settings.video_model
+        "model": (request_data or {}).get("model", settings.video_model)
     }
     if status == "succeeded" and isinstance(output_url, str) and output_url.startswith(("https://", "http://")):
         result["provider_output_url"] = output_url
