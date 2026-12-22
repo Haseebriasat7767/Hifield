@@ -21,7 +21,8 @@ from .facial_animation import generate_facial_animation
 from .audio_alignment import build_audio_aligned_animation, AudioAlignmentError
 from .performance_director import build_character_performance_director, PerformanceDirectorError
 from .action_blocking import generate_action_blocking
-from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest, VideoContinuityScanRequest, ShotRepairRequest, ShotRepairEvaluationRequest, TemporalContinuityRequest, MotionTrackingRequest, CharacterPerformanceRequest, MotionRetargetRequest, Rig3DCreateRequest, CharacterMeshCreateRequest, CharacterConceptRequest, FacialAnimationRequest, AudioAlignedFacialAnimationRequest, CharacterPerformanceDirectorRequest, ActionBlockingRequest
+from .multi_choreography import build_choreography
+from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest, VideoContinuityScanRequest, ShotRepairRequest, ShotRepairEvaluationRequest, TemporalContinuityRequest, MotionTrackingRequest, CharacterPerformanceRequest, MotionRetargetRequest, Rig3DCreateRequest, CharacterMeshCreateRequest, CharacterConceptRequest, FacialAnimationRequest, AudioAlignedFacialAnimationRequest, CharacterPerformanceDirectorRequest, ActionBlockingRequest, MultiCharacterChoreographyRequest
 from .visual_consistency import compare_visuals, VisualComparisonError
 from .video_continuity import scan_video, VideoContinuityError, prepare_repair_references, evaluate_replacement_video
 from .temporal_continuity import evaluate_temporal_continuity
@@ -630,6 +631,29 @@ def generate_project_action_blocking(project_id: str, request: ActionBlockingReq
         output_dir.mkdir(parents=True, exist_ok=True)
         result["report_url"] = "/media/action_blocking/" + project_id + "/" + result["animation_id"] + ".json"
         (output_dir / (result["animation_id"] + ".json")).write_text(json.dumps(result, indent=2), encoding="utf-8")
+        return result
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/projects/{project_id}/choreography/generate", status_code=201)
+def generate_project_choreography(project_id: str, request: MultiCharacterChoreographyRequest):
+    """Generate synchronized actor tracks, dialogue cues and camera staging hints."""
+    try:
+        get_project(project_id)
+        result = build_choreography(
+            project_id,
+            [actor.model_dump() for actor in request.actors],
+            [cue.model_dump() for cue in request.dialogue],
+            request.camera.model_dump(),
+            request.fps,
+        )
+        output_dir = MEDIA_PATH / "choreography" / project_id
+        output_dir.mkdir(parents=True, exist_ok=True)
+        result["report_url"] = "/media/choreography/" + project_id + "/" + result["choreography_id"] + ".json"
+        (output_dir / (result["choreography_id"] + ".json")).write_text(json.dumps(result, indent=2), encoding="utf-8")
         return result
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Project not found.") from exc
