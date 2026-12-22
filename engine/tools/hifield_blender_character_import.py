@@ -13,9 +13,11 @@ def main():
     if not args: raise SystemExit("Pass a Hifield character mesh manifest JSON path after --")
     data=json.loads(Path(args[0]).expanduser().resolve().read_text(encoding="utf-8"))
     if data.get("format") != "hifield_character_mesh_v1": raise SystemExit("Unsupported Hifield mesh manifest.")
-    rig_path = data.get("rig_manifest_path")
-    if not rig_path: raise SystemExit("Manifest must include rig_manifest_path or be paired with the rig JSON.")
-    rig=json.loads(Path(rig_path).expanduser().resolve().read_text(encoding="utf-8"))
+    rig = data.get("rig")
+    if not rig:
+        rig_path = data.get("rig_manifest_path")
+        if not rig_path: raise SystemExit("Mesh manifest must embed rig data or include rig_manifest_path.")
+        rig=json.loads(Path(rig_path).expanduser().resolve().read_text(encoding="utf-8"))
     collection=bpy.context.collection
     arm_data=bpy.data.armatures.new("Hifield_Character_Armature")
     arm=bpy.data.objects.new(data.get("character_name","Hifield Character")+"_Rig",arm_data)
