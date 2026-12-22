@@ -168,6 +168,12 @@ function App() {
   const [performanceDirectionError,setPerformanceDirectionError]=useState("");
   const [actingIntensity,setActingIntensity]=useState(0.7);
   const [performanceStyle,setPerformanceStyle]=useState("conversational");
+  const [blockingAction,setBlockingAction]=useState("walk");
+  const [blockingDuration,setBlockingDuration]=useState(3);
+  const [blockingResult,setBlockingResult]=useState(null);
+  const [blockingLoading,setBlockingLoading]=useState(false);
+  const [blockingError,setBlockingError]=useState("");
+
   const [repairTarget, setRepairTarget] = useState(null);
   const [repairProfileId, setRepairProfileId] = useState("");
   const [repairPrompt, setRepairPrompt] = useState("");
@@ -971,6 +977,22 @@ function App() {
     finally{setPerformanceDirectionLoading(false);}
   }
 
+
+  async function generateActionBlocking(){
+    if(!activeProjectId){setBlockingError("Select a saved project first.");return;}
+    setBlockingLoading(true);setBlockingError("");setBlockingResult(null);
+    try{
+      const response=await fetch(apiBase+"/api/v1/projects/"+encodeURIComponent(activeProjectId)+"/action-blocking/generate",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({character_name:rig3DName.trim()||characterCreatorName.trim()||"Hifield Character",fps:Number(facialFps),segments:[{action:blockingAction,duration_seconds:Number(blockingDuration),intensity:0.85,distance_metres:1.2,angle_degrees:90}]})
+      });
+      const payload=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(payload.detail||"Action blocking failed.");
+      setBlockingResult(payload);setToast("Action blocking track generated.");
+    }catch(error){setBlockingError(error.message||"Action blocking failed.");}
+    finally{setBlockingLoading(false);}
+  }
+
   async function generateSoundPlan(e){
     e.preventDefault();setSoundLoading(true);setSoundError("");
     try{
@@ -1361,6 +1383,17 @@ function App() {
                       <div className="animation-export-links"><a className="text-button" href={apiBase+performanceDirection.report_url} target="_blank" rel="noreferrer">Download director report JSON</a><a className="text-button" href={performanceDirection.blender_script_url} target="_blank" rel="noreferrer">Get performance Blender importer</a></div>
                       <p className="story-note">{(performanceDirection.limitations||[]).join(" ")}</p>
                     </div>}
+                  </div>
+                  <div className="supervisor-report">
+                    <div className="section-kicker">ACTION & BLOCKING ENGINE</div>
+                    <p>Generate a procedural movement track for the active Hifield character.</p>
+                    <div className="form-grid">
+                      <label>ACTION<select value={blockingAction} onChange={e=>setBlockingAction(e.target.value)}><option value="idle">Idle</option><option value="walk">Walk forward</option><option value="run">Run</option><option value="stop">Stop</option><option value="turn">Turn</option><option value="sit">Sit</option><option value="stand">Stand</option><option value="reach">Reach</option><option value="point">Point</option><option value="wave">Wave</option></select></label>
+                      <label>DURATION (SECONDS)<input type="number" min="0.25" max="30" step="0.25" value={blockingDuration} onChange={e=>setBlockingDuration(Number(e.target.value))}/></label>
+                    </div>
+                    <button className="outline-button" type="button" onClick={generateActionBlocking} disabled={blockingLoading||!activeProjectId}>{blockingLoading?"Building action track...":"Generate action & blocking track"} <ArrowUpRight size={14}/></button>
+                    {blockingError&&<div className="engine-error">{blockingError}</div>}
+                    {blockingResult&&<><div className="supervisor-summary"><div><span>KEYFRAMES</span><b>{blockingResult.keyframe_count}</b></div><div><span>DURATION</span><b>{blockingResult.duration_seconds}s</b></div><div><span>FPS</span><b>{blockingResult.fps}</b></div></div><div className="animation-export-links"><a className="text-button" href={apiBase+blockingResult.report_url} target="_blank" rel="noreferrer">Download action JSON</a><a className="text-button" href={blockingResult.blender_script_url} target="_blank" rel="noreferrer">Get Blender importer</a></div><p className="story-note">{(blockingResult.limitations||[]).join(" ")}</p></>}
                   </div>
                   {audioAlignedAnimation&&<div className="supervisor-report">
                     <div className="supervisor-summary"><div><span>ALIGNED WORDS</span><b>{audioAlignedAnimation.aligned_words?.length||0}</b></div><div><span>KEYFRAMES</span><b>{audioAlignedAnimation.keyframe_count}</b></div><div><span>FPS</span><b>{audioAlignedAnimation.fps}</b></div></div>
