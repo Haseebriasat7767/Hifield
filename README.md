@@ -21,6 +21,14 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - Supports landscape, square and portrait sizes plus low/medium/high quality
 - API credentials remain server-side; this adapter generates still images only, not video or audio
 
+### Video Generation (first asynchronous provider adapter)
+- Video Lab submits asynchronous jobs to Replicate using `HIFIELD_VIDEO_MODEL` (`owner/name` slug)
+- Job state is persisted locally and can be refreshed from the provider
+- Completed MP4 output is downloaded into `engine/generated/videos` and served through `/media/videos`
+- Supports text-to-video and optional image-guided input, duration and aspect-ratio controls
+- Video model input schemas vary; the adapter sends `prompt`, `duration`, `aspect_ratio` and optional `image`. Choose a Replicate model that accepts these fields or adapt the provider mapping.
+- This is an external model adapter, not a Hifield-trained video foundation model. Local filesystem job storage is for development, not multi-instance production.
+
 ### Hifield Engine API (new foundation)
 - Python + FastAPI service in `engine/`
 - Provider-independent adapter boundary (currently an OpenAI-compatible chat API adapter)
@@ -58,6 +66,10 @@ Edit `engine/.env` and set:
 - `HIFIELD_API_KEY`: secret API key
 - `HIFIELD_MODEL`: model identifier supported by that provider
 - `HIFIELD_IMAGE_MODEL`: image model supported by the configured Images API (default `gpt-image-1`)
+- `HIFIELD_VIDEO_API_BASE`: Replicate API base (default `https://api.replicate.com`)
+- `HIFIELD_VIDEO_API_KEY`: Replicate API token (separate from image API key)
+- `HIFIELD_VIDEO_MODEL`: Replicate model slug in `owner/name` format; use a model compatible with the adapter input fields
+- `HIFIELD_VIDEO_DIR`: local video/job storage folder (default `generated/videos`)
 - `HIFIELD_CORS_ORIGINS`: comma-separated frontend origins
 
 Start the API from the `engine` directory:
@@ -68,7 +80,8 @@ uvicorn app.main:app --reload --port 8000
 
 API documentation is available at `http://localhost:8000/docs`.
 Health check: `GET http://localhost:8000/health`.
-Story package: `POST http://localhost:8000/api/v1/story/package`.\nStudio workflow: `POST http://localhost:8000/api/v1/studio/run` with a `task` value such as `character_bible`, `world_bible`, `scene_breakdown`, `shot_design`, `storyboard_prompts`, `voice_script`, `sound_plan`, `video_prompts`, `edit_decision_list` or `production_plan`.
+Story package: `POST http://localhost:8000/api/v1/story/package`.\nVideo submit: `POST http://localhost:8000/api/v1/media/videos`; refresh: `POST http://localhost:8000/api/v1/media/videos/status` with `{ "job_id": "..." }`.
+Studio workflow: `POST http://localhost:8000/api/v1/studio/run` with a `task` value such as `character_bible`, `world_bible`, `scene_breakdown`, `shot_design`, `storyboard_prompts`, `voice_script`, `sound_plan`, `video_prompts`, `edit_decision_list` or `production_plan`.
 
 Example request:
 
@@ -118,10 +131,11 @@ If no model key and model name are configured, the API returns a clear configura
 4. Character and World Intelligence frontends connected to the character-bible and world-bible workflows; persistent cross-project continuity memory remains next
 5. Scene Intelligence frontend connected to scene breakdown generation
 6. Director's Workbench connected to shot design and storyboard prompt generation; shot design and storyboard prompt generation implemented; first live still-image adapter added in Media Lab
-7. Voice, dialogue, sound and music workflows
-8. Image/video generation adapters and production queue
-9. Timeline editing, compositing, audio mix and export
-10. Authentication, collaboration, billing, usage metering and deployment hardening
+7. Media Lab image generation and Video Lab async job adapter — implemented initial slices; provider-specific model compatibility must be configured
+8. Voice, dialogue, sound and music workflows
+9. Production queue, retries and progress events
+10. Timeline editing, compositing, audio mix and export
+11. Authentication, collaboration, billing, usage metering and deployment hardening
 
 ## Security and limitations
 
