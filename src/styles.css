@@ -276,3 +276,6 @@
 .performance-director-controls label { display: grid; gap: 8px; color: var(--muted, #a5a5ad); font-size: 11px; letter-spacing: .08em; }
 .performance-director-controls label span { color: var(--text, #fff); font-variant-numeric: tabular-nums; }
 .performance-director-controls input[type="range"] { width: 100%; accent-color: #ef765d; }
+
+.performance-director-controls select { width: 100%; min-height: 40px; padding: 9px 11px; border: 1px solid var(--line, rgba(255,255,255,.12)); border-radius: 8px; background: rgba(18,19,24,.92); color: var(--text, #f5f3ef); }
+.performance-director-controls select:focus-visible, .performance-director-controls input:focus-visible { outline: 2px solid rgba(239,118,93,.75); outline-offset: 2px; }
