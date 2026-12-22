@@ -30,6 +30,7 @@ class Settings:
     render_max_attempts: int = int(os.getenv("HIFIELD_RENDER_MAX_ATTEMPTS", "3"))
     request_timeout: int = int(os.getenv("HIFIELD_REQUEST_TIMEOUT", "120"))
     max_output_tokens: int = int(os.getenv("HIFIELD_MAX_OUTPUT_TOKENS", "6000"))
+    tracking_model: str = os.getenv("HIFIELD_TRACKING_MODEL", "yolo11n.pt")
     cors_origins: tuple[str, ...] = tuple(
         item.strip() for item in os.getenv("HIFIELD_CORS_ORIGINS", "http://localhost:5173").split(",") if item.strip()
     )
