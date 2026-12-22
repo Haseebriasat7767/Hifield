@@ -331,3 +331,11 @@ The browser preview is a 2D keyframe viewer. There is not yet a real-time 3D vie
 - Frontend includes character name, description, visual style, costume and palette controls, plus a preview of the generated reference.
 - Requires the configured image provider credentials and model. Image generation may produce imperfect view-to-view consistency; review the reference before treating it as final canon.
 - Output is a 2D design reference, not a reconstructed 3D mesh. A separate mesh reconstruction, topology, facial geometry and production skinning pipeline is still required.
+
+
+### 3D Character Reconstruction Blockout (Blender)
+- `engine/tools/hifield_blender_character_reconstruct.py` consumes the project mesh manifest and its embedded rig.
+- Builds a voxel-remeshed unified body surface from rig-aligned primitives, applies Blender automatic armature weights, adds starter eye/iris/nose/ear/hair geometry, a simple torso costume shell, a jaw-open shape key and per-eye blink shape keys.
+- Saves a native `.blend` project and attempts a binary glTF `.glb` export when the Blender glTF exporter is available.
+- Run: `blender --background --python engine/tools/hifield_blender_character_reconstruct.py -- path/to/character_mesh_manifest.json output_character.blend`.
+- This is procedural stylized reconstruction/blockout, not AI photogrammetry or photorealistic mesh reconstruction. Voxel remeshing can soften detail; automatic weights need inspection; facial controls and costume geometry are starter approximations. Blender runtime and GLB export have not been validated in this repository environment.
