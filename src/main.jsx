@@ -439,13 +439,26 @@ function App() {
   }
 
 
+  async function getContinuityBrief(maxChars = 1800) {
+    if (!activeProjectId) return "";
+    try {
+      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/continuity/context");
+      if (!response.ok) return "";
+      const payload = await response.json();
+      const facts = payload.canonical_facts || [];
+      if (!facts.length) return "";
+      const lines = facts.slice(0, 24).map(f => "- " + f.entity_type + " / " + f.name + ": " + f.canonical_description);
+      return ("CANONICAL PROJECT CONTINUITY — preserve these approved facts; do not redesign or contradict them:\n" + lines.join("\n")).slice(0, maxChars);
+    } catch { return ""; }
+  }
+
   async function generateMediaImage(e){
     e.preventDefault();
     if(mediaPrompt.trim().length<8){setMediaError("Write a more descriptive image prompt.");return;}
     setMediaLoading(true);setMediaError("");
     try{
       const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\/$/,"");
-      const response=await fetch(base+"/api/v1/media/images",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:mediaPrompt.trim(),size:mediaSize,quality:mediaQuality})});
+      const response=await fetch(base+"/api/v1/media/images",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:[mediaPrompt.trim(),await getContinuityBrief(2200)].filter(Boolean).join("\n\n").slice(0,3900),size:mediaSize,quality:mediaQuality})});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(payload.detail||"Image generation failed ("+response.status+").");
       const asset={...payload,url:base+payload.url,createdAt:new Date().toISOString()};
@@ -461,7 +474,7 @@ function App() {
     setVideoLoading(true);setVideoError("");
     try{
       const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\/$/,"");
-      const response=await fetch(base+"/api/v1/media/videos",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:videoPrompt.trim(),duration_seconds:Number(videoDuration),aspect_ratio:videoRatio,image_url:videoImageUrl.trim()||null})});
+      const response=await fetch(base+"/api/v1/media/videos",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:[videoPrompt.trim(),await getContinuityBrief(2200)].filter(Boolean).join("\n\n").slice(0,3900),duration_seconds:Number(videoDuration),aspect_ratio:videoRatio,image_url:videoImageUrl.trim()||null})});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(payload.detail||"Could not submit video job ("+response.status+").");
       setVideoJobs(prev=>[{...payload,video_url:payload.video_url?base+payload.video_url:null,createdAt:new Date().toISOString()},...prev]);
@@ -496,7 +509,7 @@ function App() {
     setSpeechLoading(true);setSpeechError("");
     try{
       const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\/$/,"");
-      const response=await fetch(base+"/api/v1/media/speech",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:speechText.trim(),voice:speechVoice,instructions:speechDirection.trim()})});
+      const response=await fetch(base+"/api/v1/media/speech",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:speechText.trim(),voice:speechVoice,instructions:[speechDirection.trim(),await getContinuityBrief(650)].filter(Boolean).join(" ").slice(0,990)})});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(payload.detail||"Speech generation failed ("+response.status+").");
       const asset={...payload,url:base+payload.url,createdAt:new Date().toISOString()};
