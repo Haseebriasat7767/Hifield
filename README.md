@@ -63,6 +63,9 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - Project CRUD endpoints: `POST/GET /api/v1/projects`, `GET/PATCH/DELETE /api/v1/projects/{project_id}`.
 - Project asset catalog endpoints: `POST/GET /api/v1/projects/{project_id}/assets` for characters, worlds, scenes, shots, storyboards, images, video, audio, documents and renders.
 - Project workspace persistence: `GET/PUT /api/v1/projects/{project_id}/workspace` stores and restores the active creative workspace as structured project data.
+- Continuity Intelligence stores canonical facts for characters, locations, props, costumes, vehicles, creatures, world rules and relationships. Facts can be canon, proposed or retired, with structured attributes and duplicate protection.
+- Continuity API: `GET/POST /api/v1/projects/{project_id}/continuity`, `PATCH/DELETE /api/v1/projects/{project_id}/continuity/{fact_id}`, and `GET /api/v1/projects/{project_id}/continuity/context`.
+- Creative workflow requests that include `context.project_id` automatically receive approved canonical facts and continuity instructions in their model context. The current UI passes the active project ID to the connected story-production workflows.
 - Project and asset metadata survive browser refreshes and backend restarts. Media bytes remain in the existing local media store; browser localStorage archives are not migrated automatically and cloud object storage is not included.
 - Configure the database file with `HIFIELD_PROJECT_DB` (default `generated/hifield_projects.sqlite3`).
 
@@ -159,7 +162,7 @@ If no model key and model name are configured, the API returns a clear configura
 - Creative orchestration: Hifield-owned services and typed contracts
 - Model access: replaceable provider adapters
 - Persistence: SQLite project and asset catalog implemented as a single-host foundation; PostgreSQL, project versions and generation records remain next
-- Memory (next): retrieval-backed continuity store with explicit canonical facts
+- Memory: project-scoped canonical continuity facts with status, typed entities and workflow context injection implemented as an initial structured retrieval layer; semantic retrieval, conflict detection and versioned approvals remain next
 - Jobs: SQLite-backed single-host render queue with retry and restart recovery; distributed queue, cancellation and granular progress remain future work
 - Media (next): object storage, FFmpeg render workers and proxy assets
 - Generation domains (next): image, video, speech, music and sound adapters
@@ -170,7 +173,7 @@ If no model key and model name are configured, the API returns a clear configura
 1. Studio UX and project foundation — implemented initial slice
 2. Story Architect and screenplay structure — local drafting slice implemented
 3. Hifield Engine API and structured creative generation — API foundation and ten workflow contracts added; configure a provider to generate
-4. Character and World Intelligence frontends connected to the character-bible and world-bible workflows; persistent project/asset catalog API added, workspace autosave and project switching now connect the major creative modules; dedicated version history, canonical continuity retrieval and server-side media-byte storage remain next
+4. Character and World Intelligence frontends connected to their workflows; project/asset persistence and project workspaces implemented; Continuity Intelligence now stores approved canon and injects it into project-aware creative workflows
 5. Scene Intelligence frontend connected to scene breakdown generation
 6. Director's Workbench connected to shot design and storyboard prompt generation; shot design and storyboard prompt generation implemented; first live still-image adapter added in Media Lab
 7. Media Lab image generation and Video Lab async job adapter — implemented initial slices; provider-specific model compatibility must be configured
