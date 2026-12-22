@@ -75,6 +75,7 @@ def main():
             bone.parent = parent_bone
         edit_bones[name] = bone
 
+    rest_angles = {name: math.atan2(bone.tail.x-bone.head.x, bone.tail.y-bone.head.y) for name, bone in edit_bones.items()}
     bpy.ops.object.mode_set(mode="OBJECT")
     for name in edit_bones:
         pose = arm_obj.pose.bones.get("HF_"+name)
@@ -99,10 +100,7 @@ def main():
                 continue
             # Bone local Y axis points along its rest direction; this 2D delta
             # rotates around Z. Rotation is an approximation for this XY rig.
-            rest = edit_bones[name]
-            rest_dx = rest.tail.x-rest.head.x
-            rest_dy = rest.tail.y-rest.head.y
-            rest_angle = math.atan2(rest_dx, rest_dy)
+            rest_angle = rest_angles[name]
             target_angle = math.atan2(dx, dy)
             pose.rotation_euler[2] = target_angle - rest_angle
             pose.keyframe_insert(data_path="rotation_euler", frame=frame_number, group="Hifield Motion")
