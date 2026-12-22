@@ -15,7 +15,8 @@ from .render import submit_render, get_render_status, retry_render, start_render
 from .render_schemas import RenderRequest
 from .projects import initialize_projects, create_project, list_projects, get_project, update_project, delete_project, add_asset, list_assets, get_workspace, save_workspace, initialize_continuity, list_continuity_facts, create_continuity_fact, update_continuity_fact, delete_continuity_fact, continuity_context
 from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest
-from .visual_consistency import compare_visuals, VisualComparisonError\nfrom .visual_profiles import initialize_visual_profiles, list_visual_profiles, create_visual_profile, get_visual_profile, update_visual_profile, delete_visual_profile, save_visual_check, list_visual_checks, VisualProfileError, visual_identity_context
+from .visual_consistency import compare_visuals, VisualComparisonError
+from .visual_profiles import initialize_visual_profiles, list_visual_profiles, create_visual_profile, get_visual_profile, update_visual_profile, delete_visual_profile, save_visual_check, list_visual_checks, VisualProfileError, visual_identity_context
 
 app = FastAPI(
     title="Hifield Engine API",
