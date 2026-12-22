@@ -1,11 +1,8 @@
-"""Local FFmpeg renderer for Hifield edit decision lists.
+"""Local FFmpeg renderer backed by Hifield's SQLite render queue.
 
-The renderer accepts only Hifield-served local media paths, stores job state on disk,
-and runs FFmpeg in a background thread. It is a single-process development worker;
-use a durable queue/database before deploying multiple API workers.
+A single API process starts one queue worker. Job state and EDL payloads survive
+process restarts; this remains a single-host deployment design.
 """
-import json
-import re
 import shutil
 import subprocess
 import threading
@@ -24,8 +21,6 @@ BASE = Path(__file__).resolve().parent.parent
 MEDIA_ROOT = (BASE / settings.media_dir).resolve()
 JOBS_ROOT = MEDIA_ROOT / "renders"
 JOBS_ROOT.mkdir(parents=True, exist_ok=True)
-_LOCK = threading.Lock()
-_ACTIVE = set()
 _MAX_CLIPS = 80
 _MAX_DURATION = 60 * 60
 _MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024
@@ -47,12 +42,6 @@ def _safe_source(value: str) -> Path:
     if candidate.stat().st_size > _MAX_FILE_BYTES:
         raise RenderError("A source media file exceeds the 2 GB render limit.")
     return candidate
-
-
-def _job_path(job_id: str) -> Path:
-    if not re.fullmatch(r"[a-f0-9]{32}", job_id or ""):
-        raise FileNotFoundError("Render job not found.")
-    return JOBS_ROOT / f"{job_id}.json"
 
 
 def _write_job(job: dict) -> None:
