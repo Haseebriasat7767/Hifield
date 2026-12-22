@@ -271,3 +271,12 @@ After running motion tracking on multiple clips, Hifield saves the highest-confi
 The response groups high-confidence, unique suggestions under `assignments` and ambiguous/unmatched tracks under `needs_review`. A report is saved under `engine/media/reidentification_reports/{project_id}/` and exposed through the local `/media/` mount. The endpoint considers up to 80 track crops from the 30 most recent tracking reports per run. It requires active character profiles, saved tracking reports, local representative crops, and a configured vision provider/API key.
 
 Identity links are suggestions only. The vision model may confuse similar-looking characters or fail on small, occluded, costume-altered or poorly lit crops. Hifield does not automatically rewrite canon or merge track IDs; a human must approve any identity assignment. This is visual continuity assistance, not biometric identification.
+
+
+### Character Performance Engine
+
+The Character Performance Engine analyzes a local Hifield video with an Ultralytics YOLO pose model (default `yolo11n-pose.pt`). It samples frames, records normalized COCO body keypoints, bounding boxes, joint-angle estimates, torso lean, simple geometric gesture cues and screen-space displacement. Optional vision-model annotations describe directly visible facial configuration (such as mouth open/closed or brows raised); they do not infer emotion, intent or mental state.
+
+Run analysis with `POST /api/v1/projects/{project_id}/character-performance/analyze`, supplying `video_url`, `sample_fps` (0.25–5), `max_frames` (10–600) and `analyze_expressions`. The JSON report is saved under `engine/media/performance_reports/{project_id}/` and served through the local `/media/` mount. Configure the pose checkpoint with `HIFIELD_POSE_MODEL`; the optional Ultralytics/OpenCV dependencies are installed using `pip install -r engine/requirements-tracking.txt`. Model weights may download on first use. Facial cue analysis additionally requires `HIFIELD_API_KEY` and a vision-capable `HIFIELD_VISION_MODEL`.
+
+This is a sampled performance-analysis foundation, not full motion capture. Pose person indices are frame-local (not persistent identities), gesture labels are geometric heuristics, facial cues are descriptive only, and screen-space movement is affected by camera motion. It does not yet export a retargetable animation rig, 3D skeleton or motion-capture file. Human review is required.
