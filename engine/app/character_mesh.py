@@ -53,6 +53,7 @@ def create_character_mesh_manifest(project_id: str, rig_manifest: dict[str, Any]
         "character_name": rig_manifest.get("character_name", "Hifield Character"),
         "rig_manifest_id": rig_manifest.get("manifest_id"),
         "style": style, "mesh_method": "bone-aligned low-poly ellipsoid components",
+        "rig": {"bones": rig_manifest.get("bones", []), "coordinate_system": rig_manifest.get("coordinate_system", {})},
         "parts": parts, "part_count": len(parts),
         "facial_controls": facial_controls,
         "materials": [{"name":"skin","base_color":[0.55,0.34,0.25,1.0],"roughness":0.72}],
