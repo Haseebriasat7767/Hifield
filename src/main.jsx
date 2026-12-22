@@ -135,6 +135,14 @@ function App() {
   const [performanceLoading, setPerformanceLoading] = useState(false);
   const [performanceError, setPerformanceError] = useState("");
   const [performanceFps, setPerformanceFps] = useState(2);
+  const [characterCreatorName, setCharacterCreatorName] = useState("");
+  const [characterCreatorDescription, setCharacterCreatorDescription] = useState("");
+  const [characterCreatorStyle, setCharacterCreatorStyle] = useState("cinematic realism");
+  const [characterCreatorCostume, setCharacterCreatorCostume] = useState("");
+  const [characterCreatorPalette, setCharacterCreatorPalette] = useState("");
+  const [characterCreatorResult, setCharacterCreatorResult] = useState(null);
+  const [characterCreatorLoading, setCharacterCreatorLoading] = useState(false);
+  const [characterCreatorError, setCharacterCreatorError] = useState("");
   const [rig3DName, setRig3DName] = useState("Hifield Character");
   const [rig3DManifest, setRig3DManifest] = useState(null);
   const [rig3DLoading, setRig3DLoading] = useState(false);
@@ -333,6 +341,24 @@ function App() {
       setRetargetResult(payload); setRetargetPreviewIndex(0); setToast("Reusable 2D animation data created.");
     } catch (error) { setRetargetError(error.message || "Motion retargeting failed."); }
     finally { setRetargetLoading(false); }
+  }
+
+  async function generateCharacterConcept() {
+    if (!activeProjectId) { setCharacterCreatorError("Select a saved project first."); return; }
+    if (characterCreatorDescription.trim().length < 8) { setCharacterCreatorError("Describe the character in at least 8 characters."); return; }
+    setCharacterCreatorLoading(true); setCharacterCreatorError(""); setCharacterCreatorResult(null);
+    try {
+      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/character-creator/generate", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: characterCreatorName.trim() || "New Character", description: characterCreatorDescription.trim(), visual_style: characterCreatorStyle, costume: characterCreatorCostume.trim(), color_palette: characterCreatorPalette.trim(), quality: "high" })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || "Character concept generation failed.");
+      setCharacterCreatorResult(payload);
+      setVisualProfiles(prev => [...prev.filter(item => item.profile_id !== payload.character.profile_id), payload.character]);
+      setToast("Character concept created and saved to project identity profiles.");
+    } catch (error) { setCharacterCreatorError(error.message || "Character concept generation failed."); }
+    finally { setCharacterCreatorLoading(false); }
   }
 
   async function create3DCharacterRig() {
@@ -1184,6 +1210,27 @@ function App() {
                     {(reidentification.needs_review||[]).map((item,i)=><article className="supervisor-frame" key={"review-"+item.tracking_id+"-"+item.track_id}><div><b>Unassigned · {item.class_name} #{item.track_id}</b><span>{item.note}</span>{(item.profile_comparisons||[]).slice(0,3).map(p=><small key={p.profile_id}>{p.character_name}: {p.confidence}% · {p.verdict}</small>)}</div></article>)}
                     <a className="text-button" href={apiBase+reidentification.report_url} target="_blank" rel="noreferrer">Open identity report</a>
                     <p className="story-note">{(reidentification.limitations||[]).join(" ")}</p>
+                  </div>}
+                </div>
+                <div className="supervisor-actions character-creator-panel">
+                  <div className="eyebrow">HIFIELD ADVANCED CHARACTER CREATOR</div>
+                  <h3>Design a character identity</h3>
+                  <p className="story-note">Generate a multi-view character concept sheet and save it as the canonical visual identity reference for this project.</p>
+                  <div className="character-creator-grid">
+                    <label>CHARACTER NAME<input value={characterCreatorName} onChange={e=>setCharacterCreatorName(e.target.value)} maxLength={120} placeholder="e.g. Arin Vale"/></label>
+                    <label>VISUAL STYLE<select value={characterCreatorStyle} onChange={e=>setCharacterCreatorStyle(e.target.value)}><option>cinematic realism</option><option>stylized animation</option><option>anime</option><option>graphic novel</option><option>fantasy concept art</option></select></label>
+                    <label className="creator-wide">CHARACTER DESCRIPTION<textarea value={characterCreatorDescription} onChange={e=>setCharacterCreatorDescription(e.target.value)} maxLength={1800} rows={4} placeholder="Describe face, build, hair, distinctive features and overall presence..."/></label>
+                    <label>COSTUME / ACCESSORIES<input value={characterCreatorCostume} onChange={e=>setCharacterCreatorCostume(e.target.value)} maxLength={600} placeholder="Clothing, materials, accessories"/></label>
+                    <label>COLOR PALETTE<input value={characterCreatorPalette} onChange={e=>setCharacterCreatorPalette(e.target.value)} maxLength={240} placeholder="e.g. charcoal, copper, ivory"/></label>
+                  </div>
+                  <button className="outline-button" type="button" onClick={generateCharacterConcept} disabled={characterCreatorLoading||!activeProjectId}>{characterCreatorLoading?"Generating character concept...":"Generate character turnaround"} <ArrowUpRight size={14}/></button>
+                  {characterCreatorError&&<div className="engine-error">{characterCreatorError}</div>}
+                  {characterCreatorResult&&<div className="supervisor-report">
+                    <div className="supervisor-summary"><div><span>IDENTITY</span><b>SAVED</b></div><div><span>VIEWS</span><b>TURNAROUND</b></div><div><span>PROFILE</span><b>{characterCreatorResult.character.version}</b></div></div>
+                    <img className="character-concept-image" src={apiBase+characterCreatorResult.image.url} alt={characterCreatorResult.character.name+" character turnaround concept"}/>
+                    <p>{characterCreatorResult.character.name} · canonical visual identity reference saved to this project.</p>
+                    <div className="animation-export-links"><a className="text-button" href={apiBase+characterCreatorResult.image.url} target="_blank" rel="noreferrer">Open character concept image</a></div>
+                    <p className="story-note">{(characterCreatorResult.limitations||[]).join(" ")}</p>
                   </div>}
                 </div>
                 <div className="supervisor-actions rigging-3d-panel">
