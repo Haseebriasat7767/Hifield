@@ -259,3 +259,15 @@ The optional local tracking engine uses Ultralytics YOLO detection with ByteTrac
 Install this optional feature separately with `pip install -r engine/requirements-tracking.txt`; PyTorch and YOLO weights can be large, and the first run may download the configured model. Set `HIFIELD_TRACKING_MODEL` to choose another Ultralytics-compatible detection model (default `yolo11n.pt`). FFmpeg/ffprobe and a locally accessible Hifield `/media/` video are still required by the video-path resolver.
 
 Track IDs are temporary within a single clip. They are not verified character identities and may switch after cuts, occlusion or similar-looking subjects. This milestone provides object detection and sampled screen-space trajectories; it does not yet provide cross-shot re-identification, 3D world coordinates, dense optical flow or automatic camera-motion compensation. Human review is required.
+
+
+### Cross-shot character re-identification
+
+After running motion tracking on multiple clips, Hifield saves the highest-confidence representative subject crop for each clip-local track. The cross-shot identity endpoint compares those crops with active project character reference profiles using the configured vision model:
+
+- `POST /api/v1/projects/{project_id}/character-reidentification/run`
+- `GET /api/v1/projects/{project_id}/motion-tracking/reports` to inspect source tracking reports.
+
+The response groups high-confidence, unique suggestions under `assignments` and ambiguous/unmatched tracks under `needs_review`. A report is saved under `engine/media/reidentification_reports/{project_id}/` and exposed through the local `/media/` mount. The endpoint considers up to 80 track crops from the 30 most recent tracking reports per run. It requires active character profiles, saved tracking reports, local representative crops, and a configured vision provider/API key.
+
+Identity links are suggestions only. The vision model may confuse similar-looking characters or fail on small, occluded, costume-altered or poorly lit crops. Hifield does not automatically rewrite canon or merge track IDs; a human must approve any identity assignment. This is visual continuity assistance, not biometric identification.
