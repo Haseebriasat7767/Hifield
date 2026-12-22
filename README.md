@@ -230,3 +230,11 @@ If no model key and model name are configured, the API returns a clear configura
 - The selected canonical profile's description and structured visual attributes remain in the prompt. The current generic adapter has one image input, so the flagged frame is the conditioning image; the canonical reference image is represented textually. Models with dedicated multi-image/reference inputs need a model-specific adapter mapping.
 - This is image-to-video continuation from the flagged frame, not masked video inpainting or guaranteed identity correction. It regenerates a replacement clip; it does not edit pixels in the original clip. Provider model schemas and visual quality vary.
 - Replacement clips remain unapproved until a human reviews them. Automated similarity is not semantic identity verification. FFmpeg/ffprobe and a publicly reachable HTTPS deployment are required for the full workflow.
+
+
+### Advanced multi-reference shot repair
+- Shot repair uses a dedicated Kling Video 3.0 Omni adapter (`HIFIELD_VIDEO_REPAIR_MODEL`, default `kwaivgi/kling-v3-omni-video`) rather than the generic one-image video adapter.
+- It extracts an 8-second-or-shorter segment around the flagged timestamp as the base video, plus neighboring boundary stills and the canonical identity reference image. The model receives the source segment as `reference_video` with `video_reference_type=base` and multiple `reference_images`, enabling edit-in-place motion preservation and multi-image identity/context conditioning.
+- Requires a public HTTPS `HIFIELD_PUBLIC_BASE_URL` reachable by Replicate, FFmpeg/ffprobe, and a model/account that supports Kling Video 3.0 Omni inputs. The adapter is explicit and does not silently fall back to generic video generation.
+- A replacement evaluation endpoint samples opening, middle and closing frames and compares them to the canonical profile and neighboring context stills. It returns screening scores, not semantic recognition or a guarantee of identity. Human approval remains mandatory.
+- Model documentation: https://replicate.com/kwaivgi/kling-v3-omni-video/readme . The model accepts reference video and up to 4 reference images when a reference video is supplied; clips are limited to 15 seconds and reference video to 3–10 seconds.
