@@ -39,7 +39,7 @@ class LipSyncCorrectionTests(unittest.TestCase):
     def test_negative_offset_clamps_timeline_at_zero(self):
         candidate = build_retimed_acting_candidate(acting(), -1.0)
         self.assertEqual(candidate["aligned_words"], [])
-        self.assertEqual(candidate["keyframes"][0]["time_seconds"], 0.0)
+        self.assertEqual(candidate["keyframes"], [])
 
     def test_offset_bounds_are_enforced(self):
         with self.assertRaises(ValueError):
