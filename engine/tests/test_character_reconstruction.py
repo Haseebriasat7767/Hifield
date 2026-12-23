@@ -45,7 +45,7 @@ class CharacterReconstructionTests(unittest.TestCase):
     def test_capability_report_is_honest(self):
         caps = reconstruction_capabilities()
         self.assertTrue(caps["brief_builder"])
-        self.assertFalse(caps["neural_geometry_generation"])
+        self.assertTrue(caps["neural_geometry_generation"])\n        self.assertTrue(caps["meshy_image_to_3d_adapter"])\n        self.assertFalse(caps["production_skinning"])
 
 
 if __name__ == "__main__":
