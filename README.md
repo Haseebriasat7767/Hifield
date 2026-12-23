@@ -449,3 +449,10 @@ This milestone coordinates separate actor tracks and dialogue timing, but does n
 - The response returns the EDL plus render job ID/status endpoint. Poll `GET /api/v1/render/{job_id}` for completion; successful output is available at the returned `output_url`.
 - Audio is never fabricated: dialogue and music are included only when generated or uploaded local assets are supplied. The assembly engine does not yet synthesize dialogue/music automatically from the plan. It also does not automatically run the continuity supervisor or grant final-release approval; keep those as review gates.
 - Tests for ordering, readiness, missing-shot blocking, audio timing and local-media validation are in `engine/tests/test_film_assembly.py`. Execute from `engine/` with `python -m unittest discover -s tests`.
+
+
+#### Dialogue generation for an assembled plan
+- Authenticated endpoint: `POST /api/v1/platform/pipeline/plans/{plan_id}/dialogue`. Supply explicit dialogue lines with text, character label, voice, delivery instructions, start time and optional duration. Hifield calls the configured speech adapter and stores the resulting MP3 asset against the plan and authenticated account.
+- Retrieve saved takes with `GET /api/v1/platform/pipeline/plans/{plan_id}/audio-assets`. The plan-aware assembly endpoint automatically places saved dialogue on A1; additional approved voice/music assets can also be passed in the assembly request.
+- Speech usage is attributed to the authenticated account. Dialogue timing defaults to an estimate based on word count unless the caller supplies duration/start; it must be reviewed against picture and lip-sync. The production planner does not invent dialogue, and this endpoint only speaks text explicitly supplied by the user.
+- Music generation is not yet implemented as an audio-generation adapter. Existing sound design planning can guide music/SFX work, but actual music files must be generated externally and supplied as local `/media/` assets.
