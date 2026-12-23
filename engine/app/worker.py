@@ -290,7 +290,8 @@ def execute_repair_job(job: dict) -> dict:
                     payload.get("project_id"),
                 )
             replacement_url = merge_replacement_segment(
-                task["source_video_url"], raw_replacement_url, prepared["segment_start_seconds"]
+                task["source_video_url"], raw_replacement_url, prepared["segment_start_seconds"],
+                prepared["segment_duration_seconds"],
             )
             return {
                 "repair_task_id": task_id, "plan_id": payload.get("plan_id"),
