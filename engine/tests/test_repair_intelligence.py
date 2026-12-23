@@ -1,6 +1,6 @@
 import unittest
 
-from app.repair_intelligence import build_repair_tasks
+from app.repair_intelligence import build_repair_tasks, build_script_repair_tasks
 
 
 class RepairIntelligenceTests(unittest.TestCase):
@@ -34,6 +34,54 @@ class RepairIntelligenceTests(unittest.TestCase):
         semantic = result["tasks"][1]
         self.assertEqual(semantic["target_timestamp_seconds"], 8.0)
         self.assertEqual(semantic["finding"]["source"], "semantic")
+
+    def test_script_fidelity_findings_become_review_gated_repair_tasks(self):
+        report = {
+            "review_id": "review-1",
+            "status": "awaiting_human_script_review",
+            "shot_verifications": [{
+                "shot_id": "shot-b",
+                "script_requirements": {
+                    "required_actions": ["The detective opens the evidence locker."],
+                    "required_characters": ["Detective"],
+                    "character_intentions": {"Detective": "Suspicious but calm"},
+                },
+                "visual_verification": {"uncertainty": "The locker door is partly occluded."},
+            }],
+            "targeted_replacement_shots": [{
+                "shot_id": "shot-b", "scene_id": "scene-1", "priority": "high",
+                "reason": "The required locker-opening action is not evident.",
+                "replacement_direction": "Create a focused insert showing the detective opening the evidence locker.",
+            }],
+            "findings": [{"code": "dialogue_deviation", "shot_id": "shot-b"}],
+        }
+        refs = [{"name": "Detective", "entity_type": "character",
+                 "reference_image_url": "/media/detective.png"}]
+        result = build_script_repair_tasks("plan-1", self.jobs, report, refs)
+        self.assertEqual(result["tasks_created"], 1)
+        task = result["tasks"][0]
+        self.assertEqual(task["shot_id"], "shot-b")
+        self.assertEqual(task["finding"]["source"], "script_fidelity")
+        self.assertEqual(task["script_verification_id"], "review-1")
+        self.assertIn("focused insert", task["repair_prompt"])
+        self.assertIn("opens the evidence locker", task["repair_prompt"])
+        self.assertEqual(task["neighbor_context"]["previous"]["shot_id"], "shot-a")
+        self.assertFalse(task["generation_submitted"])
+        self.assertEqual(len(result["excluded_dialogue_findings"]), 1)
+
+    def test_script_repair_excludes_dialogue_only_mismatches(self):
+        report = {
+            "status": "awaiting_human_script_review",
+            "targeted_replacement_shots": [],
+            "findings": [{"code": "dialogue_deviation", "shot_id": "shot-a"}],
+        }
+        result = build_script_repair_tasks("plan-1", self.jobs, report, [])
+        self.assertEqual(result["tasks_created"], 0)
+        self.assertEqual(len(result["excluded_dialogue_findings"]), 1)
+
+    def test_script_repair_rejects_stale_report(self):
+        with self.assertRaises(ValueError):
+            build_script_repair_tasks("plan-1", self.jobs, {"status": "stale"}, [])
 
     def test_ignores_info_and_unavailable_semantic_review(self):
         report = {"shots": [{
