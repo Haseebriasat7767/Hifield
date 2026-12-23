@@ -10,7 +10,7 @@ from .provider_gateway import describe_routes
 from .orchestrator import build_orchestration_plan, build_shot_job_payloads
 from .film_assembly import inspect_plan_jobs, build_plan_edl
 from .render import submit_render, get_render_status, RenderError
-from .quality_supervisor import inspect_plan_quality, QualityReviewError
+from .quality_supervisor import inspect_plan_quality, _source_manifest, QualityReviewError
 
 router = APIRouter(prefix="/api/v1/platform", tags=["platform"])
 DB = Path(__file__).resolve().parent.parent / "generated" / "platform.sqlite3"
@@ -563,10 +563,7 @@ def approve_plan_continuity_review(plan_id: str, data: ContinuityApproval, user=
 
 
 def _quality_source_manifest(jobs: list[dict]) -> list[dict]:
-    return [{"job_id": row["id"],
-             "shot_id": (row.get("payload", {}).get("shot") or {}).get("shot_id") or row["id"],
-             "video_url": (row.get("result") or {}).get("video_url"),
-             "updated_at": row.get("updated_at")} for row in jobs]
+    return _source_manifest(jobs)
 
 
 @router.post("/pipeline/plans/{plan_id}/quality-review", status_code=201)
