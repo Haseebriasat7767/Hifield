@@ -50,7 +50,7 @@ def _normal(value):
 
 def _dialogue_similarity(expected: str, actual: str) -> float:
     a = re.findall(r"\w+", str(expected or "").lower())
-    b = re.findall(r"\\w+", str(actual or "").lower())
+    b = re.findall(r"\w+", str(actual or "").lower())
     if not a or not b:
         return 0.0
     return round(difflib.SequenceMatcher(None, a, b).ratio(), 3)
