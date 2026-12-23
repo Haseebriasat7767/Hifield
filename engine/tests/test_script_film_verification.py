@@ -31,6 +31,17 @@ class ScriptFilmVerificationTests(unittest.TestCase):
         self.assertIn("required_action_gap",[x["code"] for x in r["findings"]])
         self.assertIn("character_intention_deviation",[x["code"] for x in r["findings"]])
         self.assertEqual(r["targeted_replacement_shots"][0]["shot_id"],"s1")
+    def test_missing_required_character_creates_replacement_brief(self):
+        def missing_character(shot, scene, frames):
+            return {"action_status":"supported","action_evidence":"Action is visible.",
+                "character_checks":[{"name":"Maya","status":"not_evident","visual_evidence":"No sampled frame shows Maya."}],
+                "intention_alignment":"uncertain","story_deviation":"uncertain",
+                "targeted_replacement":"Add a reaction close-up of Maya at the doorway.","confidence":65}
+        r=build_script_verification_report(self.director,self.semantic,"Script.",self.scenes,
+            visual_analyzer=missing_character,include_audio_transcription=False)
+        self.assertIn("character_not_evident",[x["code"] for x in r["findings"]])
+        self.assertEqual(r["targeted_replacement_shots"][0]["shot_id"],"s1")
+
     def test_dialogue_mismatch_is_flagged(self):
         r=build_script_verification_report(self.director,self.semantic,"Script.",self.scenes,
             visual_analyzer=self.analyzer,transcriber=lambda _:{"text":"The weather is sunny today.","language":"en"})
