@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from pydantic import ValidationError
 
 from app import platform_services
 from app.platform_services import ActingPerformanceRequest, create_plan_dialogue_acting, get_plan_dialogue_acting
@@ -69,7 +70,7 @@ class AudioDrivenActingApiTests(unittest.TestCase):
              "intensity": 0.8, "gaze_x": -0.2}
         ])
         self.assertEqual(len(request.emotion_beats), 1)
-        with self.assertRaises(Exception):
+        with self.assertRaises(ValidationError):
             ActingPerformanceRequest(emotion_beats=[{}] * 41)
 
     def test_rejects_another_users_dialogue_asset(self):
