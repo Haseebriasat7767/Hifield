@@ -44,86 +44,120 @@ def _duration(path):
     return duration
 
 def scan_video(video_url, profiles, sample_interval=2, threshold=65):
-    path=_video_path(video_url)
-    duration=_duration(path)
-    interval=max(1,min(30,int(sample_interval)))
-    threshold=max(1,min(99,int(threshold)))
-    frame_count=min(MAX_SAMPLES,max(1,int(duration//interval)+1))
-    ffmpeg=shutil.which(settings.ffmpeg_path) or shutil.which("ffmpeg")
-    if not ffmpeg: raise VideoContinuityError("FFmpeg is required. Install it and configure HIFIELD_FFMPEG_PATH.")
-    scan_id=uuid.uuid4().hex
-    frame_dir=(MEDIA_ROOT/"continuity_frames"/scan_id).resolve()
-    frame_dir.mkdir(parents=True,exist_ok=True)
-    pattern=str(frame_dir/"frame_%03d.jpg")
-    vf=f"fps=1/{interval},scale=640:640:force_original_aspect_ratio=decrease"
+    path = _video_path(video_url)
+    duration = _duration(path)
+    interval = max(1, min(30, int(sample_interval)))
+    threshold = max(1, min(99, int(threshold)))
+    frame_count = min(MAX_SAMPLES, max(1, int(duration // interval) + 1))
+    ffmpeg = shutil.which(settings.ffmpeg_path) or shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise VideoContinuityError("FFmpeg is required. Install it and configure HIFIELD_FFMPEG_PATH.")
+    scan_id = uuid.uuid4().hex
+    frame_dir = (MEDIA_ROOT / "continuity_frames" / scan_id).resolve()
+    frame_dir.mkdir(parents=True, exist_ok=True)
+    pattern = str(frame_dir / "frame_%03d.jpg")
+    vf = f"fps=1/{interval},scale=640:640:force_original_aspect_ratio=decrease"
     try:
-        subprocess.run([ffmpeg,"-hide_banner","-loglevel","error","-i",str(path),"-vf",vf,"-frames:v",str(frame_count),"-q:v","4",pattern],capture_output=True,text=True,timeout=min(settings.render_timeout,600),check=True)
-        frames=sorted(frame_dir.glob("frame_*.jpg"))
-        if not frames: raise VideoContinuityError("FFmpeg did not extract any frames.")
-        results=[]
-    semantic_budget = 12
-    semantic_used = 0
-    for index,frame in enumerate(frames):
-        timestamp=min(index*interval,duration)
-        frame_url="/media/continuity_frames/"+scan_id+"/"+frame.name
-        comparisons=[]
-        for profile in profiles:
-            if profile.get("status")!="active": continue
-            try:
-                report=compare_visuals(profile["reference_image_url"],frame_url,profile["name"])
-                comparison = {
-                    "profile_id":profile["profile_id"],"entity_type":profile["entity_type"],
-                    "entity_name":profile["name"],"similarity_score":report["similarity_score"],
-                    "perceptual_verdict":report["verdict"],"verdict":report["verdict"],
-                    "reference_url":profile["reference_image_url"],"frame_url":frame_url
-                }
-                if semantic_used < semantic_budget:
-                    semantic_used += 1
-                    try:
-                        semantic = compare_semantic_identity(
-                            profile["reference_image_url"], frame_url, profile["name"],
-                            profile.get("description", ""), profile.get("visual_attributes", {})
-                        )
-                        comparison["semantic"] = semantic
-                        comparison["verdict"] = semantic["verdict"]
-                    except SemanticEvaluationError as semantic_exc:
-                        comparison["semantic_error"] = str(semantic_exc)
-                comparisons.append(comparison)
-            except VisualComparisonError as exc:
-                comparisons.append({"profile_id":profile["profile_id"],"entity_type":profile["entity_type"],"entity_name":profile["name"],"error":str(exc)})
-        eligible=[x for x in comparisons if "similarity_score" in x]
-        flags=[x for x in eligible if (x.get("semantic", {}).get("identity_match") is False and x.get("semantic", {}).get("confidence", 0) >= 70) or ("semantic" not in x and x["similarity_score"]<threshold)]
-        results.append({
-            "frame_index":index,"timestamp_seconds":round(timestamp,2),
-            "timestamp_label":f"{int(timestamp//60):02d}:{int(timestamp%60):02d}",
-            "frame_url":frame_url,"comparisons":comparisons,
-            "flagged_entities":flags,
-            "status":"review" if flags else "screened"
-        })
-        flagged=sum(len(x["flagged_entities"]) for x in results)
+        subprocess.run(
+            [ffmpeg, "-hide_banner", "-loglevel", "error", "-i", str(path),
+             "-vf", vf, "-frames:v", str(frame_count), "-q:v", "4", pattern],
+            capture_output=True, text=True, timeout=min(settings.render_timeout, 600), check=True,
+        )
+        frames = sorted(frame_dir.glob("frame_*.jpg"))
+        if not frames:
+            raise VideoContinuityError("FFmpeg did not extract any frames.")
+        results = []
+        semantic_budget = 12
+        semantic_used = 0
+        for index, frame in enumerate(frames):
+            timestamp = min(index * interval, duration)
+            frame_url = "/media/continuity_frames/" + scan_id + "/" + frame.name
+            comparisons = []
+            for profile in profiles:
+                if profile.get("status") != "active":
+                    continue
+                try:
+                    report = compare_visuals(profile["reference_image_url"], frame_url, profile["name"])
+                    comparison = {
+                        "profile_id": profile["profile_id"],
+                        "entity_type": profile["entity_type"],
+                        "entity_name": profile["name"],
+                        "similarity_score": report["similarity_score"],
+                        "perceptual_verdict": report["verdict"],
+                        "verdict": report["verdict"],
+                        "reference_url": profile["reference_image_url"],
+                        "frame_url": frame_url,
+                    }
+                    if semantic_used < semantic_budget:
+                        semantic_used += 1
+                        try:
+                            semantic = compare_semantic_identity(
+                                profile["reference_image_url"], frame_url, profile["name"],
+                                profile.get("description", ""), profile.get("visual_attributes", {}),
+                            )
+                            comparison["semantic"] = semantic
+                            comparison["verdict"] = semantic["verdict"]
+                        except SemanticEvaluationError as semantic_exc:
+                            comparison["semantic_error"] = str(semantic_exc)
+                    comparisons.append(comparison)
+                except VisualComparisonError as exc:
+                    comparisons.append({
+                        "profile_id": profile["profile_id"],
+                        "entity_type": profile["entity_type"],
+                        "entity_name": profile["name"],
+                        "error": str(exc),
+                    })
+            eligible = [item for item in comparisons if "similarity_score" in item]
+            flags = [
+                item for item in eligible
+                if (
+                    item.get("semantic", {}).get("identity_match") is False
+                    and item.get("semantic", {}).get("confidence", 0) >= 70
+                ) or (
+                    "semantic" not in item and item["similarity_score"] < threshold
+                )
+            ]
+            results.append({
+                "frame_index": index,
+                "timestamp_seconds": round(timestamp, 2),
+                "timestamp_label": f"{int(timestamp // 60):02d}:{int(timestamp % 60):02d}",
+                "frame_url": frame_url,
+                "comparisons": comparisons,
+                "flagged_entities": flags,
+                "status": "review" if flags else "screened",
+            })
+        flagged = sum(len(item["flagged_entities"]) for item in results)
         return {
-            "scan_id":scan_id,"video_url":video_url,"duration_seconds":round(duration,2),
-            "sample_interval_seconds":interval,"threshold":threshold,
-            "frames_sampled":len(results),"profiles_checked":len([p for p in profiles if p.get("status")=="active"]),
-            "semantic_checks_completed":semantic_used,"semantic_check_limit":semantic_budget,
-            "flagged_comparisons":flagged,
-            "overall_status":"review_required" if flagged else "no_low_similarity_flags",
-            "summary":("Potential visual differences found. Review flagged frames manually." if flagged else "No low-similarity flags were found in sampled frames; this does not prove identity continuity."),
-            "frames":results,
-            "limitations":[
+            "scan_id": scan_id,
+            "video_url": video_url,
+            "duration_seconds": round(duration, 2),
+            "sample_interval_seconds": interval,
+            "threshold": threshold,
+            "frames_sampled": len(results),
+            "profiles_checked": len([profile for profile in profiles if profile.get("status") == "active"]),
+            "semantic_checks_completed": semantic_used,
+            "semantic_check_limit": semantic_budget,
+            "flagged_comparisons": flagged,
+            "overall_status": "review_required" if flagged else "no_low_similarity_flags",
+            "summary": (
+                "Potential visual differences found. Review flagged frames manually."
+                if flagged else
+                "No low-similarity flags were found in sampled frames; this does not prove identity continuity."
+            ),
+            "frames": results,
+            "limitations": [
                 "Only sampled frames are checked; changes between sampled frames may be missed.",
                 "Up to 12 frame/profile pairs receive vision-model semantic checks; remaining pairs use perceptual hash and colour screening.",
                 "Wide shots, close-ups, different poses, lighting and camera angles can create false flags or false reassurance.",
                 "A frame that resembles a reference does not prove the named entity is present.",
-                "Human review is required before approving continuity."
-            ]
+                "Human review is required before approving continuity.",
+            ],
         }
     except subprocess.TimeoutExpired as exc:
         raise VideoContinuityError("Video frame extraction timed out.") from exc
     except subprocess.CalledProcessError as exc:
-        detail=(exc.stderr or "FFmpeg failed")[-1000:]
-        raise VideoContinuityError("FFmpeg could not extract frames: "+detail) from exc
-
+        detail = (exc.stderr or "FFmpeg failed")[-1000:]
+        raise VideoContinuityError("FFmpeg could not extract frames: " + detail) from exc
 
 def prepare_repair_references(video_url, timestamp, profile_id, profile_reference_url, public_base_url):
     """Extract a short editable source segment plus boundary stills for Kling Omni."""
