@@ -61,12 +61,13 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - Reorder clips, preview selected source media and export a structured Hifield EDL JSON.
 - The editable timeline submits EDLs to the FFmpeg render API and can retrieve completed MP4 output. Project metadata now syncs through the persistent project API; timeline state and existing character/world/scene archives remain browser-local pending migration into project-scoped asset records.
 
-### AI Visual Quality Supervisor (sampled technical preflight)
+### AI Visual Quality Supervisor (temporal technical preflight)
 - Authenticated plan endpoints: `POST/GET /api/v1/platform/pipeline/plans/{plan_id}/quality-review` and `POST .../quality-review/approve`.
-- Requires every queued shot to have completed successfully. FFprobe validates each local video stream, duration and dimensions; FFmpeg extracts three representative frames per shot; Pillow measures black-pixel ratio, average luminance, saturation and edge-detail variance.
-- Flags predominantly black frames as critical (approval blocked), and raises warnings for possible fades/black interruptions, low edge detail, low source resolution and large average-luminance jumps between adjacent shots.
-- A human must approve a non-critical report before assembly. Critical findings cannot be waived; repair the source and run a fresh review. Film assembly now requires both the continuity review and visual quality review to be approved.
-- This is a heuristic sampled-frame preflight, not dense frame-by-frame QA, semantic composition understanding, flicker detection, noise classification, optical flow or professional color-science matching. Short defects between sample points can be missed; thresholds may flag intentional creative choices. Human inspection remains required.
+- Requires all shots to finish. FFprobe validates each local video stream, duration, dimensions, aspect ratio, frame rate and audio-stream presence. FFmpeg extracts up to 240 frames per shot (up to 1 fps, with at least three samples for short clips); Pillow measures black-pixel ratio, luminance, saturation, edge detail, high-frequency residual, edge-centroid composition proxies and adjacent-frame differences.
+- Detects likely black frames, blur, high-frequency noise/grain, alternating exposure flicker, large temporal brightness changes, abrupt frame-change spikes, low resolution and shot-to-shot average luma/saturation jumps. Reports a heuristic 0–100 technical score, sample counts, temporal metrics and actionable recommendations.
+- Human approval requires a review note and is bound to the exact shot job versions and media URLs. If any shot job changes after review, approval/assembly is rejected until a fresh review is completed. Critical black-frame findings cannot be waived. Film assembly requires both continuity and visual-quality approvals.
+- The edge-centroid metric is a composition proxy, not subject detection or semantic composition understanding. Frame differences cannot reliably distinguish camera movement from actor movement or edits. No optical-flow stabilization, dense motion capture, learned noise classification, semantic artifact recognition or calibrated color science is claimed.
+- Temporal sampling is capped at 240 frames per shot, so brief defects between samples can be missed. Thresholds may flag intentional grain, cuts, lighting changes, fades or creative exposure effects. Scores are technical screening indicators, not an objective measure of cinematic quality. Human inspection remains required.
 - Requires FFmpeg, ffprobe and Pillow on the engine host.
 
 ### Film Finishing Engine (initial per-shot grade controls)
