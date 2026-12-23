@@ -1,0 +1,63 @@
+import unittest
+
+from app.camera_director import CameraDirectorError, MOVES, build_camera_path, validate_camera_path
+
+
+def choreography():
+    return {
+        "format": "hifield_multi_character_choreography_v1",
+        "fps": 24,
+        "duration_seconds": 8,
+        "actors": [
+            {"character_name": "A", "initial_stage_position": {"x": -1, "z": 0}, "keyframes": []},
+            {"character_name": "B", "initial_stage_position": {"x": 1, "z": 0}, "keyframes": []},
+        ],
+    }
+
+
+class CameraDirectorTests(unittest.TestCase):
+    def test_all_supported_camera_moves_generate_three_ordered_keyframes(self):
+        for movement in MOVES:
+            report = build_camera_path(choreography(), movement=movement)
+            self.assertEqual(len(report["keyframes"]), 3)
+            self.assertEqual(report["keyframes"][0]["time_seconds"], 0)
+            self.assertEqual(report["keyframes"][-1]["time_seconds"], 8)
+            self.assertEqual(report["movement"], movement)
+
+    def test_custom_duration_and_lens_range(self):
+        report = build_camera_path(choreography(), "dolly_in", 4, 50, 32, 8)
+        self.assertEqual(report["duration_seconds"], 4)
+        self.assertEqual(report["keyframes"][-1]["fov"], 32)
+        self.assertGreater(report["camera_notes"]["lens_end_mm_equivalent"],
+                           report["camera_notes"]["lens_start_mm_equivalent"])
+
+    def test_validation_normalizes_keyframes(self):
+        report = validate_camera_path(build_camera_path(choreography(), "orbit"))
+        self.assertEqual(report["format"], "hifield_camera_path_v1")
+        self.assertEqual(len(report["keyframes"]), 3)
+
+    def test_invalid_format_and_unordered_keyframes_are_rejected(self):
+        with self.assertRaises(CameraDirectorError):
+            validate_camera_path({"format": "wrong"})
+        path = build_camera_path(choreography())
+        path["keyframes"][1]["time_seconds"] = 0
+        with self.assertRaises(CameraDirectorError):
+            validate_camera_path(path)
+
+    def test_invalid_vectors_and_lens_bounds_are_rejected(self):
+        path = build_camera_path(choreography())
+        path["keyframes"][0]["position"] = [0, 1]
+        with self.assertRaises(CameraDirectorError):
+            validate_camera_path(path)
+        with self.assertRaises(CameraDirectorError):
+            build_camera_path(choreography(), start_fov=120)
+
+    def test_bad_movement_and_missing_actors_are_rejected(self):
+        with self.assertRaises(CameraDirectorError):
+            build_camera_path(choreography(), "zoom")
+        with self.assertRaises(CameraDirectorError):
+            build_camera_path({"format": "hifield_multi_character_choreography_v1", "actors": []})
+
+
+if __name__ == "__main__":
+    unittest.main()
