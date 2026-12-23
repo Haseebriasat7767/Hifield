@@ -1,0 +1,3 @@
+# Optional advanced visual quality analysis (dense optical flow).
+# Install after engine/requirements.txt; NumPy is installed as an OpenCV dependency.
+opencv-python-headless>=4.9,<5
