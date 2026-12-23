@@ -899,3 +899,28 @@ This is a preview adapter, not full facial/body retargeting. It does not yet map
 - Stale mandatory approvals are treated as blockers. Semantic film understanding, film-level story intelligence and script-to-film verification are included as advisory review states; they never silently replace mandatory technical or human approvals.
 - The evaluator is deterministic, non-destructive and covered by unit tests for clean release, stale approvals, missing approvals, incomplete shots, advisory-only warnings and missing identity references.
 - A ready report is a release checklist result, not a guarantee of artistic quality, render success, legal clearance or distribution compliance. Human review remains mandatory.
+
+
+## Phase 13 — SaaS & Commercial Platform Foundation
+- Account-scoped plan catalog, subscription records, internal credit wallet, immutable/idempotent credit ledger, and credit reservation/capture/release lifecycle.
+- Authenticated billing account and usage surfaces distinguish Hifield credits from provider credits. Reservation endpoints fail closed when the wallet has insufficient balance.
+- Signed webhook ingress verifies HMAC signatures and deduplicates provider event IDs. It intentionally does not activate paid plans or credit wallets until a provider-specific settlement adapter is configured and verified.
+- Proposed Creator/Studio prices are catalog placeholders, not an active checkout offer. No card processing or paid subscription activation is enabled.
+
+## Phase 14 — Production Infrastructure & Security Readiness
+- Added an authenticated security posture endpoint that reports implemented foundations and explicit pre-launch blockers.
+- Public launch remains blocked pending tenant-ownership migration/audit across legacy project and media routes, rate limiting, MFA/account recovery, token rotation, managed secret storage, private object-storage controls, malware scanning, distributed queue, monitoring, backups/recovery drills and external penetration testing.
+- SQLite remains the current persistence/queue foundation; this is not a horizontally scalable production deployment.
+
+## Phase 15 — Proprietary AI Research & Model Lab
+- Added an account-scoped experiment registry supporting adapter evaluation, prompt optimization, LoRA, fine-tuning and pretraining experiment definitions, plus versioned evaluation records and limitations.
+- Current model registry describes third-party provider adapters. No proprietary foundation model, training dataset, training run, benchmark result or model weights are claimed to exist.
+- Actual model training requires approved datasets, rights/provenance controls, GPU infrastructure, training/evaluation runners, safety testing and reproducibility workflows. The registry records experiments; it does not execute training.
+
+### Phase 13–15 API surface
+- `GET /api/v1/platform/billing/plans`, `GET /api/v1/platform/billing/account`, `POST /api/v1/platform/billing/subscribe`
+- `POST /api/v1/platform/billing/credits/reservations` and reservation `/settle` / `/release`
+- `POST /api/v1/platform/billing/webhooks/{provider}` (HMAC verification and deduplication only)
+- `GET /api/v1/platform/security/posture`
+- `GET /api/v1/platform/research/models`, `POST /api/v1/platform/research/experiments`, `GET /api/v1/platform/research/experiments`, and experiment `/evaluations`
+- Commercial/research schema is initialized by the API startup hook. The current API is a development foundation, not production payment processing or a launch certification.
