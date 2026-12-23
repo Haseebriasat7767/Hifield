@@ -212,6 +212,18 @@ def _update_repair_task(task_id: str, status: str, updates: dict | None = None):
                      (json.dumps(task)[:100000], status, task_id))
 
 
+def _repair_usage_already_recorded(user_id: str, provider_job_id: str) -> bool:
+    try:
+        with _db() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM usage WHERE user_id=? AND task='video_repair' AND metadata LIKE ? LIMIT 1",
+                (user_id, "%" + provider_job_id + "%"),
+            ).fetchone()
+        return row is not None
+    except sqlite3.Error:
+        return False
+
+
 def execute_repair_job(job: dict) -> dict:
     payload = job["payload"]
     task = payload.get("repair_task") or {}
@@ -266,18 +278,19 @@ def execute_repair_job(job: dict) -> dict:
             if not replacement_url:
                 raise VideoProviderError("Kling completed without a downloaded replacement video.")
             raw_replacement_url = replacement_url
-            replacement_url = merge_replacement_segment(
-                task["source_video_url"], raw_replacement_url, prepared["segment_start_seconds"]
-            )
             generated_duration_seconds = float(prepared["segment_duration_seconds"])
             duration_seconds = float(task.get("source_duration_seconds") or generated_duration_seconds)
-            record_usage_event(
-                job["user_id"], "video_repair", "replicate",
-                str(latest.get("model") or settings.video_repair_model),
-                generated_duration_seconds, "seconds",
-                {"job_id": provider_job_id, "repair_task_id": task_id,
-                 "shot_id": task.get("shot_id"), "plan_id": payload.get("plan_id")},
-                payload.get("project_id"),
+            if not _repair_usage_already_recorded(job["user_id"], provider_job_id):
+                record_usage_event(
+                    job["user_id"], "video_repair", "replicate",
+                    str(latest.get("model") or settings.video_repair_model),
+                    generated_duration_seconds, "seconds",
+                    {"job_id": provider_job_id, "repair_task_id": task_id,
+                     "shot_id": task.get("shot_id"), "plan_id": payload.get("plan_id")},
+                    payload.get("project_id"),
+                )
+            replacement_url = merge_replacement_segment(
+                task["source_video_url"], raw_replacement_url, prepared["segment_start_seconds"]
             )
             return {
                 "repair_task_id": task_id, "plan_id": payload.get("plan_id"),
