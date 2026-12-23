@@ -61,6 +61,14 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - Reorder clips, preview selected source media and export a structured Hifield EDL JSON.
 - The editable timeline submits EDLs to the FFmpeg render API and can retrieve completed MP4 output. Project metadata now syncs through the persistent project API; timeline state and existing character/world/scene archives remain browser-local pending migration into project-scoped asset records.
 
+### AI Visual Quality Supervisor (sampled technical preflight)
+- Authenticated plan endpoints: `POST/GET /api/v1/platform/pipeline/plans/{plan_id}/quality-review` and `POST .../quality-review/approve`.
+- Requires every queued shot to have completed successfully. FFprobe validates each local video stream, duration and dimensions; FFmpeg extracts three representative frames per shot; Pillow measures black-pixel ratio, average luminance, saturation and edge-detail variance.
+- Flags predominantly black frames as critical (approval blocked), and raises warnings for possible fades/black interruptions, low edge detail, low source resolution and large average-luminance jumps between adjacent shots.
+- A human must approve a non-critical report before assembly. Critical findings cannot be waived; repair the source and run a fresh review. Film assembly now requires both the continuity review and visual quality review to be approved.
+- This is a heuristic sampled-frame preflight, not dense frame-by-frame QA, semantic composition understanding, flicker detection, noise classification, optical flow or professional color-science matching. Short defects between sample points can be missed; thresholds may flag intentional creative choices. Human inspection remains required.
+- Requires FFmpeg, ffprobe and Pillow on the engine host.
+
 ### Film Finishing Engine (initial per-shot grade controls)
 - Each video/image EDL clip accepts bounded brightness (-0.2 to 0.2), contrast (0.5 to 2.0), saturation (0 to 2.0), gamma (0.5 to 2.0) and sharpening (0 to 1) controls.
 - FFmpeg applies the grade independently to each shot before scaling, padding and transition assembly. Neutral defaults preserve the source appearance; sharpening is optional.
