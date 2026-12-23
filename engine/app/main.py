@@ -5,6 +5,7 @@ import json
 import uuid
 from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
+from .platform_services import router as platform_router, init_platform
 from .video_adapters import submit_kling_omni_repair
 from .schemas import StoryPackageRequest, StudioTaskRequest, GenerationResult, ImageGenerationRequest
 from .media import generate_image, MediaProviderError
@@ -41,9 +42,11 @@ app = FastAPI(
 MEDIA_PATH = Path(__file__).resolve().parent.parent / settings.media_dir
 MEDIA_PATH.mkdir(parents=True, exist_ok=True)
 app.mount("/media", StaticFiles(directory=str(MEDIA_PATH)), name="media")
+app.include_router(platform_router)
 
 @app.on_event("startup")
 def start_background_workers():
+    init_platform()
     initialize_projects()
     initialize_continuity()
     initialize_visual_profiles()
