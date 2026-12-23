@@ -5,7 +5,7 @@ import json, time, uuid
 from .platform_services import current_user, db, _account_plan_jobs
 from .audio_generation import generate_music, generate_sound_effect, AudioGenerationError
 
-router = APIRouter(prefix="/api/v1/platform/pipeline/plans", tags=["audio-generation"])
+router = APIRouter(prefix="/pipeline/plans", tags=["audio-generation"])
 
 class AudioGenerateRequest(BaseModel):
     prompt: str = Field(min_length=8, max_length=4000)
