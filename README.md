@@ -924,3 +924,12 @@ This is a preview adapter, not full facial/body retargeting. It does not yet map
 - `GET /api/v1/platform/security/posture`
 - `GET /api/v1/platform/research/models`, `POST /api/v1/platform/research/experiments`, `GET /api/v1/platform/research/experiments`, and experiment `/evaluations`
 - Commercial/research schema is initialized by the API startup hook. The current API is a development foundation, not production payment processing or a launch certification.
+
+
+## Production security status
+
+The API now requires bearer authentication on protected `/api/v1/*` endpoints and `/media/*`, with explicit public exceptions for account registration/login, the plan catalog, signed billing webhooks, and worker-secret callbacks. Project-scoped routes reject projects not owned by the authenticated account. Baseline browser security headers and conservative in-process request limits are enabled.
+
+**This is not a production security certification.** The current limiter is process-local and must be replaced by a shared gateway/Redis limiter before horizontal scaling. Media URLs are authenticated but do not yet enforce per-object tenant ownership; render queue records also need owner-scoped reads, retries and output access. MFA, account recovery, refresh-token rotation/revocation, managed secrets, private object storage, malware scanning, distributed workers, backup/restore drills, centralized audit logging and external penetration testing remain launch blockers. Existing legacy projects with no owner are intentionally not assigned to an account automatically.
+
+Do not expose Hifield to public users or store sensitive customer media until the remaining ownership and deployment controls are implemented and independently tested.
