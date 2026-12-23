@@ -141,7 +141,13 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation, interact
           "blink.L":["Blink_L","blink.L","eyeBlinkLeft"],
           "blink.R":["Blink_R","blink.R","eyeBlinkRight"],
         };
-        morphMeshes.forEach(mesh=>Object.entries(mesh.morphTargetDictionary||{}).forEach(([name,index])=>{const key=Object.keys(aliases).find(k=>aliases[k].includes(name))||name;if(channels[key]!==undefined)mesh.morphTargetInfluences[index]=THREE.MathUtils.clamp(Number(channels[key]),0,1);else if(channels[name]!==undefined)mesh.morphTargetInfluences[index]=THREE.MathUtils.clamp(Number(channels[name]),0,1);}));
+        morphMeshes.forEach(mesh=>Object.entries(mesh.morphTargetDictionary||{}).forEach(([name,index])=>{
+          let key=Object.keys(aliases).find(k=>aliases[k].includes(name))||name;
+          if(name==="Blink"&&mesh.name==="Hifield_Eye_L")key="blink.L";
+          if(name==="Blink"&&mesh.name==="Hifield_Eye_R")key="blink.R";
+          if(channels[key]!==undefined)mesh.morphTargetInfluences[index]=THREE.MathUtils.clamp(Number(channels[key]),0,1);
+          else if(channels[name]!==undefined)mesh.morphTargetInfluences[index]=THREE.MathUtils.clamp(Number(channels[name]),0,1);
+        }));
       }
     });
     const director=host?.__hifieldCamera;if(!director)return;
