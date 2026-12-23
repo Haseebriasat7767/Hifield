@@ -548,3 +548,20 @@ The Film Pipeline Console now includes a plan-level director pass before export:
 - The pass is advisory: it does not trim, reorder, regenerate, regrade or replace footage. Apply revisions in the editor, then rerun affected quality/continuity/director reviews.
 
 Limitations: the first implementation is a deterministic editorial supervisor using shot-plan metadata and existing QA reports. It does not yet watch the complete assembled MP4 continuously, perform semantic narrative comprehension, estimate audience emotion, or optimize pacing from learned audience-response data. Heuristic warnings are suggestions, not automatic editorial decisions.
+
+## Director's Cut Workbench
+
+After the director review, visual-quality review and continuity review are all approved against the current shot-media manifest, Hifield can create three separate editable EDL versions:
+- **Original Cut** — exact unchanged assembly.
+- **Tight Pacing Cut** — reduces only shots flagged as potentially overlong by 20%, with a 1.5-second minimum. It records explicit trim-out changes and reflows picture timing.
+- **Cinematic Transition Cut** — adds restrained cross-dissolves at scene boundaries that were otherwise hard cuts.
+
+API:
+- `POST /api/v1/platform/pipeline/plans/{plan_id}/director-cuts` creates and persists the alternatives.
+- `GET /api/v1/platform/pipeline/plans/{plan_id}/director-cuts` lists saved versions and marks versions stale when source shots change.
+- `POST /api/v1/platform/pipeline/plans/{plan_id}/director-cuts/{version_id}/render` queues an FFmpeg preview render for a saved version.
+- Render status is available from the returned `render_status_endpoint`.
+
+The original master EDL and generated shots are never overwritten. Alternative cuts are stored as separate EDL JSON documents. All variants require current director, continuity and visual-quality approvals before preview rendering.
+
+Limitations: these are deterministic editorial alternatives, not a learned automatic editor. The tight cut trims flagged shot tails and does not detect exact action beats or dialogue syllable boundaries. Audio tracks remain at their original timeline positions in the first version, so review dialogue/music sync after shortened picture edits. The cinematic transition option uses a fixed 0.5-second FFmpeg dissolve at scene boundaries. Human editorial approval remains essential.
