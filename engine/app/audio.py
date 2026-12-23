@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .config import settings
 from .providers import EngineConfigurationError
+from .platform_services import record_usage_event
 
 
 class AudioProviderError(RuntimeError):
@@ -38,6 +39,7 @@ def generate_speech(text: str, voice: str, instructions: str) -> dict:
         root.mkdir(parents=True, exist_ok=True)
         filename = f"{uuid.uuid4().hex}.mp3"
         (root / filename).write_bytes(audio_bytes)
+        record_usage_event(None, "speech_generation", settings.provider, settings.audio_model, len(text), "characters", {"voice": voice})
         return {
             "id": filename[:-4],
             "url": f"/media/audio/{filename}",
