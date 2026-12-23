@@ -1,8 +1,7 @@
 """Reference-guided 3D character reconstruction planning.
 
-This module prepares a validated, provider-neutral reconstruction brief. It does
-not claim to infer or generate a neural 3D asset; a compatible 3D model adapter
-must consume the brief in a later integration.
+This module prepares validated reconstruction briefs and capability metadata.
+Actual geometry and rig generation run through separate Meshy-backed endpoints.
 """
 from __future__ import annotations
 
@@ -112,8 +111,8 @@ def build_reconstruction_brief(
         "recommended_additional_views": missing,
         "limitations": [
             "This output is a reconstruction brief, not generated geometry or a neural reconstruction.",
-            "A compatible external 3D generation adapter and its credentials are not configured by this milestone.",
-            "Single-view references cannot reliably establish unseen anatomy, costume details or back-side geometry.",
+            "Neural geometry and rigging require configured Meshy credentials and paid provider credits.",
+            "Single-view references cannot reliably establish unseen anatomy; multi-view generation fuses up to four supplied views when available.",
             "Automatic identity, topology and deformation scores must be validated against rendered turntables and human review.",
         ],
     }
