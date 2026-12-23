@@ -204,3 +204,140 @@ def validate_camera_path(data: dict[str, Any]) -> dict[str, Any]:
     if "focus_distance_metres" in result:
         result["focus_distance_metres"] = _finite(result["focus_distance_metres"], "focus_distance_metres", 0.5, 100)
     return result
+
+
+def evaluate_camera_safety(
+    choreography: dict[str, Any], camera_path: dict[str, Any],
+    obstacles: list[dict[str, Any]] | None = None,
+    aspect_ratio: float = 16 / 9, frame_margin: float = 0.08,
+    actor_height: float = 1.8,
+) -> dict[str, Any]:
+    """Evaluate sampled actor framing and camera-to-subject obstruction.
+
+    Uses a pinhole-camera approximation and spherical obstacle proxies. It is
+    deterministic camera-planning QA, not ray-traced visibility or lens physics.
+    """
+    if not isinstance(choreography, dict) or choreography.get("format") != "hifield_multi_character_choreography_v1":
+        raise CameraDirectorError("A valid choreography is required for camera safety evaluation.")
+    path = validate_camera_path(camera_path)
+    if not 0.5 <= float(aspect_ratio) <= 3.0:
+        raise CameraDirectorError("aspect_ratio must be between 0.5 and 3.")
+    if not 0.0 <= float(frame_margin) <= 0.3:
+        raise CameraDirectorError("frame_margin must be between 0 and 0.3.")
+    if not 0.5 <= float(actor_height) <= 3.5:
+        raise CameraDirectorError("actor_height must be between 0.5 and 3.5 metres.")
+    obstacles = obstacles or []
+    if len(obstacles) > 100:
+        raise CameraDirectorError("Maximum 100 camera obstruction proxies.")
+    normalized_obstacles = []
+    for index, item in enumerate(obstacles):
+        if not isinstance(item, dict):
+            raise CameraDirectorError("Each camera obstruction must be an object.")
+        position = item.get("position")
+        if not isinstance(position, list) or len(position) != 3:
+            raise CameraDirectorError("Obstacle position must be a 3D vector.")
+        point = [_finite(v, "obstacle position", -100, 100) for v in position]
+        radius = _finite(item.get("radius", 0.5), "obstacle radius", 0.05, 10)
+        normalized_obstacles.append({"id": str(item.get("id") or f"obstacle-{index+1}")[:80],
+                                     "position": point, "radius": radius})
+    checks = []
+    warnings = []
+    actors = choreography.get("actors") or []
+    for keyframe in path["keyframes"]:
+        cam = keyframe["position"]
+        target = keyframe["target"]
+        forward = [target[i] - cam[i] for i in range(3)]
+        length = math.sqrt(sum(v*v for v in forward))
+        if length < 1e-6:
+            raise CameraDirectorError("Camera path contains a zero-length viewing direction.")
+        forward = [v/length for v in forward]
+        world_up = [0.0, 1.0, 0.0]
+        right = [forward[1]*world_up[2]-forward[2]*world_up[1],
+                 forward[2]*world_up[0]-forward[0]*world_up[2],
+                 forward[0]*world_up[1]-forward[1]*world_up[0]]
+        right_len = math.sqrt(sum(v*v for v in right)) or 1.0
+        right = [v/right_len for v in right]
+        up = [right[1]*forward[2]-right[2]*forward[1],
+              right[2]*forward[0]-right[0]*forward[2],
+              right[0]*forward[1]-right[1]*forward[0]]
+        vfov = math.radians(keyframe["fov"])
+        hfov = 2 * math.atan(math.tan(vfov/2) * float(aspect_ratio))
+        visible = []
+        for actor in actors:
+            name = str(actor.get("character_name", "Actor"))
+            x, z = _actor_position_at(actor, keyframe["time_seconds"])
+            center = [x, actor_height/2, z]
+            rel = [center[i]-cam[i] for i in range(3)]
+            depth = sum(rel[i]*forward[i] for i in range(3))
+            horizontal = sum(rel[i]*right[i] for i in range(3))
+            vertical = sum(rel[i]*up[i] for i in range(3))
+            if depth <= 0.1:
+                visible.append({"actor": name, "inside_frame": False, "depth_metres": round(depth, 3)})
+                warnings.append({"code": "actor_behind_camera", "time_seconds": keyframe["time_seconds"], "actor": name})
+                continue
+            nx = horizontal / (depth * math.tan(hfov/2))
+            ny = vertical / (depth * math.tan(vfov/2))
+            # Approximate actor silhouette extents in normalized camera coordinates.
+            rx = 0.28 / (depth * math.tan(hfov/2))
+            ry = (actor_height/2) / (depth * math.tan(vfov/2))
+            inside = abs(nx)+rx <= 1-float(frame_margin) and abs(ny)+ry <= 1-float(frame_margin)
+            visible.append({"actor": name, "inside_frame": inside, "normalized_center": [round(nx, 3), round(ny, 3)],
+                            "depth_metres": round(depth, 3)})
+            if not inside:
+                warnings.append({"code": "actor_out_of_safe_frame", "time_seconds": keyframe["time_seconds"], "actor": name,
+                                 "normalized_center": [round(nx, 3), round(ny, 3)]})
+        blocked = []
+        segment = [target[i]-cam[i] for i in range(3)]
+        seg_len2 = sum(v*v for v in segment) or 1.0
+        for obstacle in normalized_obstacles:
+            rel = [obstacle["position"][i]-cam[i] for i in range(3)]
+            t = max(0.0, min(1.0, sum(rel[i]*segment[i] for i in range(3))/seg_len2))
+            closest = [cam[i]+t*segment[i] for i in range(3)]
+            distance = math.dist(closest, obstacle["position"])
+            if 0.0 < t < 0.98 and distance < obstacle["radius"]:
+                blocked.append(obstacle["id"])
+                warnings.append({"code": "camera_sightline_obstructed", "time_seconds": keyframe["time_seconds"],
+                                 "obstacle_id": obstacle["id"], "clearance_metres": round(distance-obstacle["radius"], 3)})
+        checks.append({"time_seconds": keyframe["time_seconds"], "actors": visible,
+                       "obstructed_by": blocked, "camera_position": cam, "look_target": target})
+    return {"format": "hifield_camera_safety_v1", "path_id": path.get("path_id"),
+            "sample_count": len(checks), "checks": checks, "warnings": warnings,
+            "summary": {"warning_count": len(warnings),
+                        "out_of_frame_count": sum(w["code"] == "actor_out_of_safe_frame" for w in warnings),
+                        "obstruction_count": sum(w["code"] == "camera_sightline_obstructed" for w in warnings)},
+            "requires_human_review": True,
+            "limitations": ["Framing uses actor center/height proxies and a pinhole camera; it does not inspect actual meshes, lens distortion or motion blur.",
+                            "Obstruction tests use supplied spherical proxies and a single center sightline, not scene-graph ray tracing.",
+                            "No camera path is automatically changed by this diagnostic; adjust and re-evaluate before production."]}
+
+
+def build_safe_camera_path(
+    choreography: dict[str, Any], movement: str = "tracking",
+    duration_seconds: float | None = None, start_fov: float = 42,
+    end_fov: float | None = None, focus_distance: float = 6.0,
+    aspect_ratio: float = 16 / 9, frame_margin: float = 0.08,
+) -> dict[str, Any]:
+    """Build a conservative wider framing path and attach a safety report."""
+    path = build_camera_path(choreography, movement, duration_seconds, start_fov,
+                             end_fov, focus_distance)
+    # Iteratively widen the camera by moving it away from each look target while
+    # preserving its direction and authored timing.
+    for _ in range(8):
+        safety = evaluate_camera_safety(choreography, path, aspect_ratio=aspect_ratio,
+                                        frame_margin=frame_margin)
+        if safety["summary"]["out_of_frame_count"] == 0:
+            path["safety_report"] = safety
+            path["safety_adjustments"] = _ + 0
+            path["limitations"] = [item for item in path.get("limitations", []) if "collision avoidance" not in item]
+            path["limitations"].append("Automated safe framing uses actor bounding proxies; it does not avoid physical obstacles or guarantee mesh-level composition.")
+            return path
+        for frame in path["keyframes"]:
+            direction = [frame["position"][i]-frame["target"][i] for i in range(3)]
+            distance = math.sqrt(sum(v*v for v in direction)) or 1.0
+            scale = 1.18
+            frame["position"] = [round(frame["target"][i]+direction[i]*scale, 4) for i in range(3)]
+            frame["fov"] = max(18.0, min(90.0, frame["fov"] + 1.5))
+    path["safety_report"] = evaluate_camera_safety(choreography, path, aspect_ratio=aspect_ratio,
+                                                    frame_margin=frame_margin)
+    path["safety_adjustments"] = 8
+    return path
