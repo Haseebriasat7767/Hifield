@@ -41,6 +41,9 @@ export default function FilmPipelineConsole({request,apiBase,onActingTrack}){
   const [lipSyncShotId,setLipSyncShotId]=useState("");
   const [lipSyncAssetId,setLipSyncAssetId]=useState("");
   const [visualLipSync,setVisualLipSync]=useState(null);
+  const [lipSyncOffset,setLipSyncOffset]=useState("0.15");
+  const [lipSyncCorrection,setLipSyncCorrection]=useState(null);
+  const [lipSyncApprovalNote,setLipSyncApprovalNote]=useState("Reviewed the retimed acting preview on the character rig.");
   const [syncApprovalNote,setSyncApprovalNote]=useState("Reviewed the film-wide audio-visual synchronization report.");
   const [ackSyncFlags,setAckSyncFlags]=useState(false);
   const [referencesJson,setReferencesJson]=useState("[]");
@@ -253,6 +256,19 @@ export default function FilmPipelineConsole({request,apiBase,onActingTrack}){
         if(!lipSyncShotId.trim()||!lipSyncAssetId)throw new Error("Select a completed shot and active dialogue asset.");
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/shots/"+encodeURIComponent(lipSyncShotId)+"/visual-lip-sync",{method:"POST",body:JSON.stringify({dialogue_asset_id:lipSyncAssetId,sample_fps:2,tolerance_seconds:0.22})});
         setVisualLipSync(data);setNotice("Visual lip-sync analysis completed. Review the frame evidence and confidence limitations.");
+      }else if(action==="createLipSyncCorrection"){
+        if(!visualLipSync?.report_id||!lipSyncAssetId)throw new Error("Run visual lip-sync verification first.");
+        const offset=lipSyncOffset.trim()===""?null:Number(lipSyncOffset);
+        if(offset!==null&&(!Number.isFinite(offset)||Math.abs(offset)>1.5))throw new Error("Director-confirmed offset must be between -1.5 and +1.5 seconds.");
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/shots/"+encodeURIComponent(visualLipSync.shot_id)+"/visual-lip-sync/correction",{method:"POST",body:JSON.stringify({dialogue_asset_id:lipSyncAssetId,manual_offset_seconds:offset})});
+        setLipSyncCorrection(data);setLipSyncApprovalNote("Reviewed the retimed acting preview on the character rig.");
+        setNotice(data.preview_acting_track?"Retimed acting candidate created. Original acting and footage remain unchanged.":"Correction recommendations prepared. Enter a confirmed offset and create a preview before approval.");
+      }else if(action==="approveLipSyncCorrection"){
+        if(!lipSyncCorrection?.correction_id)throw new Error("Create a retiming preview first.");
+        if(lipSyncApprovalNote.trim().length<8)throw new Error("Enter an approval note of at least 8 characters.");
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/visual-lip-sync/corrections/"+encodeURIComponent(lipSyncCorrection.correction_id)+"/approve",{method:"POST",body:JSON.stringify({note:lipSyncApprovalNote})});
+        setDialogueActing(data.acting_track);onActingTrack?.(data.acting_track);setLipSyncCorrection({...lipSyncCorrection,approval_status:"approved"});
+        setNotice("Corrected acting track saved as a new version and sent to the Live Digital Actor Stage. Original track and footage are retained; rerun lip-sync and film-wide sync reviews.");
       }else if(action==="approveAudioVisualSync"){
         if(syncApprovalNote.trim().length<8)throw new Error("Enter an approval note of at least 8 characters.");
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/audio-visual-sync/approve",{method:"POST",body:JSON.stringify({note:syncApprovalNote,acknowledge_flags:ackSyncFlags})});
@@ -543,7 +559,17 @@ export default function FilmPipelineConsole({request,apiBase,onActingTrack}){
       </div>
       <div className="pcc-pipeline-actions"><button className="primary-button" disabled={busy||!planId.trim()||!lipSyncShotId.trim()||!lipSyncAssetId} onClick={()=>run("visualLipSync")}>Verify visual lip-sync</button><button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("loadDialogueAssets")}>Load active dialogue assets</button></div>
       {visualLipSync&&<div className="pcc-status"><span>Shot <b>{visualLipSync.shot_id}</b></span><span>Status <b>{visualLipSync.status}</b></span><span>Score <b>{visualLipSync.score===null?"Not enough evidence":visualLipSync.score+"/100"}</b></span><span>Visible face frames <b>{visualLipSync.face_visible_samples}/{visualLipSync.sample_count}</b></span><span>Speech samples <b>{visualLipSync.speech_samples??0}</b></span><span>Mouth transitions <b>{visualLipSync.mouth_transitions??0}</b></span>{visualLipSync.findings?.map((finding,i)=><p key={"lip-finding-"+i}>{finding}</p>)}{visualLipSync.frame_urls?.length>0&&<div className="pcc-pipeline-actions">{visualLipSync.frame_urls.slice(0,8).map((url,i)=><img key={"lip-frame-"+i} src={apiBase+url} alt={"Lip-sync sample frame "+(i+1)} loading="lazy" style={{width:"112px",maxHeight:"112px",objectFit:"contain",borderRadius:"8px"}}/>)}</div>}{visualLipSync.limitations?.map((item,i)=><p className="story-note" key={"lip-limit-"+i}>{item}</p>)}</div>}
-      {syncCorrectionPlan&&<div className="pcc-status"><span>Correction proposals <b>{syncCorrectionPlan.action_count}</b></span><span>Status <b>{syncCorrectionPlan.status}</b></span>{syncCorrectionPlan.actions?.map(action=><p key={action.action_id}><b>{action.priority.toUpperCase()} · {action.action.replaceAll("_"," ")}</b> · {action.asset_id||action.details?.shot_id||"film"}<br/>{action.reason}<br/>{action.recommendation}{action.details?.suggested_duration_seconds!==undefined&&<><br/>Suggested duration: {action.details.suggested_duration_seconds}s</>}</p>)}{syncCorrectionPlan.safety?.map((item,i)=><p className="story-note" key={"correction-safety-"+i}>{item}</p>)}</div>}
+      {visualLipSync&&<div className="pcc-status">
+        <div className="eyebrow">AUTOMATIC LIP-SYNC CORRECTION & RETIMING</div>
+        <p className="story-note">Create a separate retimed acting candidate. Sparse vision samples do not calculate a reliable phoneme offset, so confirm the offset after reviewing the frames.</p>
+        <label className="pcc-pipeline-label">DIRECTOR-CONFIRMED ACTING OFFSET (SECONDS; -1.5 TO +1.5)<input type="number" min="-1.5" max="1.5" step="0.01" value={lipSyncOffset} onChange={e=>setLipSyncOffset(e.target.value)} placeholder="e.g. 0.15"/></label>
+        <div className="pcc-pipeline-actions"><button className="primary-button" disabled={busy||!visualLipSync.report_id} onClick={()=>run("createLipSyncCorrection")}>Build correction preview</button></div>
+        {lipSyncCorrection&&<><span>Candidate <b>{lipSyncCorrection.status}</b></span><span>Proposed actions <b>{lipSyncCorrection.action_count}</b></span>
+          {lipSyncCorrection.actions?.map((action,i)=><p key={"lip-correction-"+i}><b>{action.priority?.toUpperCase()} · {action.action?.replaceAll("_"," ")}</b><br/>{action.reason}<br/>{action.recommendation}</p>)}
+          {lipSyncCorrection.preview_acting_track&&<><span>Preview frames <b>{lipSyncCorrection.preview_acting_track.keyframe_count}</b></span><span>Retiming <b>{lipSyncCorrection.preview_acting_track.retiming?.offset_seconds}s</b></span><span>Timed words <b>{lipSyncCorrection.preview_acting_track.aligned_words?.length||0}</b></span><label className="pcc-pipeline-label">APPROVAL NOTE<input value={lipSyncApprovalNote} onChange={e=>setLipSyncApprovalNote(e.target.value)}/></label><button className="primary-button" disabled={busy||lipSyncCorrection.approval_status==="approved"||lipSyncApprovalNote.trim().length<8} onClick={()=>run("approveLipSyncCorrection")}>Approve new acting-track version</button></>}
+          {lipSyncCorrection.safety?.map((item,i)=><p className="story-note" key={"lip-safety-"+i}>{item}</p>)}
+        </>}
+      </div>}
       {audioVisualSync&&<><div className="pcc-status"><span>Review <b>{audioVisualSync.review_status||audioVisualSync.status}</b></span><span>Runtime <b>{audioVisualSync.duration_seconds}s</b></span><span>Dialogue <b>{audioVisualSync.summary?.dialogue_assets||0}</b></span><span>Acting tracks <b>{audioVisualSync.summary?.acting_tracks||0}</b></span></div>
         <div className="pcc-status"><span>Shots <b>{audioVisualSync.summary?.completed_shots||0}/{audioVisualSync.summary?.shots||0}</b></span><span>Warnings <b>{audioVisualSync.summary?.issue_counts?.warning||0}</b></span><span>Info <b>{audioVisualSync.summary?.issue_counts?.info||0}</b></span></div>
         {audioVisualSync.issues?.map((issue,i)=><div className="pcc-status" key={issue.code+"-"+i}><span><b>{issue.severity?.toUpperCase()}</b> · {issue.title}</span><span>{issue.asset_id||issue.shot_id||""}</span><p>{issue.detail}</p><p>{issue.recommendation}</p></div>)}
