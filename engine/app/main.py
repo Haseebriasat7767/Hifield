@@ -103,16 +103,32 @@ async def enforce_security_boundaries(request: Request, call_next):
                 return response
             bucket.append(now)
 
-        if user and path.startswith("/media/renders/"):
-            filename = path.rsplit("/", 1)[-1]
-            render_id = filename[:-4] if filename.endswith(".mp4") else ""
-            if not render_id:
-                from starlette.responses import JSONResponse
-                return JSONResponse(status_code=404, content={"detail": "Media not found."})
-            from .render_queue import get_job
-            try:
-                get_job(render_id, user["id"])
-            except FileNotFoundError:
+        if user and path.startswith("/media/"):
+            # Only serve media whose owner can be proven. Render outputs are
+            # checked against the render-job owner; project artifacts are
+            # checked against the owning project. Unindexed root-level media
+            # is deliberately denied until it is migrated to an owner-aware
+            # asset catalog (prevents one account guessing another URL).
+            parts = [part for part in path.split("/") if part]
+            allowed_project_media = {
+                "facial_animations", "performance_director", "action_blocking",
+                "choreography", "interaction_solves", "camera_paths",
+                "rig_manifests", "character_meshes",
+            }
+            authorized = False
+            if len(parts) == 3 and parts[1] == "renders":
+                filename = parts[2]
+                render_id = filename[:-4] if filename.endswith(".mp4") else ""
+                if render_id:
+                    from .render_queue import get_job
+                    try:
+                        get_job(render_id, user["id"])
+                        authorized = True
+                    except FileNotFoundError:
+                        pass
+            elif len(parts) >= 4 and parts[1] in allowed_project_media:
+                authorized = project_owned_by(parts[2], user["id"])
+            if not authorized:
                 from starlette.responses import JSONResponse
                 return JSONResponse(status_code=404, content={"detail": "Media not found."})
         if user and path.startswith("/api/v1/projects/"):
