@@ -80,6 +80,23 @@ class QualitySupervisorTests(unittest.TestCase):
             self.assertEqual(motion["y"], 0)
             self.assertEqual(motion["magnitude"], 0.0)
 
+    def test_temporal_metrics_aggregate_dense_optical_flow(self):
+        samples = [
+            {"mean_luminance": 40, "optical_flow": {"available": False}},
+            {"mean_luminance": 42, "optical_flow": {"available": True, "global_dx": 2, "global_dy": 0, "global_magnitude": 2, "local_motion_residual": 1.5, "p95_magnitude": 4, "motion_coherence": 0.8}},
+            {"mean_luminance": 43, "optical_flow": {"available": True, "global_dx": 6, "global_dy": 0, "global_magnitude": 6, "local_motion_residual": 2.5, "p95_magnitude": 7, "motion_coherence": 0.7}},
+        ]
+        metrics = _temporal_metrics(samples)
+        self.assertEqual(metrics["optical_flow_pairs"], 2)
+        self.assertEqual(metrics["optical_flow_global_motion_mean"], 4.0)
+        self.assertEqual(metrics["optical_flow_local_motion_mean"], 2.0)
+        self.assertEqual(metrics["optical_flow_jitter"], 4.0)
+
+    def test_temporal_metrics_reports_flow_unavailable_without_pairs(self):
+        metrics = _temporal_metrics([{"mean_luminance": 20}, {"mean_luminance": 22}])
+        self.assertEqual(metrics["optical_flow_pairs"], 0)
+        self.assertIsNone(metrics["optical_flow_global_motion_mean"])
+
 
 if __name__ == "__main__":
     unittest.main()
