@@ -25,7 +25,7 @@ class AudioVisualSyncApiTests(unittest.TestCase):
                         "INSERT INTO jobs(id,user_id,kind,payload,status,attempts,created_at,updated_at,lease_until,result,error) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                         ("job-1", "user-1", "orchestrator_shot", json.dumps(payload), "succeeded", 1, now, now, None, json.dumps(result), None),
                     )
-                    asset = {"id": "dialogue-1", "url": "/media/dialogue.mp3", "character": "Maya", "start": 1, "duration": 2}
+                    asset = {"id": "dialogue-1", "url": "/media/dialogue.mp3", "character": "Maya", "start": 3, "duration": 2}
                     conn.execute("INSERT INTO plan_audio_assets(id,user_id,plan_id,kind,asset_json,created_at) VALUES(?,?,?,?,?,?)",
                                  ("dialogue-1", "user-1", "plan-1", "dialogue", json.dumps(asset), now))
                     acting = {"acting_id": "acting-1", "dialogue_asset_id": "dialogue-1", "duration_seconds": 2, "keyframe_count": 48, "aligned_words": [], "phoneme_timeline": {"phoneme_count": 8}}
