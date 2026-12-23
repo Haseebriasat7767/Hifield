@@ -3,7 +3,7 @@ import {Box,Check,Download,ExternalLink,RefreshCw,Sparkles,TriangleAlert,WandSpa
 import CharacterModelViewer from "./CharacterModelViewer.jsx";
 import "./CharacterReconstructionStudio.css";
 
-export default function CharacterReconstructionStudio({apiBase}){
+export default function CharacterReconstructionStudio({apiBase,onStageAsset}){
   const [name,setName]=useState("");
   const [referenceUrls,setReferenceUrls]=useState({front:"",left:"",right:"",back:""});
   const [identity,setIdentity]=useState('{"hair":"","costume":"","distinctive_features":""}');
@@ -60,13 +60,13 @@ export default function CharacterReconstructionStudio({apiBase}){
   const retargetChoreography=async()=>{
     if(!rigging?.rigging_id)return;
     setBusy(true);setError("");setNotice("");
-    try{const choreography=JSON.parse(choreographyJson);if(choreography.actors?.length===1)choreography.actors[0].character_name=generation?.character_name||name;const result=await request("/characters/reconstruction/riggings/"+encodeURIComponent(rigging.rigging_id)+"/retarget",{method:"POST",body:JSON.stringify({choreography,character_name:generation?.character_name||name})});setRetargetResult(result);setNotice("Mapped "+result.frame_count+" animation keyframes to the character rig. Blender deformation validation is still required.")}
+    try{const choreography=JSON.parse(choreographyJson);if(choreography.actors?.length===1)choreography.actors[0].character_name=generation?.character_name||name;const result=await request("/characters/reconstruction/riggings/"+encodeURIComponent(rigging.rigging_id)+"/retarget",{method:"POST",body:JSON.stringify({choreography,character_name:generation?.character_name||name})});setRetargetResult(result);onStageAsset?.(current=>({...current,characterName:generation?.character_name||name,retarget:result}));setNotice("Mapped "+result.frame_count+" animation keyframes to the character rig. Blender deformation validation is still required.")}
     catch(err){setError(err.message)}finally{setBusy(false)}
   };
   const refreshRigging=async()=>{
     if(!rigging?.rigging_id)return;
     setBusy(true);setError("");
-    try{const latest=await request("/characters/reconstruction/riggings/"+encodeURIComponent(rigging.rigging_id));setRigging(latest);if(latest.status==="succeeded"&&latest.rigged_asset_url)setPreviewUrl(latest.rigged_asset_url);setNotice(latest.status==="succeeded"?"Rigged character and available motion previews saved to Hifield.":"Rigging is "+latest.status+" ("+(latest.progress||0)+"%).")}
+    try{const latest=await request("/characters/reconstruction/riggings/"+encodeURIComponent(rigging.rigging_id));setRigging(latest);if(latest.status==="succeeded"&&latest.rigged_asset_url)setPreviewUrl(latest.rigged_asset_url);onStageAsset?.({characterName:generation?.character_name||name,modelUrl:apiBase+latest.rigged_asset_url,retarget:null});setNotice(latest.status==="succeeded"?"Rigged character and available motion previews saved to Hifield.":"Rigging is "+latest.status+" ("+(latest.progress||0)+"%).")}
     catch(err){setError(err.message)}finally{setBusy(false)}
   };
   return <section className="reconstruction-workspace">
@@ -121,7 +121,7 @@ export default function CharacterReconstructionStudio({apiBase}){
             </div>}
             {!["succeeded","failed","canceled"].includes(rigging.status)&&<button className="outline-button" type="button" onClick={refreshRigging} disabled={busy}><RefreshCw size={14}/> Refresh rigging status</button>}
           </div>}
-          {generation.asset_url&&<div className="character-preview-switch"><button type="button" className="outline-button" onClick={()=>setPreviewUrl(generation.asset_url)}>Original mesh</button>{rigging?.rigged_asset_url&&<button type="button" className="outline-button" onClick={()=>setPreviewUrl(rigging.rigged_asset_url)}>Rigged character</button>}{rigging?.walking_asset_url&&<button type="button" className="outline-button" onClick={()=>setPreviewUrl(rigging.walking_asset_url)}>Walk cycle</button>}{rigging?.running_asset_url&&<button type="button" className="outline-button" onClick={()=>setPreviewUrl(rigging.running_asset_url)}>Run cycle</button>}</div>}
+          {generation.asset_url&&<div className="character-preview-switch"><button type="button" className="outline-button" onClick={()=>setPreviewUrl(generation.asset_url)}>Original mesh</button>{rigging?.rigged_asset_url&&<button type="button" className="outline-button" onClick={()=>{setPreviewUrl(rigging.rigged_asset_url);onStageAsset?.({characterName:generation?.character_name||name,modelUrl:apiBase+rigging.rigged_asset_url,retarget:retargetResult});}}>Rigged character</button>}{rigging?.walking_asset_url&&<button type="button" className="outline-button" onClick={()=>setPreviewUrl(rigging.walking_asset_url)}>Walk cycle</button>}{rigging?.running_asset_url&&<button type="button" className="outline-button" onClick={()=>setPreviewUrl(rigging.running_asset_url)}>Run cycle</button>}</div>}
           {previewUrl&&<CharacterModelViewer modelUrl={apiBase+previewUrl} label="Interactive 3D character preview"/>}
           <p className="story-note">Mesh task: {generation.provider_task_id}</p>
           <p className="story-note">Rigging is separate from geometry generation. The rigged GLB is stored alongside—not over—the original mesh. Face blendshapes and production facial controls are not guaranteed by this provider rig.</p>
