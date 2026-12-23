@@ -562,6 +562,13 @@ def approve_plan_continuity_review(plan_id: str, data: ContinuityApproval, user=
     return {"plan_id": plan_id, "review_id": row["id"], "status": "approved"}
 
 
+def _quality_source_manifest(jobs: list[dict]) -> list[dict]:
+    return [{"job_id": row["id"],
+             "shot_id": (row.get("payload", {}).get("shot") or {}).get("shot_id") or row["id"],
+             "video_url": (row.get("result") or {}).get("video_url"),
+             "updated_at": row.get("updated_at")} for row in jobs]
+
+
 @router.post("/pipeline/plans/{plan_id}/quality-review", status_code=201)
 def run_plan_quality_review(plan_id: str, user=Depends(current_user)):
     jobs = _account_plan_jobs(plan_id, user["id"])
@@ -601,6 +608,10 @@ def approve_plan_quality_review(plan_id: str, data: QualityReviewApproval, user=
             raise HTTPException(409, "Critical visual defects must be repaired and reviewed again; this report cannot be approved.")
         if row["status"] != "awaiting_human_approval":
             raise HTTPException(409, "This quality review is not awaiting approval.")
+        current_jobs = _account_plan_jobs(plan_id, user["id"])
+        report = json.loads(row["report_json"])
+        if report.get("source_manifest") != _quality_source_manifest(current_jobs):
+            raise HTTPException(409, "The shot media changed after this review. Run a new visual quality review before approval.")
         now = time.time()
         c.execute("UPDATE plan_quality_reviews SET status='approved',updated_at=?,approved_by=?,approval_note=? WHERE id=?",
                   (now, user["id"], data.note, row["id"]))
@@ -622,6 +633,9 @@ def assemble_production_plan(plan_id: str, data: PlanAssemblyRequest, user=Depen
                             (user["id"], plan_id)).fetchone()
     if not quality or quality["status"] != "approved":
         raise HTTPException(409, "A visual quality review and explicit human approval are required before film assembly.")
+    quality_report = json.loads(quality["report_json"])
+    if quality_report.get("source_manifest") != _quality_source_manifest(jobs):
+        raise HTTPException(409, "The shot media changed after visual quality approval. Run a fresh review and approve it before assembly.")
     try:
         with db() as c:
             saved_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='dialogue' ORDER BY created_at", (user["id"], plan_id)).fetchall()
