@@ -24,7 +24,7 @@ class QualitySupervisorTests(unittest.TestCase):
             value = 20 if shot_id == "shot-01" else 90
             return {"shot_id": shot_id, "video_url": url, "metadata": {"aspect_ratio": 16/9, "fps": "24/1"}, "status": "passed",
                     "samples": [{"mean_luminance": value, "mean_saturation": 0.25}] * 3, "samples_analyzed": 3, "quality_score": 100, "temporal_metrics": {}, "findings": []}
-        with patch("app.quality_supervisor.inspect_shot", side_effect=fake_inspect):
+        with patch("app.quality_supervisor.inspect_shot", side_effect=fake_inspect), patch("app.quality_supervisor._source_manifest", return_value=[]):
             report = inspect_plan_quality("plan", jobs)
         self.assertEqual(report["warnings"], 1)
         self.assertEqual(report["shots"][1]["findings"][0]["code"], "adjacent_color_match")
