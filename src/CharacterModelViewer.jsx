@@ -49,7 +49,7 @@ export default function CharacterModelViewer({modelUrl,label="Character preview"
         root.position.sub(center);
         const scale=1.9/Math.max(size.y,0.001);
         root.scale.setScalar(scale);
-        root.position.y=-bounds.min.y*scale-(center.y*scale);
+        root.position.y=-(bounds.min.y-center.y)*scale;
         scene.add(root);
         controls.target.set(0,0.9,0);
         if(gltf.animations?.length){
