@@ -10,6 +10,7 @@ const CAMERA_PRESETS = {
   medium: { label: "Medium coverage", distance: 5.2, height: 2.6, fov: 34, targetHeight: 1.15 },
   close_up: { label: "Close-up", distance: 3.2, height: 2.1, fov: 27, targetHeight: 1.45 },
   over_shoulder: { label: "Over shoulder", distance: 4.8, height: 2.8, fov: 32, targetHeight: 1.2 },
+  speaker_follow: { label: "Reactive speaker follow", distance: 4.0, height: 2.4, fov: 34, targetHeight: 1.3 },
 };
 
 function Stage3D({ choreography, characterAssets = [], facialAnimation, interactionReport, cameraPath, onSaveCameraPath }) {
@@ -205,6 +206,19 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation, interact
       director.camera.position.set(...position);director.controls.target.set(...target);
       director.camera.fov=THREE.MathUtils.clamp(Number(left.fov)+(Number(right.fov)-Number(left.fov))*t,18,90);
       director.camera.updateProjectionMatrix();director.camera.lookAt(director.controls.target);
+      director.cameraMarker.position.copy(director.camera.position);director.cameraMarker.lookAt(director.controls.target);
+    }else if(cameraShot==="speaker_follow"&&reactiveReport){
+      const activeSpeaker=groups.find(record=>(reactiveReport.actor_directives?.[record.actor.character_name]||[]).some(d=>d.type==="speaking_attention"&&time>=Number(d.time_seconds||0)&&time<=Number(d.time_seconds||0)+Number(d.duration_seconds||0)));
+      if(activeSpeaker){
+        const target=activeSpeaker.group.position.clone().add(new THREE.Vector3(0,1.35,0));
+        const cameraPosition=activeSpeaker.group.position.clone().add(new THREE.Vector3(2.8,2.0,3.8));
+        director.camera.fov=CAMERA_PRESETS.speaker_follow.fov;director.camera.updateProjectionMatrix();
+        director.camera.position.lerp(cameraPosition,0.16);director.controls.target.lerp(target,0.2);
+      }else{
+        const center=groups.length?groups.reduce((v,g)=>v.add(g.group.position),new THREE.Vector3()).multiplyScalar(1/groups.length):new THREE.Vector3();
+        director.camera.position.lerp(center.clone().add(new THREE.Vector3(4,2.5,5)),0.12);
+        director.controls.target.lerp(center.clone().add(new THREE.Vector3(0,1.1,0)),0.16);
+      }
       director.cameraMarker.position.copy(director.camera.position);director.cameraMarker.lookAt(director.controls.target);
     }else{
       const preset=CAMERA_PRESETS[cameraShot]||CAMERA_PRESETS.director;
