@@ -827,3 +827,11 @@ Limitations: Sparse vision samples cannot infer a reliable phoneme offset, so a 
 - Character-specific rig profiles are accepted by the acting API and Film Pipeline Console. Example: `{"profile_id":"MayaRig-v1","expression_gain":0.9,"disabled_channels":["nose_wrinkle"]}`.
 - Unified acting responses include reconstruction diagnostics, rig target aliases and per-frame facial/body channels. Stage and Blender importers support the additional controls.
 - Limitations: phoneme boundaries are estimated within audio word timestamps, not acoustic forced alignment. Emotional beats are authored, not inferred. Rig aliases are suggestions; visible results require matching blendshapes/shape keys. This is deterministic reconstruction, not a trained facial-motion model or muscle simulation.
+
+
+## Advanced Facial Acting Intelligence Engine
+
+- The unified dialogue acting pipeline now adds an authored facial-director pass after phoneme reconstruction. Beat direction supports asymmetric left/right expression bias, eye-contact/gaze intent, and brief micro-expression accents while preserving speech-owned jaw/viseme channels.
+- Character rig profiles can tune `asymmetry_gain` and `micro_expression_gain` from 0–1. The acting report exposes the generated facial channels and a summary of authored beats, gaze cues and micro-expression frames.
+- Existing emotion beats continue to use `emotion`, `start_seconds`, `end_seconds`, `intensity`, `gaze_x` and `gaze_y`; optional fields are `asymmetry` (-1 to 1), `eye_contact` (boolean), `micro_expression` (supported emotion), and `micro_expression_seconds` (within the beat).
+- This is deterministic authored animation direction, not emotion recognition or learned acting. Left/right morph targets and eye controls must exist on the rig; no eye-target IK, muscle simulation, facial capture or live asset playback validation is included.
