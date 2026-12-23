@@ -62,8 +62,12 @@ def generate_music(prompt: str, duration_seconds: int, user_id: str) -> dict:
         poll = urllib.request.Request("https://api.stability.ai/v2beta/audio/results/" + generation_id, headers={"Authorization": "Bearer " + key, "Accept": "audio/*"}, method="GET")
         try:
             with urllib.request.urlopen(poll, timeout=90) as response:
+                if response.status == 202:
+                    continue
                 audio = response.read()
                 content_type = response.headers.get("Content-Type", "")
+                if "audio/" not in content_type:
+                    raise AudioGenerationError("Stable Audio returned a non-audio result payload.")
                 suffix = ".wav" if "wav" in content_type else ".mp3"
                 return _save_audio(audio, suffix, "stability", "stable-audio-3", prompt_text, user_id, "music_generation")
         except urllib.error.HTTPError as exc:
