@@ -26,9 +26,10 @@ def build_director_cut_versions(base_edl: dict, director_report: dict) -> list[d
 
     shot_by_id = {str(x.get("shot_id")): x for x in director_report.get("shot_sequence", [])}
     long_shots = {
-        str(x.get("shot_id")) for x in director_report.get("findings", [])
-        if x.get("category") == "pacing" and "overlong" in str(x.get("title", "")).lower()
-        for _ in [0]
+        str(shot_id)
+        for finding in director_report.get("findings", [])
+        if finding.get("category") == "pacing" and "overlong" in str(finding.get("title", "")).lower()
+        for shot_id in finding.get("shot_ids", [])
     }
     tight = deepcopy(base_edl)
     shortened = []
