@@ -818,15 +818,12 @@ def assemble_production_plan(plan_id: str, data: PlanAssemblyRequest, user=Depen
     if not jobs:
         raise HTTPException(404, "Production plan not found for this account.")
     with db() as c:
-        approval = c.execute("SELECT status FROM plan_continuity_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+        approval = c.execute("SELECT status,report_json FROM plan_continuity_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
                              (user["id"], plan_id)).fetchone()
     if not approval or approval["status"] != "approved":
         raise HTTPException(409, "A completed continuity scan and explicit human approval are required before film assembly.")
 
-    continuity_report = json.loads(
-        db().execute("SELECT report_json FROM plan_continuity_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
-                     (user["id"], plan_id)).fetchone()["report_json"]
-    )
+    continuity_report = json.loads(approval["report_json"])
     if continuity_report.get("source_manifest") != _quality_source_manifest(jobs):
         raise HTTPException(409, "Continuity approval is stale or predates a shot replacement. Run a fresh continuity review.")
     with db() as c:
