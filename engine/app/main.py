@@ -103,6 +103,18 @@ async def enforce_security_boundaries(request: Request, call_next):
                 return response
             bucket.append(now)
 
+        if user and path.startswith("/media/renders/"):
+            filename = path.rsplit("/", 1)[-1]
+            render_id = filename[:-4] if filename.endswith(".mp4") else ""
+            if not render_id:
+                from starlette.responses import JSONResponse
+                return JSONResponse(status_code=404, content={"detail": "Media not found."})
+            from .render_queue import get_job
+            try:
+                get_job(render_id, user["id"])
+            except FileNotFoundError:
+                from starlette.responses import JSONResponse
+                return JSONResponse(status_code=404, content={"detail": "Media not found."})
         if user and path.startswith("/api/v1/projects/"):
             parts = [part for part in path.split("/") if part]
             if len(parts) >= 4:
