@@ -9,6 +9,7 @@ import json
 import re
 import struct
 from typing import Any
+from .facial_rig_calibration import calibrate_facial_rig
 
 
 class RigCompatibilityError(ValueError):
@@ -122,6 +123,19 @@ def inspect_glb_rig(data: bytes) -> dict[str, Any]:
     missing = [name for name in REQUIRED if name not in bone_map]
     present = len(REQUIRED) - len(missing)
     coverage = round(present / len(REQUIRED) * 100, 1)
+    morph_names: list[str] = []
+    meshes = document.get("meshes") or []
+    for mesh_index, mesh in enumerate(meshes if isinstance(meshes, list) else []):
+        if not isinstance(mesh, dict):
+            continue
+        extras = mesh.get("extras") if isinstance(mesh.get("extras"), dict) else {}
+        target_names = extras.get("targetNames") if isinstance(extras.get("targetNames"), list) else []
+        target_count = max((len(primitive.get("targets") or []) for primitive in mesh.get("primitives", []) if isinstance(primitive, dict)), default=0)
+        for target_index in range(target_count):
+            candidate_name = target_names[target_index] if target_index < len(target_names) else f"{mesh.get('name') or 'mesh_' + str(mesh_index)}_morph_{target_index}"
+            if isinstance(candidate_name, str) and candidate_name not in morph_names:
+                morph_names.append(candidate_name)
+    facial_report = calibrate_facial_rig(morph_names)
     animations = document.get("animations") or []
     has_animation = any(bool(item.get("channels")) for item in animations if isinstance(item, dict))
     compatible = not missing
@@ -132,6 +146,8 @@ def inspect_glb_rig(data: bytes) -> dict[str, Any]:
         "joint_count": len(candidates),
         "animation_clip_count": len(animations),
         "has_embedded_animation": has_animation,
+        "facial_rig_calibration": facial_report,
+        "morph_target_names": morph_names,
         "bone_map": bone_map,
         "mapping_details": mapping_details,
         "required_bones": list(REQUIRED),
