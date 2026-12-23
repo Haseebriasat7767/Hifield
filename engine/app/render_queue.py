@@ -38,6 +38,7 @@ def initialize_queue():
             CREATE TABLE IF NOT EXISTS render_jobs (
                 job_id TEXT PRIMARY KEY,
                 title TEXT NOT NULL DEFAULT 'Hifield Film',
+                owner_id TEXT,
                 payload TEXT NOT NULL,
                 status TEXT NOT NULL,
                 progress INTEGER NOT NULL DEFAULT 0,
@@ -53,6 +54,8 @@ def initialize_queue():
         columns = {row["name"] for row in db.execute("PRAGMA table_info(render_jobs)").fetchall()}
         if "title" not in columns:
             db.execute("ALTER TABLE render_jobs ADD COLUMN title TEXT NOT NULL DEFAULT 'Hifield Film'")
+        if "owner_id" not in columns:
+            db.execute("ALTER TABLE render_jobs ADD COLUMN owner_id TEXT")
         db.execute("CREATE INDEX IF NOT EXISTS idx_render_jobs_queue ON render_jobs(status, created_at)")
         # A process restart must not strand a job in the processing state.
         db.execute("""
@@ -68,15 +71,18 @@ def create_job(job: dict, payload: dict):
     with _connection() as db:
         db.execute("""
             INSERT INTO render_jobs
-            (job_id, title, payload, status, progress, message, output_url, attempts, created_at, updated_at)
-            VALUES (?, ?, ?, 'queued', 0, ?, NULL, 0, ?, ?)
-        """, (job["job_id"], job.get("title", "Hifield Film"), json.dumps(payload), job["message"], now, now))
+            (job_id, title, owner_id, payload, status, progress, message, output_url, attempts, created_at, updated_at)
+            VALUES (?, ?, ?, ?, 'queued', 0, ?, NULL, 0, ?, ?)
+        """, (job["job_id"], job.get("title", "Hifield Film"), job.get("owner_id"), json.dumps(payload), job["message"], now, now))
     return get_job(job["job_id"])
 
 
-def get_job(job_id: str):
+def get_job(job_id: str, user_id: str | None = None):
     with _connection() as db:
-        row = db.execute("SELECT * FROM render_jobs WHERE job_id=?", (job_id,)).fetchone()
+        if user_id is None:
+            row = db.execute("SELECT * FROM render_jobs WHERE job_id=?", (job_id,)).fetchone()
+        else:
+            row = db.execute("SELECT * FROM render_jobs WHERE job_id=? AND owner_id=?", (job_id, user_id)).fetchone()
     if row is None:
         raise FileNotFoundError("Render job not found.")
     result = dict(row)
@@ -119,14 +125,14 @@ def claim_next_job():
         return {"job_id": row["job_id"], "payload": json.loads(row["payload"]), "attempts": row["attempts"] + 1}
 
 
-def retry_job(job_id: str):
+def retry_job(job_id: str, user_id: str | None = None):
     with _connection() as db:
         cursor = db.execute("""
             UPDATE render_jobs SET status='queued', progress=0,
                 message='Render queued for retry.', output_url=NULL,
                 file_size_bytes=NULL, duration_seconds=NULL, updated_at=?
-            WHERE job_id=? AND status='failed' AND attempts < ?
-        """, (time.time(), job_id, settings.render_max_attempts))
+            WHERE job_id=? AND status='failed' AND attempts < ? AND (? IS NULL OR owner_id=?)
+        """, (time.time(), job_id, settings.render_max_attempts, user_id, user_id))
         if cursor.rowcount != 1:
             return False
     return True
