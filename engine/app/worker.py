@@ -12,6 +12,7 @@ import signal
 import sqlite3
 import time
 import uuid
+from contextlib import contextmanager
 
 from .config import settings
 from .platform_services import DB, init_platform, record_usage_event
@@ -46,10 +47,20 @@ def _connect():
     return conn
 
 
+@contextmanager
+def _db():
+    conn = _connect()
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
+
+
 def claim_shot_job():
     """Atomically claim only jobs this worker understands."""
     now = time.time()
-    with _connect() as conn:
+    with _db() as conn:
         conn.execute("BEGIN IMMEDIATE")
         conn.execute(
             "UPDATE jobs SET status='queued', lease_until=NULL, updated_at=? "
