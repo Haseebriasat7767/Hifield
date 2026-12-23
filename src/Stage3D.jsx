@@ -120,10 +120,27 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation, interact
         const rot=motion.root_rotation_y_up||[0,0,0];modelRoot.rotation.set(Number(rot[0]||0),Number(rot[1]||0),Number(rot[2]||0));
         Object.entries(motion.bone_rotation_euler_y_up||{}).forEach(([name,angles])=>{const bone=bones[name];if(bone&&Array.isArray(angles)&&angles.length===3)bone.rotation.set(Number(angles[0]),Number(angles[1]),Number(angles[2]));});
       }
-      const faceTrack=asset?.facialAnimation|| (asset?.characterName===facialAnimation?.character_name?facialAnimation:null);
+      const faceTrack=(facialAnimation?.character_name===actor.character_name?facialAnimation:null)||asset?.facialAnimation;
       const faceFrames=faceTrack?.keyframes||[];if(faceFrames.length&&morphMeshes.length){let face=faceFrames[0];for(const candidate of faceFrames){if(Number(candidate.time_seconds||0)<=time)face=candidate;else break;}
-        const channels=face.shape_keys||face.channels||face.blendshapes||face.channels||{};
-        const aliases={jaw_open:["jawOpen","Jaw_Open","jaw_open","viseme_aa"],mouth_wide:["mouthWide","Mouth_Wide","mouth_wide","viseme_ih"],mouth_round:["mouthRound","Mouth_Round","mouth_round","viseme_ou"],mouth_closed:["mouthClosed","Mouth_Closed","mouth_closed","viseme_mbp"],smile:["Smile","smile"],frown:["Frown","frown"]};
+        const channels=face.facial_channels||face.shape_keys||face.channels||face.blendshapes||{};
+        const aliases={
+          jaw_open:["jawOpen","Jaw_Open","jaw_open","viseme_aa"],
+          mouth_wide:["mouthWide","Mouth_Wide","mouth_wide","viseme_ih"],
+          mouth_round:["mouthRound","Mouth_Round","mouth_round","viseme_ou"],
+          mouth_closed:["mouthClosed","Mouth_Closed","mouth_closed","viseme_mbp"],
+          teeth_show:["Teeth_Show","teeth_show"],
+          smile:["Smile","smile"],frown:["Frown","frown"],smirk:["Smirk","smirk"],
+          brow_raise:["Brow_Raise","brow_raise","browInnerUp"],
+          brow_furrow:["Brow_Furrow","brow_furrow","browDownLeft","browDownRight"],
+          cheek_raise:["Cheek_Raise","cheek_raise","cheekSquintLeft","cheekSquintRight"],
+          eye_squint:["Eye_Squint","eye_squint","eyeSquintLeft","eyeSquintRight"],
+          eye_wide:["Eye_Wide","eye_wide","eyeWideLeft","eyeWideRight"],
+          nose_wrinkle:["Nose_Wrinkle","nose_wrinkle","noseSneerLeft","noseSneerRight"],
+          upper_lip_raise:["Upper_Lip_Raise","upper_lip_raise"],
+          jaw_tension:["Jaw_Tension","jaw_tension"],
+          "blink.L":["Blink_L","blink.L","eyeBlinkLeft"],
+          "blink.R":["Blink_R","blink.R","eyeBlinkRight"],
+        };
         morphMeshes.forEach(mesh=>Object.entries(mesh.morphTargetDictionary||{}).forEach(([name,index])=>{const key=Object.keys(aliases).find(k=>aliases[k].includes(name))||name;if(channels[key]!==undefined)mesh.morphTargetInfluences[index]=THREE.MathUtils.clamp(Number(channels[key]),0,1);else if(channels[name]!==undefined)mesh.morphTargetInfluences[index]=THREE.MathUtils.clamp(Number(channels[name]),0,1);}));
       }
     });
