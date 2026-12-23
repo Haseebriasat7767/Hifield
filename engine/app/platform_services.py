@@ -27,7 +27,8 @@ def init_platform():
         CREATE TABLE IF NOT EXISTS usage(id TEXT PRIMARY KEY,user_id TEXT,project_id TEXT,task TEXT NOT NULL,provider TEXT NOT NULL,model TEXT NOT NULL,units REAL NOT NULL,unit_type TEXT NOT NULL,cost_usd REAL NOT NULL,credits REAL NOT NULL,created_at REAL NOT NULL,metadata TEXT NOT NULL DEFAULT '{}');
         CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,kind TEXT NOT NULL,payload TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,created_at REAL NOT NULL,updated_at REAL NOT NULL,lease_until REAL,result TEXT,error TEXT);
         CREATE INDEX IF NOT EXISTS idx_usage_user ON usage(user_id,created_at);
-        CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status,created_at);\n        CREATE TABLE IF NOT EXISTS plan_audio_assets(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,kind TEXT NOT NULL,asset_json TEXT NOT NULL,created_at REAL NOT NULL);\n        CREATE INDEX IF NOT EXISTS idx_plan_audio ON plan_audio_assets(user_id,plan_id,kind);
+        CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status,created_at);
+        CREATE TABLE IF NOT EXISTS plan_audio_assets(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,kind TEXT NOT NULL,asset_json TEXT NOT NULL,created_at REAL NOT NULL);\n        CREATE INDEX IF NOT EXISTS idx_plan_audio ON plan_audio_assets(user_id,plan_id,kind);
         """)
 
 def _hash_password(password: str, salt: bytes | None = None) -> str:
