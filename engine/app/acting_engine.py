@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 from .audio_alignment import transcribe_word_timestamps, build_audio_aligned_animation
 from .performance_director import build_character_performance_director
+from .phoneme_alignment import build_phoneme_timeline
 
 DELIVERY_PROFILE = {
     "whisper": ("restrained", 0.5),
@@ -41,20 +42,40 @@ def build_audio_driven_acting(project_id: str, character_name: str, audio_url: s
         project_id, character_name, audio_url, fps=fps,
         acting_intensity=intensity, performance_style=style, aligned_data=aligned,
     )
+    phoneme_track = build_phoneme_timeline(aligned["words"], fps=fps)
+    phonemes = phoneme_track["phonemes"]
+    viseme_channels = {
+        "closed": {"jaw_open": 0.02, "mouth_wide": 0.0, "mouth_round": 0.0, "mouth_closed": 0.92, "teeth_show": 0.0},
+        "teeth": {"jaw_open": 0.16, "mouth_wide": 0.28, "mouth_round": 0.0, "mouth_closed": 0.0, "teeth_show": 0.72},
+        "round": {"jaw_open": 0.42, "mouth_wide": 0.0, "mouth_round": 0.88, "mouth_closed": 0.0, "teeth_show": 0.0},
+        "wide": {"jaw_open": 0.34, "mouth_wide": 0.88, "mouth_round": 0.0, "mouth_closed": 0.0, "teeth_show": 0.0},
+        "tongue": {"jaw_open": 0.24, "mouth_wide": 0.12, "mouth_round": 0.0, "mouth_closed": 0.0, "teeth_show": 0.12},
+        "open": {"jaw_open": 0.60, "mouth_wide": 0.10, "mouth_round": 0.0, "mouth_closed": 0.0, "teeth_show": 0.0},
+        "neutral": {"jaw_open": 0.0, "mouth_wide": 0.0, "mouth_round": 0.0, "mouth_closed": 0.0, "teeth_show": 0.0},
+    }
     count = min(len(face["keyframes"]), len(body["keyframes"]))
     frames = []
     for index in range(count):
         facial = face["keyframes"][index]
         physical = body["keyframes"][index]
+        second = index / fps
+        active_phone = next((item for item in phonemes if item["start"] <= second < item["end"]), None)
+        phoneme = active_phone["phone"] if active_phone else None
+        viseme = active_phone["viseme"] if active_phone else "neutral"
+        face_channels = dict(facial["channels"])
+        mouth = viseme_channels[viseme]
+        for channel, value in mouth.items():
+            face_channels[channel] = round(value * (1.0 if viseme == "neutral" else (0.85 + 0.15 * intensity)), 3)
         frames.append({
             "frame": index,
-            "time_seconds": round(index / fps, 4),
-            "word": facial.get("word") or physical.get("word"),
-            "viseme": facial.get("viseme", "neutral"),
+            "time_seconds": round(second, 4),
+            "word": (active_phone or {}).get("word") or facial.get("word") or physical.get("word"),
+            "phoneme": phoneme,
+            "viseme": viseme,
             "vocal_energy": physical.get("vocal_energy", 0.0),
             "pitch_hz": physical.get("pitch_hz", 0.0),
             "delivery_level": physical.get("delivery_level", "quiet"),
-            "facial_channels": facial["channels"],
+            "facial_channels": face_channels,
             "body_channels": physical["channels"],
         })
 
@@ -73,7 +94,8 @@ def build_audio_driven_acting(project_id: str, character_name: str, audio_url: s
         "delivery": delivery,
         "performance_style": style,
         "acting_intensity": intensity,
-        "timing_method": "shared_audio_word_timestamps_plus_pcm_energy_and_pitch",
+        "timing_method": "shared_audio_word_timestamps_plus_estimated_ipa_or_grapheme_phone_sequence_plus_pcm_energy_and_pitch",
+        "phoneme_timeline": phoneme_track,
         "aligned_words": aligned["words"],
         "vocal_features": body["vocal_features"],
         "director_beats": body["director_beats"],
@@ -84,7 +106,7 @@ def build_audio_driven_acting(project_id: str, character_name: str, audio_url: s
             "body_and_gaze": sorted({key for frame in frames for key in frame["body_channels"]}),
         },
         "limitations": [
-            "Word boundaries are audio-timed; visemes inside each word are estimated from spelling, not phoneme-level forced alignment.",
+            "Phone sequence uses eSpeak IPA when installed or a grapheme fallback; phone times are estimated within ASR word spans, not acoustic forced alignment.",
             "Body gestures, head motion and gaze are procedural performance suggestions, not captured biomechanics or inferred intention.",
             "Vocal energy and pitch are acoustic measurements and do not identify emotion.",
             "Eye gaze channels require compatible eye bones; facial channels require matching shape keys.",
