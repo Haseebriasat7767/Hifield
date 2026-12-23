@@ -391,6 +391,10 @@ def production_plan_readiness(plan_id: str, user=Depends(current_user)):
          "video_url": (row.get("result") or {}).get("video_url")}
         for row in jobs
     ]
+    with db() as c:
+        audio_rows = c.execute("SELECT COUNT(*) AS n FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='dialogue'", (user["id"], plan_id)).fetchone()
+    report["dialogue_assets"] = int(audio_rows["n"])
+    report["music_assets"] = 0
     report["next_action"] = "assemble" if report["ready"] else "wait_for_shots"
     report["note"] = "Readiness confirms shot-job completion only. Run continuity review and attach approved dialogue/music assets before final release."
     return report
@@ -401,7 +405,11 @@ def assemble_production_plan(plan_id: str, data: PlanAssemblyRequest, user=Depen
     if not jobs:
         raise HTTPException(404, "Production plan not found for this account.")
     try:
-        edl = build_plan_edl(plan_id, jobs, data.title, data.voice_assets, data.music_assets, data.width, data.height, data.fps)
+        with db() as c:
+            saved_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='dialogue' ORDER BY created_at", (user["id"], plan_id)).fetchall()
+        saved_voice = [json.loads(row["asset_json"]) for row in saved_rows]
+        voice_assets = saved_voice + data.voice_assets
+        edl = build_plan_edl(plan_id, jobs, data.title, voice_assets, data.music_assets, data.width, data.height, data.fps)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     render_job = None
