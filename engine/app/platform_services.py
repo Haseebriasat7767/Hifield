@@ -568,6 +568,10 @@ def production_plan_readiness(plan_id: str, user=Depends(current_user)):
     with db() as c:
         sync_review = c.execute("SELECT status,source_manifest FROM plan_audio_visual_sync WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"],plan_id)).fetchone()
     report["audio_visual_sync_review"] = sync_review["status"] if sync_review else "not_run"
+    if sync_review:
+        _, current_sync_manifest = _build_account_audio_visual_sync(plan_id,user["id"],0.12)
+        if current_sync_manifest != sync_review["source_manifest"]:
+            report["audio_visual_sync_review"] = "stale"
     if not report["ready"]:
         report["next_action"] = "wait_for_shots"
     elif not report["identity_references"]:
