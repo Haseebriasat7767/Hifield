@@ -54,9 +54,15 @@ class QualitySupervisorTests(unittest.TestCase):
     def test_source_manifest_binds_review_to_job_version(self):
         jobs = [{"id": "job-1", "updated_at": 12.5, "payload": {"shot": {"shot_id": "shot-1"}},
                  "result": {"video_url": "/media/shot.mp4"}}]
-        manifest = _source_manifest(jobs)
-        self.assertEqual(manifest[0]["video_url"], "/media/shot.mp4")
-        self.assertEqual(manifest[0]["updated_at"], 12.5)
+        with tempfile.TemporaryDirectory() as folder:
+            media = Path(folder) / "shot.mp4"
+            media.write_bytes(b"video")
+            with patch("app.quality_supervisor._resolve_video", return_value=media):
+                manifest = _source_manifest(jobs)
+            self.assertEqual(manifest[0]["video_url"], "/media/shot.mp4")
+            self.assertEqual(manifest[0]["updated_at"], 12.5)
+            self.assertEqual(manifest[0]["media_size_bytes"], 5)
+            self.assertGreater(manifest[0]["media_modified_ns"], 0)
 
     def test_global_translation_is_zero_for_identical_textured_frames(self):
         with tempfile.TemporaryDirectory() as folder:
