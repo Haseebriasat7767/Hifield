@@ -24,7 +24,7 @@ from .performance_director import build_character_performance_director, Performa
 from .action_blocking import generate_action_blocking
 from .multi_choreography import build_choreography
 from .interaction_engine import solve_interactions, InteractionEngineError
-from .camera_director import build_camera_path, validate_camera_path, CameraDirectorError
+from .camera_director import build_camera_path, validate_camera_path, evaluate_camera_safety, build_safe_camera_path, CameraDirectorError
 from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest, VideoContinuityScanRequest, ShotRepairRequest, ShotRepairEvaluationRequest, TemporalContinuityRequest, MotionTrackingRequest, CharacterPerformanceRequest, MotionRetargetRequest, Rig3DCreateRequest, CharacterMeshCreateRequest, CharacterConceptRequest, FacialAnimationRequest, AudioAlignedFacialAnimationRequest, CharacterPerformanceDirectorRequest, ActionBlockingRequest, MultiCharacterChoreographyRequest
 from .visual_consistency import compare_visuals, VisualComparisonError
 from .video_continuity import scan_video, VideoContinuityError, prepare_repair_references, evaluate_replacement_video
@@ -713,13 +713,29 @@ def solve_project_camera_path(project_id: str, request: dict):
         if request.get("camera_path"):
             report = validate_camera_path(request["camera_path"])
         else:
-            report = build_camera_path(
+            builder = build_safe_camera_path if request.get("safe_framing", False) else build_camera_path
+            report = builder(
                 choreography,
                 movement=request.get("movement", "dolly_in"),
                 duration_seconds=request.get("duration_seconds"),
                 start_fov=request.get("start_fov", 42),
                 end_fov=request.get("end_fov"),
                 focus_distance=request.get("focus_distance", 6.0),
+                **({"aspect_ratio": request.get("aspect_ratio", 16 / 9),
+                    "frame_margin": request.get("frame_margin", 0.08)}
+                   if request.get("safe_framing", False) else {}),
+            )
+        if request.get("camera_path"):
+            report["safety_report"] = evaluate_camera_safety(
+                choreography, report, obstacles=request.get("obstacles") or [],
+                aspect_ratio=request.get("aspect_ratio", 16 / 9),
+                frame_margin=request.get("frame_margin", 0.08),
+            )
+        elif not report.get("safety_report"):
+            report["safety_report"] = evaluate_camera_safety(
+                choreography, report, obstacles=request.get("obstacles") or [],
+                aspect_ratio=request.get("aspect_ratio", 16 / 9),
+                frame_margin=request.get("frame_margin", 0.08),
             )
         output_dir = MEDIA_PATH / "camera_paths" / project_id
         output_dir.mkdir(parents=True, exist_ok=True)
