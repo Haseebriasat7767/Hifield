@@ -187,6 +187,7 @@ function App() {
   const [choreoSpeaker,setChoreoSpeaker]=useState("Character A");
   const [choreoResult,setChoreoResult]=useState(null);
   const [stageCharacters,setStageCharacters]=useState([]);
+  const [stageActingTrack,setStageActingTrack]=useState(null);
   const publishStageAsset=(update)=>setStageCharacters(current=>{const currentAsset=current.find(item=>item.characterName===(typeof update==="function"?undefined:update?.characterName));const next=typeof update==="function"?update(currentAsset||{}):update;if(!next?.characterName||!next?.modelUrl)return current;return [...current.filter(item=>item.characterName!==next.characterName),next];});
   const [choreoLoading,setChoreoLoading]=useState(false);
   const [choreoError,setChoreoError]=useState("");
@@ -1614,7 +1615,7 @@ function App() {
           </section> : active === "3D Character Lab" ? <CharacterReconstructionStudio apiBase={apiBase} onStageAsset={publishStageAsset} /> : active === "3D Stage" ? <section className="stage3d-workspace">
             <div className="story-intro"><div><div className="eyebrow">06 / VIRTUAL PRODUCTION</div><h2>Direct the scene in 3D.</h2><p>Preview choreography on a navigable virtual stage. Use the generated actor tracks as the starting point for blocking, framing and performance review.</p></div><div className="story-orb"><Box size={32}/></div></div>
             <div className="stage3d-toolbar"><div><span className="editor-live-dot"/><b>{choreoResult ? "Choreography connected" : "Preview environment"}</b><small>{choreoResult ? (choreoResult.actors||[]).length+" actors · "+(choreoResult.duration_seconds||0)+" sec" : "Sample actors · load a rigged character from Character Lab"}</small></div><button className="outline-button" type="button" onClick={()=>setActive("Scene planner")}>Open scene planner <ArrowUpRight size={13}/></button></div>
-            <Stage3D choreography={choreoResult} characterAssets={stageCharacters} facialAnimation={audioAlignedAnimation} interactionReport={interactionReport} cameraPath={cameraPath} />
+            <Stage3D choreography={choreoResult} characterAssets={stageCharacters} facialAnimation={stageActingTrack||audioAlignedAnimation} interactionReport={interactionReport} cameraPath={cameraPath} />
             <div className="supervisor-report interaction-workbench">
               <div className="section-kicker">PROFESSIONAL CHARACTER INTERACTION & MOTION</div>
               <p>Resolve actor spacing, prop/point hand contacts and planted-foot constraints from the current choreography. Source choreography remains unchanged.</p>
@@ -1796,7 +1797,7 @@ function App() {
             <div className="editor-preview"><div><div className="eyebrow">PROGRAM MONITOR</div><h3>Selected source preview</h3></div>{selectedTimelineClip?.kind==="video"?<video controls src={selectedTimelineClip.url}/>:selectedTimelineClip?.kind==="voice"?<audio controls src={selectedTimelineClip.url}/>:selectedTimelineClip?.kind==="image"?<div className="editor-still"><img src={selectedTimelineClip.url} alt={selectedTimelineClip.label}/></div>:<div className="story-placeholder compact"><p>Select a timeline clip to preview its source media.</p><span>NO CLIP SELECTED</span></div>}</div>
             <p className="story-note">The FFmpeg worker renders an MP4 from local Hifield assets. Embedded source-video audio is not mixed yet; timelines and render jobs use local browser storage and single-process server files in this development release.</p>
           </section>
- : active === "Production Control Center" ? <ProductionControlCenter apiBase={apiBase} />
+ : active === "Production Control Center" ? <ProductionControlCenter apiBase={apiBase} onActingTrack={setStageActingTrack} />
  : <section className="empty-workspace"><div className="empty-icon"><WandSparkles size={25}/></div><div className="eyebrow">COMING INTO FOCUS</div><h2>{active}</h2><p>This workspace is part of the Hifield production roadmap. Phase 1 establishes the studio foundation; this module will become active as the engine grows.</p><button className="outline-button" onClick={() => setActive("Overview")}>Back to overview <ArrowUpRight size={14}/></button></section>}
         </div>
         <footer className="footer"><span>HIFIELD / CREATIVE SYSTEM <i/> BUILD 001</span><span>A film begins with a feeling.</span></footer>
