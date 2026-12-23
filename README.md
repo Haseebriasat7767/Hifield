@@ -429,3 +429,12 @@ This milestone coordinates separate actor tracks and dialogue timing, but does n
 - Response explicitly reports execution_state: queued_not_generated. A separate worker executor still needs to translate these queue items into configured image/video/voice adapters, collect generated assets, synchronize audio, run continuity checks and update the EDL. This endpoint does not generate media or render a film.
 - Current project records are not yet tenant-owned, so this endpoint treats project_id as caller-supplied metadata only; it does not read or modify shared project records. The returned creative plan is returned to the caller and is not yet persisted as a project workspace document.
 - Text model availability and provider charges apply. The plan is a model-generated draft and needs creative approval before production.
+
+
+### Autonomous Production Worker
+- Run from the `engine/` directory with `python -m app.worker`. The dedicated worker claims only `orchestrator_shot` jobs; the generic worker-claim endpoint excludes this job kind.
+- Each job submits its shot prompt to the configured Replicate video adapter, checkpoints the provider's local job ID, polls for completion, downloads the MP4 and saves the local media URL and provider metadata in the authenticated job result.
+- Heartbeats extend the SQLite lease. Failed attempts are requeued up to `HIFIELD_WORKER_MAX_ATTEMPTS`; terminal failures become `failed`. Worker restarts resume a checkpointed provider prediction instead of submitting a duplicate generation.
+- Monitor account-scoped queue counts at `GET /api/v1/platform/workers/queue`; inspect individual output at `GET /api/v1/platform/jobs/{job_id}`.
+- Configure worker polling, lease duration, retry limit, timeout, idle delay and log level with the `HIFIELD_WORKER_*` variables in `engine/.env.example`.
+- This first worker executes video shots only. Dialogue/music generation, automatic EDL assembly, continuity review, final film rendering and S3 asset upload are not yet automatically chained. Each generated video request is capped at 15 seconds. Run API and worker on the same host with the same SQLite database and generated-media directory; distributed multi-host operation needs shared storage and a distributed queue.
