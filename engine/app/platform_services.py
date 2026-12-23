@@ -27,6 +27,7 @@ from .audio_visual_correction import build_sync_correction_plan
 from .lip_sync_verification import analyze_lip_sync_video
 from .lip_sync_correction import build_lip_sync_correction_plan
 from .reactive_choreography import build_reactive_choreography, ReactiveChoreographyError
+from .actor_animation_export import build_actor_animation_package, ActorAnimationError
 
 router = APIRouter(prefix="/api/v1/platform", tags=["platform"])
 DB = Path(__file__).resolve().parent.parent / "generated" / "platform.sqlite3"
@@ -72,6 +73,7 @@ def init_platform():
         CREATE INDEX IF NOT EXISTS idx_plan_story_intelligence ON plan_story_intelligence(user_id,plan_id,created_at);
         CREATE TABLE IF NOT EXISTS plan_script_verifications(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,source_manifest TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS plan_reactive_choreography(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,created_at REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS plan_actor_animation_exports(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,package_json TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_plan_reactive_choreography ON plan_reactive_choreography(user_id,plan_id,created_at);
         CREATE TABLE IF NOT EXISTS character_reconstruction_briefs(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,report_json TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS character_reconstruction_generations(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,brief_id TEXT NOT NULL,provider_task_id TEXT NOT NULL,model TEXT NOT NULL,status TEXT NOT NULL,generation_json TEXT NOT NULL,created_at REAL NOT NULL,updated_at REAL NOT NULL,UNIQUE(user_id,provider_task_id));
@@ -2301,3 +2303,41 @@ def get_plan_reactive_choreography(plan_id: str, user=Depends(current_user)):
     if not row:
         raise HTTPException(404, "No reactive choreography report exists for this plan.")
     return json.loads(row["report_json"])
+
+
+class ActorAnimationExportRequest(BaseModel):
+    reactive_report: dict = Field(...)
+    actor_tracks: dict = Field(...)
+    rig_profiles: dict = Field(default_factory=dict)
+
+
+@router.post("/pipeline/plans/{plan_id}/actor-animation-export", status_code=201)
+def create_actor_animation_export(plan_id: str, data: ActorAnimationExportRequest, user=Depends(current_user)):
+    """Persist a rig-aware actor animation package for an owned production plan."""
+    if not _account_plan_jobs(plan_id, user["id"]):
+        raise HTTPException(404, "Production plan not found for this account.")
+    try:
+        package = build_actor_animation_package(data.reactive_report, data.actor_tracks, data.rig_profiles)
+    except ActorAnimationError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    package["plan_id"] = plan_id
+    with db() as c:
+        c.execute(
+            "INSERT INTO plan_actor_animation_exports(id,user_id,plan_id,package_json,created_at) VALUES(?,?,?,?,?)",
+            (uuid.uuid4().hex, user["id"], plan_id, json.dumps(package), time.time()),
+        )
+    return package
+
+
+@router.get("/pipeline/plans/{plan_id}/actor-animation-export")
+def get_actor_animation_export(plan_id: str, user=Depends(current_user)):
+    if not _account_plan_jobs(plan_id, user["id"]):
+        raise HTTPException(404, "Production plan not found for this account.")
+    with db() as c:
+        row = c.execute(
+            "SELECT package_json FROM plan_actor_animation_exports WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+            (user["id"], plan_id),
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, "No actor animation export exists for this plan.")
+    return json.loads(row["package_json"])
