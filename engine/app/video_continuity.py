@@ -236,7 +236,9 @@ def merge_replacement_segment(source_video_url, replacement_video_url, segment_s
         )
         stream = json.loads(probe.stdout)["streams"][0]
         width, height = int(stream["width"]), int(stream["height"])
-        fps = str(stream.get("r_frame_rate") or "24/1")
+        fps = str(stream.get("avg_frame_rate") or stream.get("r_frame_rate") or "24/1")
+        if fps == "0/0":
+            fps = "24/1"
         merge_id = uuid.uuid4().hex
         folder = (MEDIA_ROOT / "repair_merged").resolve()
         folder.mkdir(parents=True, exist_ok=True)
