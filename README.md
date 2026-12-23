@@ -460,3 +460,5 @@ This milestone coordinates separate actor tracks and dialogue timing, but does n
 - Film render jobs are associated with the authenticated account in the platform queue. Use the authenticated platform render-status endpoint rather than exposing the legacy unauthenticated render status route in a multi-user client.
 
 - The Production Control Center now includes a Film Pipeline tab for plan readiness, dialogue generation, music-asset attachment, assembly submission and authenticated render-status polling.
+
+- The Film Pipeline tab can also submit a new scene brief directly to the orchestrator and display the returned plan ID, so the normal workflow does not require a manual API call to create a plan.
