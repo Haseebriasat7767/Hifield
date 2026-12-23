@@ -92,6 +92,28 @@ def _frame_metrics(image_path: Path) -> dict:
             "edge_centroid_thirds_distance": round(thirds_distance, 3)}
 
 
+def _estimate_global_translation(previous: Path, current: Path) -> dict:
+    """Estimate coarse whole-frame translation; actors and cuts can confound it."""
+    with Image.open(previous) as a, Image.open(current) as b:
+        first = a.convert("L").resize((64, 36))
+        second = b.convert("L").resize((64, 36))
+    best = (0, 0)
+    best_error = float("inf")
+    for dy in range(-3, 4):
+        for dx in range(-3, 4):
+            left, top = max(0, dx), max(0, dy)
+            right, bottom = min(64, 64 + dx), min(36, 36 + dy)
+            if right <= left or bottom <= top:
+                continue
+            a_crop = first.crop((left, top, right, bottom))
+            b_crop = second.crop((left-dx, top-dy, right-dx, bottom-dy))
+            error = ImageStat.Stat(ImageChops.difference(a_crop, b_crop)).mean[0]
+            if error < best_error:
+                best_error, best = error, (dx, dy)
+    return {"x": best[0], "y": best[1], "magnitude": round(math.hypot(*best), 2),
+            "match_error": round(best_error, 2)}
+
+
 def _temporal_metrics(samples: list[dict]) -> dict:
     if not samples:
         return {"luminance_stddev": 0, "max_luminance_step": 0, "flicker_score": 0,
@@ -101,11 +123,19 @@ def _temporal_metrics(samples: list[dict]) -> dict:
     abs_steps = [abs(x) for x in steps]
     alternating = sum(1 for a, b in zip(steps, steps[1:]) if a * b < 0 and abs(a) > 8 and abs(b) > 8)
     diffs = [float(x.get("frame_difference", 0)) for x in samples[1:]]
+    shifts = [x.get("global_translation", {}) for x in samples[1:]]
+    magnitudes = [float(x.get("magnitude", 0)) for x in shifts]
+    vectors = [(float(x.get("x", 0)), float(x.get("y", 0))) for x in shifts]
+    shift_changes = [math.hypot(vectors[i][0]-vectors[i-1][0], vectors[i][1]-vectors[i-1][1])
+                     for i in range(1, len(vectors))]
     return {"luminance_stddev": round(math.sqrt(sum((x-sum(values)/len(values))**2 for x in values)/len(values)), 2),
             "max_luminance_step": round(max(abs_steps, default=0), 2),
             "flicker_score": round(alternating / max(1, len(steps)-1), 3),
             "frame_difference_mean": round(sum(diffs)/len(diffs), 2) if diffs else 0,
-            "frame_difference_spikes": sum(1 for x in diffs if x > 35)}
+            "frame_difference_spikes": sum(1 for x in diffs if x > 35),
+            "estimated_global_translation_mean": round(sum(magnitudes)/len(magnitudes), 2) if magnitudes else 0,
+            "estimated_global_translation_max": round(max(magnitudes, default=0), 2),
+            "global_motion_jitter": round(math.sqrt(sum(x*x for x in shift_changes)/len(shift_changes)), 2) if shift_changes else 0}
 
 
 def _shot_findings(metadata: dict, samples: list[dict], temporal: dict) -> list[dict]:
@@ -139,6 +169,10 @@ def _shot_findings(metadata: dict, samples: list[dict], temporal: dict) -> list[
         findings.append({"severity": "warning", "code": "large_temporal_luminance_jump",
             "message": "A large brightness change occurs between sampled frames.",
             "recommendation": "Inspect the timestamp; this may be a lighting change, edit, flash or exposure discontinuity."})
+    if temporal["global_motion_jitter"] >= 3.5 and temporal["frame_difference_spikes"] > max(2, len(samples)//10):
+        findings.append({"severity": "warning", "code": "unstable_global_motion",
+            "message": "Coarse whole-frame translation estimates change abruptly across sampled frames.",
+            "recommendation": "Review for unwanted camera shake or unstable generated motion; intentional handheld movement may produce the same signal."})
     if temporal["frame_difference_spikes"] > max(2, len(samples)//8):
         findings.append({"severity": "warning", "code": "irregular_frame_change",
             "message": "Several sampled frame transitions have unusually large visual differences.",
@@ -170,6 +204,7 @@ def _extract_samples(path: Path, duration: float, ffmpeg: str, sample_dir: Path)
                 diff = ImageChops.difference(a.convert("L").resize((160, 90)), b.convert("L").resize((160, 90)))
                 difference = ImageStat.Stat(diff).mean[0]
         metrics["frame_difference"] = round(difference, 2)
+        metrics["global_translation"] = _estimate_global_translation(previous, frame_path) if previous else {"x": 0, "y": 0, "magnitude": 0, "match_error": 0}
         metrics["timestamp_seconds"] = round(min(index / rate, duration), 2)
         samples.append(metrics)
         previous = frame_path
