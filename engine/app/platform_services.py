@@ -139,6 +139,7 @@ class PlanMusicAsset(BaseModel):
     volume: float = Field(default=35, ge=0, le=150)
     fade_in: float = Field(default=0, ge=0, le=30)
     fade_out: float = Field(default=0, ge=0, le=30)
+    dialogue_ducking: bool = True
 
 class PlanMusicAssetBatch(BaseModel):
     assets: list[PlanMusicAsset] = Field(min_length=1, max_length=40)
