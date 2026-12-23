@@ -1852,8 +1852,7 @@ def _current_lip_sync_sources(plan_id: str, shot_id: str, dialogue_asset_id: str
         raise HTTPException(409, "No saved acting track is available for this dialogue take.")
     acting_track = json.loads(acting_row["acting_json"])
     manifest_payload = {"video_job_id":shot_job.get("id"),"video_url":(shot_job.get("result") or {}).get("video_url"),
-                        "dialogue_asset_id":dialogue_asset_id,"asset":asset,"acting_id":acting_track.get("acting_id"),
-                        "aligned_words":acting_track.get("aligned_words",[])}
+                        "dialogue_asset_id":dialogue_asset_id,"asset":asset,"acting_id":acting_track.get("acting_id")}
     manifest = hashlib.sha256(json.dumps(manifest_payload,sort_keys=True,separators=(",",":")).encode()).hexdigest()
     return shot_job,asset,acting_row["id"],acting_track,manifest
 
