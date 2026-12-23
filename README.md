@@ -438,3 +438,14 @@ This milestone coordinates separate actor tracks and dialogue timing, but does n
 - Monitor account-scoped queue counts at `GET /api/v1/platform/workers/queue`; inspect individual output at `GET /api/v1/platform/jobs/{job_id}`.
 - Configure worker polling, lease duration, retry limit, timeout, idle delay and log level with the `HIFIELD_WORKER_*` variables in `engine/.env.example`.
 - This first worker executes video shots only. Dialogue/music generation, automatic EDL assembly, continuity review, final film rendering and S3 asset upload are not yet automatically chained. Each generated video request is capped at 15 seconds. Run API and worker on the same host with the same SQLite database and generated-media directory; distributed multi-host operation needs shared storage and a distributed queue.
+
+
+### Automatic Film Assembly (plan-to-render)
+- The autonomous shot worker now carries the production plan's editorial sequence into each shot job, so the final assembler can restore the intended shot order and transitions.
+- Authenticated readiness endpoint: `GET /api/v1/platform/pipeline/plans/{plan_id}/readiness`. It reports expected/completed/missing/failed shots, queue states and ordered shot IDs.
+- Authenticated assembly endpoint: `POST /api/v1/platform/pipeline/plans/{plan_id}/assemble`. It builds a `HIFIELD_EDL_V1` from completed shot results, optionally adds supplied dialogue/music files on A1 with start times, volume and fades, then queues the existing FFmpeg renderer.
+- Request fields: `title`, optional `voice_assets` and `music_assets` arrays (each must reference a local `/media/` URL and may include `start`, `duration`, `volume`, `fade_in`, `fade_out`), output `width`/`height`/`fps`, and `render` (default true). Supported profiles are 720p/1080p at 24/25/30 fps.
+- Assembly is account-scoped and refuses to proceed while any expected shot is not successfully generated. It follows the model-authored assembly sequence, falling back to shot-plan order only if an entry is absent.
+- The response returns the EDL plus render job ID/status endpoint. Poll `GET /api/v1/render/{job_id}` for completion; successful output is available at the returned `output_url`.
+- Audio is never fabricated: dialogue and music are included only when generated or uploaded local assets are supplied. The assembly engine does not yet synthesize dialogue/music automatically from the plan. It also does not automatically run the continuity supervisor or grant final-release approval; keep those as review gates.
+- Tests for ordering, readiness, missing-shot blocking, audio timing and local-media validation are in `engine/tests/test_film_assembly.py`. Execute from `engine/` with `python -m unittest discover -s tests`.
