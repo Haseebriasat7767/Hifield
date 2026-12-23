@@ -43,6 +43,10 @@ class PlatformFoundationTests(unittest.TestCase):
             self.assertIn("plan_repair_tasks", names)
             self.assertIn("plan_dialogue_animations", names)
             self.assertIn("plan_dialogue_acting", names)
+            self.assertIn("plan_audio_visual_sync", names)
+            with sqlite3.connect(database) as conn:
+                columns = {row[1] for row in conn.execute("PRAGMA table_info(plan_audio_visual_sync)")}
+            self.assertTrue({"status", "approved_by", "approval_note"}.issubset(columns))
 
     def test_retry_policy_is_limited_to_transient_statuses(self):
         self.assertTrue(retryable_status(429))
