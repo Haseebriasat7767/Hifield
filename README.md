@@ -2,6 +2,13 @@
 
 Hifield is being built as an independent creative-production platform. Hifield owns the project workflow, creative orchestration, structured story data, continuity rules, production state and media pipeline. Model providers are adapters behind the engine rather than the product itself.
 
+## Semantic Film Understanding
+- New authenticated `POST /api/v1/platform/pipeline/plans/{plan_id}/semantic-review` and `GET .../semantic-review` endpoints analyze completed shots using the configured vision-language model.
+- Extracts one representative midpoint frame per shot (maximum 20 shots per review) and reports visible subjects/action, composition, lighting/color, visual tone, possible story function, planned-metadata alignment, readability and concerns.
+- Results are grouped by scene, persisted per user/plan and marked stale when the source-media manifest changes. The Film Pipeline Console shows representative frames and per-shot findings.
+- Requires FFmpeg/ffprobe, Pillow, a configured `HIFIELD_API_KEY`, and a vision-capable `HIFIELD_VISION_MODEL`.
+- Limitations: a single still per shot cannot establish motion, full scene events or performance arcs; visual tone/story function are model interpretations; scores are advisory; no footage or EDL is modified. A review failure on one shot is reported without hiding successful analyses.
+
 ## AI Director — Dialogue-aware Final Cut
 - New authenticated `POST /api/v1/platform/pipeline/plans/{plan_id}/final-cut-review` endpoint builds an advisory editorial report from the latest source-matched director review and saved dialogue assets.
 - Groups shots by scene, classifies broad story beats from shot-plan metadata, checks dialogue asset overlap against shot timing, and proposes hold / review-trim / review-extend decisions with conservative trim suggestions.
