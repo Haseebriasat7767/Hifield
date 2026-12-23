@@ -14,6 +14,9 @@ class RenderClip(BaseModel):
     trimOut: float = Field(default=0, ge=0, le=1800)
     volume: float = Field(default=100, ge=0, le=150)
     subtitle: str = Field(default="", max_length=2000)
+    transition: Literal["cut", "cross-dissolve", "fade-through-black", "dip-to-white"] = "cut"
+    fadeIn: float = Field(default=0, ge=0, le=30)
+    fadeOut: float = Field(default=0, ge=0, le=30)
 
     @field_validator("trimIn", "trimOut")
     @classmethod
