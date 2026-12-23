@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from fastapi import HTTPException
 from app import platform_services
+from app.audio_alignment import AudioAlignmentError
 from app.platform_services import (
     DialogueCorrectionApproval,
     DialogueCorrectionRequest,
@@ -96,7 +97,7 @@ class DialogueCorrectionApiTests(unittest.TestCase):
         }
         with patch("app.audio.generate_speech", return_value=generated), patch(
             "app.audio_alignment.build_audio_aligned_animation",
-            side_effect=platform_services.HTTPException(503, "transcription unavailable"),
+            side_effect=AudioAlignmentError("transcription unavailable"),
         ):
             result = create_plan_dialogue_correction(
                 "plan-1", DialogueCorrectionRequest(text="New line.", character="Maya"), self.user
