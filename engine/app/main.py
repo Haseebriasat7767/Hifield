@@ -5,7 +5,7 @@ import json
 import uuid
 from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
-from .platform_services import router as platform_router, init_platform
+from .platform_services import router as platform_router, init_platform, record_usage_event
 from .video_adapters import submit_kling_omni_repair
 from .schemas import StoryPackageRequest, StudioTaskRequest, GenerationResult, ImageGenerationRequest
 from .media import generate_image, MediaProviderError
@@ -142,7 +142,9 @@ def create_image(request: ImageGenerationRequest):
 @app.post("/api/v1/media/videos")
 def create_video(request: VideoGenerationRequest):
     try:
-        return submit_video_job(request.model_dump())
+        result = submit_video_job(request.model_dump())
+        record_usage_event(None, "video_generation", "replicate", settings.video_model or "configured-video-model", request.duration_seconds, "seconds", {"aspect_ratio": request.aspect_ratio, "job_id": result.get("job_id")})
+        return result
     except EngineConfigurationError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except VideoProviderError as exc:
