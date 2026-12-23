@@ -27,6 +27,7 @@ export default function FilmPipelineConsole({request,apiBase}){
   const [directorApprovalNote,setDirectorApprovalNote]=useState("");
   const [directorCuts,setDirectorCuts]=useState([]);
   const [finalCutReport,setFinalCutReport]=useState(null);
+  const [semanticReview,setSemanticReview]=useState(null);
   const [repairTasks,setRepairTasks]=useState([]);
   const [repairApprovalNote,setRepairApprovalNote]=useState("");
   const [ackRepairFlags,setAckRepairFlags]=useState(false);
@@ -95,6 +96,12 @@ export default function FilmPipelineConsole({request,apiBase}){
       }else if(action==="approveDirector"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/director-review/approve",{method:"POST",body:JSON.stringify({note:directorApprovalNote})});
         setDirectorReview({...directorReview,status:data.status});setDirectorApprovalNote("");setNotice("Director review approved. Export is unlocked if the other release gates are current.");
+      }else if(action==="semanticReview"){
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/semantic-review",{method:"POST"});
+        setSemanticReview(data);setNotice("Sampled visual understanding completed. Review shot findings against the footage.");
+      }else if(action==="loadSemanticReview"){
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/semantic-review");
+        setSemanticReview(data);setNotice("Saved semantic film review loaded.");
       }else if(action==="finalCut"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/final-cut-review",{method:"POST"});
         setFinalCutReport(data);setNotice("Dialogue-aware final-cut recommendations are ready. Review them before changing the timeline.");
@@ -228,6 +235,25 @@ export default function FilmPipelineConsole({request,apiBase}){
     </div>
     <div className="panel pcc-panel">
       <div className="panel pcc-panel">
+      <div className="eyebrow">SEMANTIC FILM UNDERSTANDING</div><h3>Visual story intelligence</h3>
+      <p className="story-note">Inspect one representative midpoint frame per shot. The configured vision model describes visible subjects, action, composition, visual tone and alignment with the planned shot.</p>
+      <div className="pcc-pipeline-actions"><button className="primary-button" disabled={busy||!planId.trim()} onClick={()=>run("semanticReview")}>Analyze actual footage</button><button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("loadSemanticReview")}>Load latest analysis</button></div>
+      {semanticReview&&<>
+        <p className="story-note">Status: {semanticReview.status} · {semanticReview.shots_analyzed}/{semanticReview.shots_requested} shots analyzed · {semanticReview.scenes_analyzed} scenes · {semanticReview.film_concerns?.length||0} concerns</p>
+        {semanticReview.shot_analyses?.map((item,i)=><div className="pcc-status" key={item.shot_id||i}>
+          <b>{item.shot_id||"Shot"} · {item.scene_id||"Scene"} · {item.status}</b>
+          {item.frame_url&&<img alt={"Representative frame "+item.shot_id} loading="lazy" style={{width:"100%",maxHeight:220,objectFit:"contain",borderRadius:10,marginTop:8}} src={apiBase+item.frame_url}/>}
+          {item.error?<p className="story-note">{item.error}</p>:<>
+            <p className="story-note">Visible action: {item.visible_action}</p><p className="story-note">Subjects: {(item.visible_subjects||[]).join(", ")||"Not confidently identified"}</p>
+            <p className="story-note">Tone: {item.visual_tone} · Story function: {item.possible_story_function}</p>
+            <p className="story-note">Metadata alignment: {item.metadata_alignment}/100 · Readability: {item.readability}/100</p>
+            <p className="story-note">Composition: {item.composition}</p>
+            {(item.concerns||[]).map((x,j)=><p className="story-note" key={j}>Concern: {x}</p>)}
+            <p className="story-note">Uncertainty: {item.uncertainty}</p>
+          </>}
+        </div>)}
+        {semanticReview.limitations?.map((x,i)=><p className="story-note" key={"semantic-limit-"+i}>{x}</p>)}
+      </>}
       <div className="eyebrow">AI DIRECTOR · FINAL CUT</div><h3>Dialogue-aware editorial decisions</h3>
       <p className="story-note">Analyze scene beats, shot pacing and saved dialogue timing. Hifield proposes holds, trims or extensions but never changes the approved edit automatically.</p>
       <button className="primary-button" disabled={busy||!planId.trim()} onClick={()=>run("finalCut")}>Analyze final cut</button>
