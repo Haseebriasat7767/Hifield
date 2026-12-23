@@ -120,7 +120,7 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation, interact
         const rot=motion.root_rotation_y_up||[0,0,0];modelRoot.rotation.set(Number(rot[0]||0),Number(rot[1]||0),Number(rot[2]||0));
         Object.entries(motion.bone_rotation_euler_y_up||{}).forEach(([name,angles])=>{const bone=bones[name];if(bone&&Array.isArray(angles)&&angles.length===3)bone.rotation.set(Number(angles[0]),Number(angles[1]),Number(angles[2]));});
       }
-      const faceTrack=(facialAnimation?.character_name===actor.character_name?facialAnimation:null)||asset?.facialAnimation;
+      const faceTrack=((facialAnimation?.character_name||"").toLowerCase()===(actor.character_name||"").toLowerCase()?facialAnimation:null)||asset?.facialAnimation;
       const faceFrames=faceTrack?.keyframes||[];if(faceFrames.length&&morphMeshes.length){let face=faceFrames[0];for(const candidate of faceFrames){if(Number(candidate.time_seconds||0)<=time)face=candidate;else break;}
         const channels=face.facial_channels||face.shape_keys||face.channels||face.blendshapes||{};
         const aliases={
