@@ -72,7 +72,7 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation, interact
         const marker=new THREE.Mesh(new THREE.SphereGeometry(0.055,10,8),new THREE.MeshBasicMaterial({color:markerIndex%2?"#ffe39a":"#ff8b6b"}));
         marker.visible=false;scene.add(marker);interactionMarkers[key]=marker;
       });
-      return {group,fallback,actor,index,asset,modelRoot:null,basePosition:new THREE.Vector3(),bones:{},morphMeshes:[],interactionMarkers,status:asset?"Loading GLB":"Procedural stand-in"};
+      return {group,fallback,actor,index,asset,modelRoot:null,basePosition:new THREE.Vector3(),bones:{},morphMeshes:[],gazeObjects:{},interactionMarkers,status:asset?"Loading GLB":"Procedural stand-in"};
     });
     let disposed=false,raf=0;
     actorGroups.forEach(record=>{
@@ -84,6 +84,10 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation, interact
         root.traverse(object=>{
           if(object.isSkinnedMesh||object.isMesh){object.castShadow=true;object.receiveShadow=true;if(object.morphTargetDictionary)record.morphMeshes.push(object);}
           if(object.isBone)record.bones[object.name]=object;
+          if(object.name==="Hifield_Iris_L"||object.name==="Hifield_Iris_R"){
+            const side=object.name.endsWith("_L")?"L":"R";
+            record.gazeObjects[side]={object,basePosition:object.position.clone()};
+          }
         });
         record.modelRoot=root;record.basePosition.copy(root.position);record.fallback.visible=false;record.group.add(root);record.status="Rigged GLB · "+Object.keys(record.bones).length+" bones";
         if(!disposed)setRuntime(current=>({...current,[record.actor.character_name]:record.status+" · "+record.morphMeshes.reduce((n,m)=>n+Object.keys(m.morphTargetDictionary||{}).length,0)+" morphs"}));
@@ -98,7 +102,7 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation, interact
 
   useEffect(()=>{
     const host=mountRef.current,groups=host?.__hifieldActors||[];
-    groups.forEach(({group,actor,index,asset,modelRoot,basePosition,bones,morphMeshes,interactionMarkers})=>{
+    groups.forEach(({group,actor,index,asset,modelRoot,basePosition,bones,morphMeshes,gazeObjects,interactionMarkers})=>{
       const frames=actor.keyframes||[];let frame=frames[0]||{};
       for(const candidate of frames){if(Number(candidate.time_seconds||0)<=time)frame=candidate;else break;}
       const pos=frame.stage_position||actor.initial_stage_position||{x:index?1.1:-1.1,z:0};group.position.set(Number(pos.x||0),0,Number(pos.z||0));
@@ -148,6 +152,12 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation, interact
           if(channels[key]!==undefined)mesh.morphTargetInfluences[index]=THREE.MathUtils.clamp(Number(channels[key]),0,1);
           else if(channels[name]!==undefined)mesh.morphTargetInfluences[index]=THREE.MathUtils.clamp(Number(channels[name]),0,1);
         }));
+        const gaze=face.body_channels||face.gaze||{};
+        Object.values(gazeObjects||{}).forEach(({object,basePosition})=>{
+          const gx=THREE.MathUtils.clamp(Number(gaze.gaze_x)||0,-1,1);
+          const gy=THREE.MathUtils.clamp(Number(gaze.gaze_y)||0,-1,1);
+          object.position.set(basePosition.x+gx*0.035,basePosition.y+gy*0.035,basePosition.z);
+        });
       }
     });
     const director=host?.__hifieldCamera;if(!director)return;
