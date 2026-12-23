@@ -29,6 +29,9 @@ export default function FilmPipelineConsole({request,apiBase}){
   const [finalCutReport,setFinalCutReport]=useState(null);
   const [semanticReview,setSemanticReview]=useState(null);
   const [storyIntelligence,setStoryIntelligence]=useState(null);
+  const [screenplayText,setScreenplayText]=useState("");
+  const [scriptSceneRequirements,setScriptSceneRequirements]=useState("[]");
+  const [scriptVerification,setScriptVerification]=useState(null);
   const [repairTasks,setRepairTasks]=useState([]);
   const [repairApprovalNote,setRepairApprovalNote]=useState("");
   const [ackRepairFlags,setAckRepairFlags]=useState(false);
@@ -109,6 +112,15 @@ export default function FilmPipelineConsole({request,apiBase}){
       }else if(action==="loadStoryIntelligence"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/story-intelligence");
         setStoryIntelligence(data);setNotice("Saved story intelligence report loaded.");
+      }else if(action==="scriptVerification"){
+        const sceneRequirements=JSON.parse(scriptSceneRequirements||"[]");
+        if(!Array.isArray(sceneRequirements))throw new Error("Scene requirements must be a JSON array.");
+        if(!screenplayText.trim()&&!sceneRequirements.length)throw new Error("Paste the screenplay or provide scene requirements.");
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/script-verification",{method:"POST",body:JSON.stringify({screenplay_text:screenplayText,scene_requirements:sceneRequirements,include_audio_transcription:true})});
+        setScriptVerification(data);setNotice("Script-to-film verification completed. Review visual evidence, dialogue checks and replacement briefs.");
+      }else if(action==="loadScriptVerification"){
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/script-verification");
+        setScriptVerification(data);setNotice("Saved script-to-film verification loaded.");
       }else if(action==="finalCut"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/final-cut-review",{method:"POST"});
         setFinalCutReport(data);setNotice("Dialogue-aware final-cut recommendations are ready. Review them before changing the timeline.");
@@ -274,6 +286,21 @@ export default function FilmPipelineConsole({request,apiBase}){
         <div className="pcc-status"><b>SCENE FLOW</b>{storyIntelligence.scene_flow?.map(scene=><div key={scene.scene_id}><p className="story-note"><b>{scene.order+1}. {scene.scene_id}</b> · {scene.duration_seconds}s · {scene.shot_ids.length} shots · {scene.distinct_beat_count} beat types</p><p className="story-note">Beats: {scene.beat_sequence.join(" → ")}</p><p className="story-note">Visual tone: {scene.visual_tone_sequence.join(" → ")||"No visual tone evidence"}</p><p className="story-note">{scene.editorial_question}</p></div>)}</div>
         <div className="pcc-status"><b>STORY-FLOW REVIEW QUESTIONS</b>{storyIntelligence.findings?.length?storyIntelligence.findings.map((item,i)=><div key={item.code+"-"+i}><p className="story-note"><b>{item.severity.toUpperCase()} · {item.title}</b></p><p className="story-note">{item.detail}</p><p className="story-note">Recommendation: {item.recommendation}</p><p className="story-note">Affected scenes: {(item.scene_ids||[]).join(", ")||"Film-wide"} · shots: {(item.shot_ids||[]).join(", ")||"—"}</p></div>):<p className="story-note">No heuristic story-flow concerns were raised. Human review is still recommended.</p>}</div>
         {storyIntelligence.limitations?.map((item,i)=><p className="story-note" key={"story-limit-"+i}>{item}</p>)}
+      </>}
+    </div>
+    <div className="panel pcc-panel">
+      <div className="eyebrow">INTELLIGENT SCRIPT-TO-FILM VERIFICATION</div><h3>Screenplay fidelity & performance audit</h3>
+      <p className="story-note">Compare your original screenplay and scene requirements with sampled generated footage. Provide scene requirements as a JSON array; each item may include scene_id, description, required_actions, required_characters, character_intentions, expected_dialogue, and shot_requirements (shot_id-specific overrides). Dialogue is checked against speech transcribed from each shot when audio is available.</p>
+      <label className="pcc-pipeline-label">ORIGINAL SCREENPLAY<textarea rows="7" value={screenplayText} onChange={e=>setScreenplayText(e.target.value)} placeholder="Paste the original screenplay or the relevant film draft here…"/></label>
+      <label className="pcc-pipeline-label">SCENE REQUIREMENTS JSON<textarea rows="8" value={scriptSceneRequirements} onChange={e=>setScriptSceneRequirements(e.target.value)} placeholder={'[{"scene_id":"scene-1","description":"…","required_actions":["…"],"required_characters":["…"],"character_intentions":{"Maya":"…"},"expected_dialogue":[{"character":"Maya","text":"…"}],"shot_requirements":[{"shot_id":"scene-1-SH01","required_actions":["…"]}]}]'}/></label>
+      <div className="pcc-pipeline-actions"><button className="primary-button" disabled={busy||!planId.trim()} onClick={()=>run("scriptVerification")}>Verify screenplay against footage</button><button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("loadScriptVerification")}>Load verification</button></div>
+      {scriptVerification&&<>
+        <p className="story-note">Status: {scriptVerification.status} · {scriptVerification.shots_reviewed} shots · {scriptVerification.findings_count} review findings · {scriptVerification.targeted_replacement_shots?.length||0} replacement briefs</p>
+        <p className="story-note">{scriptVerification.summary}</p>
+        <div className="pcc-status"><b>VERIFICATION FINDINGS</b>{scriptVerification.findings?.length?scriptVerification.findings.map((item,i)=><div key={item.code+"-"+item.shot_id+"-"+i}><p className="story-note"><b>{item.severity.toUpperCase()} · {item.code.replaceAll("_"," ")}</b> · {item.shot_id} · {item.character||""}</p><p className="story-note">{item.detail}</p><p className="story-note">Recommendation: {item.recommendation}</p></div>):<p className="story-note">No gaps were raised by the sampled verification. This is not proof of complete script fidelity.</p>}</div>
+        <div className="pcc-status"><b>SHOT-BY-SHOT VERIFICATION</b>{scriptVerification.shot_verifications?.map(item=><div key={item.shot_id}><p className="story-note"><b>{item.shot_id}</b> · {item.scene_id}</p><p className="story-note">Action: {item.visual_verification?.action_status||"unknown"} · Intention: {item.visual_verification?.intention_alignment||"unknown"} · Story deviation: {item.visual_verification?.story_deviation||"unknown"} · Confidence: {item.visual_verification?.confidence??0}%</p><p className="story-note">Visual evidence: {item.visual_verification?.action_evidence||item.visual_verification?.error||"Unavailable"}</p><p className="story-note">Dialogue: {item.dialogue_verification?.status||"not checked"} · {item.dialogue_verification?.transcript||item.dialogue_verification?.note||"No dialogue transcript"}</p><p className="story-note">Uncertainty: {item.visual_verification?.uncertainty||"—"}</p></div>)}</div>
+        <div className="pcc-status"><b>TARGETED REPLACEMENT SHOT BRIEFS</b>{scriptVerification.targeted_replacement_shots?.length?scriptVerification.targeted_replacement_shots.map((item,i)=><div key={item.shot_id+"-"+i}><p className="story-note"><b>{item.priority.toUpperCase()} · {item.shot_id}</b> · {item.scene_id}</p><p className="story-note">Reason: {item.reason}</p><p className="story-note">Replacement direction: {item.replacement_direction}</p><p className="story-note">Human approval required; source footage is unchanged.</p></div>):<p className="story-note">No replacement brief was generated.</p>}</div>
+        {scriptVerification.limitations?.map((item,i)=><p className="story-note" key={"script-limit-"+i}>{item}</p>)}
       </>}
     </div>
       <div className="eyebrow">AI DIRECTOR · FINAL CUT</div><h3>Dialogue-aware editorial decisions</h3>
