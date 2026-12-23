@@ -10,6 +10,7 @@ from .provider_gateway import describe_routes
 from .orchestrator import build_orchestration_plan, build_shot_job_payloads
 from .film_assembly import inspect_plan_jobs, build_plan_edl
 from .render import submit_render, get_render_status, RenderError
+from .quality_supervisor import inspect_plan_quality, QualityReviewError
 
 router = APIRouter(prefix="/api/v1/platform", tags=["platform"])
 DB = Path(__file__).resolve().parent.parent / "generated" / "platform.sqlite3"
@@ -33,6 +34,7 @@ def init_platform():
         CREATE TABLE IF NOT EXISTS plan_identity_refs(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,profile_json TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_plan_identity_refs ON plan_identity_refs(user_id,plan_id);
         CREATE TABLE IF NOT EXISTS plan_continuity_reviews(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL,updated_at REAL NOT NULL,approved_by TEXT,approval_note TEXT);
+        CREATE TABLE IF NOT EXISTS plan_quality_reviews(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL,updated_at REAL NOT NULL,approved_by TEXT,approval_note TEXT);
         """)
 
 def _hash_password(password: str, salt: bytes | None = None) -> str:
@@ -146,6 +148,9 @@ class PlanMusicAssetBatch(BaseModel):
 
 class ContinuityApproval(BaseModel):
     acknowledge_flags: bool = False
+    note: str = Field(min_length=8, max_length=1000)
+
+class QualityReviewApproval(BaseModel):
     note: str = Field(min_length=8, max_length=1000)
 
 class PlanAssemblyRequest(BaseModel):
@@ -557,6 +562,51 @@ def approve_plan_continuity_review(plan_id: str, data: ContinuityApproval, user=
     return {"plan_id": plan_id, "review_id": row["id"], "status": "approved"}
 
 
+@router.post("/pipeline/plans/{plan_id}/quality-review", status_code=201)
+def run_plan_quality_review(plan_id: str, user=Depends(current_user)):
+    jobs = _account_plan_jobs(plan_id, user["id"])
+    if not jobs:
+        raise HTTPException(404, "Production plan not found for this account.")
+    try:
+        report = inspect_plan_quality(plan_id, jobs)
+    except QualityReviewError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    now = time.time()
+    with db() as c:
+        c.execute("INSERT INTO plan_quality_reviews(id,user_id,plan_id,report_json,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                  (report["review_id"], user["id"], plan_id, json.dumps(report), report["status"], now, now))
+    return report
+
+
+@router.get("/pipeline/plans/{plan_id}/quality-review")
+def get_plan_quality_review(plan_id: str, user=Depends(current_user)):
+    with db() as c:
+        row = c.execute("SELECT report_json,status FROM plan_quality_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                        (user["id"], plan_id)).fetchone()
+    if not row:
+        raise HTTPException(404, "No visual quality review exists for this plan.")
+    report = json.loads(row["report_json"])
+    report["status"] = row["status"]
+    return report
+
+
+@router.post("/pipeline/plans/{plan_id}/quality-review/approve")
+def approve_plan_quality_review(plan_id: str, data: QualityReviewApproval, user=Depends(current_user)):
+    with db() as c:
+        row = c.execute("SELECT id,report_json,status FROM plan_quality_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                        (user["id"], plan_id)).fetchone()
+        if not row:
+            raise HTTPException(404, "Run a visual quality review before approval.")
+        if row["status"] == "blocked":
+            raise HTTPException(409, "Critical visual defects must be repaired and reviewed again; this report cannot be approved.")
+        if row["status"] != "awaiting_human_approval":
+            raise HTTPException(409, "This quality review is not awaiting approval.")
+        now = time.time()
+        c.execute("UPDATE plan_quality_reviews SET status='approved',updated_at=?,approved_by=?,approval_note=? WHERE id=?",
+                  (now, user["id"], data.note, row["id"]))
+    return {"plan_id": plan_id, "review_id": row["id"], "status": "approved"}
+
+
 @router.post("/pipeline/plans/{plan_id}/assemble", status_code=202)
 def assemble_production_plan(plan_id: str, data: PlanAssemblyRequest, user=Depends(current_user)):
     jobs = _account_plan_jobs(plan_id, user["id"])
@@ -567,6 +617,11 @@ def assemble_production_plan(plan_id: str, data: PlanAssemblyRequest, user=Depen
                              (user["id"], plan_id)).fetchone()
     if not approval or approval["status"] != "approved":
         raise HTTPException(409, "A completed continuity scan and explicit human approval are required before film assembly.")
+    with db() as c:
+        quality = c.execute("SELECT status FROM plan_quality_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                            (user["id"], plan_id)).fetchone()
+    if not quality or quality["status"] != "approved":
+        raise HTTPException(409, "A visual quality review and explicit human approval are required before film assembly.")
     try:
         with db() as c:
             saved_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='dialogue' ORDER BY created_at", (user["id"], plan_id)).fetchall()
