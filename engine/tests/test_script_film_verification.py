@@ -35,6 +35,14 @@ class ScriptFilmVerificationTests(unittest.TestCase):
         r=build_script_verification_report(self.director,self.semantic,"Script.",self.scenes,
             visual_analyzer=self.analyzer,transcriber=lambda _:{"text":"I never found that.","language":"en"})
         self.assertIn("dialogue_deviation",[x["code"] for x in r["findings"]])
+    def test_saved_dialogue_audio_is_transcribed_against_script_text(self):
+        scenes=[{"scene_id":"scene1","shot_requirements":[{"shot_id":"s1",
+            "expected_dialogue":[{"character":"Maya","text":"I finally found it."}]}]}]
+        r=build_script_verification_report(self.director,self.semantic,"Script.",scenes,
+            visual_analyzer=self.analyzer,
+            asset_transcriber=lambda url:{"text":"I never found that.","language":"en"})
+        self.assertEqual(r["shot_verifications"][0]["dialogue_verification"]["status"],"mismatch")
+        self.assertIn("dialogue_deviation",[x["code"] for x in r["findings"]])
     def test_missing_transcript_is_unverified_not_pass(self):
         result=_dialogue_check([{"character":"Maya","text":"Hello"}],None,"No audio stream")
         self.assertEqual(result["status"],"unverified")
