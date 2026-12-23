@@ -1731,23 +1731,28 @@ def generate_character_3d(brief_id: str, data: CharacterGenerationRequest, user=
     refs = brief.get("references") or []
     if not refs:
         raise HTTPException(422, "The reconstruction brief has no reference images.")
-    primary = next((item for item in refs if item.get("is_primary")), refs[0])
-    image_url = str(primary.get("image_url") or "")
-    if image_url.startswith("/media/"):
-        if not settings.public_base_url.startswith("https://"):
-            raise HTTPException(422, "Local reference images require HIFIELD_PUBLIC_BASE_URL to be a public HTTPS origin.")
-        image_url = settings.public_base_url + image_url
+    # Front view is first, followed by up to three additional distinct angles.
+    ordered_refs = sorted(refs, key=lambda item: (0 if item.get("view") == "front" else 1, 0 if item.get("is_primary") else 1))
+    selected_refs = ordered_refs[:4]
+    image_urls = []
+    for item in selected_refs:
+        url = str(item.get("image_url") or "")
+        if url.startswith("/media/"):
+            if not settings.public_base_url.startswith("https://"):
+                raise HTTPException(422, "Local reference images require HIFIELD_PUBLIC_BASE_URL to be a public HTTPS origin.")
+            url = settings.public_base_url + url
+        if not url.startswith("https://"):
+            raise HTTPException(422, "Every provider reference must resolve to a public HTTPS image URL.")
+        image_urls.append(url)
     traits = brief.get("identity_locks") or {}
     trait_text = "; ".join(f"{key}: {value}" for key, value in list(traits.items())[:12])
     texture_prompt = f"{brief.get('character_name', 'Character')}; {brief.get('style', 'cinematic_stylized')}. Preserve the reference face, hairstyle, costume and palette. {trait_text}"[:800]
+    use_multi = bool(data.multi_view and len(image_urls) >= 2)
     try:
-        submitted = submit_image_to_3d(
-            image_url,
-            ai_model=data.ai_model,
-            texture_model=data.texture_model,
-            pose_mode=data.pose_mode,
-            texture_prompt=texture_prompt,
-        )
+        if use_multi:
+            submitted = submit_multi_image_to_3d(image_urls, ai_model=data.ai_model or "meshy-7.5", texture_model=data.texture_model or "meshy-7", texture_prompt=texture_prompt)
+        else:
+            submitted = submit_image_to_3d(image_urls[0], ai_model=data.ai_model, texture_model=data.texture_model, pose_mode=data.pose_mode, texture_prompt=texture_prompt)
     except MeshyError as exc:
         raise HTTPException(502 if "HTTP" in str(exc) or "request failed" in str(exc) else 503, str(exc)) from exc
     generation_id = uuid.uuid4().hex
@@ -1760,7 +1765,9 @@ def generate_character_3d(brief_id: str, data: CharacterGenerationRequest, user=
         "asset_url": None,
         "thumbnail_url": None,
         "provider": "meshy",
-        "note": "Mesh generation submitted. Rigging, facial controls and animation retargeting are separate pipeline stages.",
+        "generation_mode": submitted.get("generation_mode", "single_image"),
+        "reference_image_count": len(image_urls) if use_multi else 1,
+        "note": "Multi-view geometry is fused from supplied views when two or more references are available. Rigging is a separate, billable stage requiring explicit approval.",
     }
     now = time.time()
     with db() as c:
