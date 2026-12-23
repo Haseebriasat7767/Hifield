@@ -472,3 +472,14 @@ This milestone coordinates separate actor tracks and dialogue timing, but does n
 - The Production Control Center now includes a Film Pipeline tab for plan readiness, dialogue generation, music-asset attachment, assembly submission and authenticated render-status polling.
 
 - The Film Pipeline tab can also submit a new scene brief directly to the orchestrator and display the returned plan ID, so the normal workflow does not require a manual API call to create a plan.
+
+
+## Generative music and sound effects
+
+Hifield's Film Pipeline Console can generate plan-scoped original audio:
+- **Music:** Stability AI Stable Audio 3.0 text-to-audio, instrumental prompt mode, asynchronous provider polling and local media persistence.
+- **Sound effects / Foley:** ElevenLabs Sound Effects v3, with duration and loop controls.
+- Generated MP3/WAV assets are measured with FFprobe when available, usage-metered, saved to the production plan, previewable in the UI, and passed into the film EDL audio track at their configured start/volume/fades.
+- Configure `HIFIELD_STABILITY_API_KEY` and/or `HIFIELD_ELEVENLABS_API_KEY` in the engine environment. Keep credentials server-side. Music requests are limited to 1–180 seconds in this initial UI; SFX to 0.5–30 seconds.
+- The Stability generation endpoint is asynchronous and the current HTTP route polls synchronously with a configurable timeout. For production-scale concurrency, move this work to the durable job queue and expose job status instead of holding an API request open.
+- The adapters are provider integrations, not proprietary Hifield audio foundation models. Live generation requires valid provider credentials and was not exercised by CI.
