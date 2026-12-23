@@ -105,7 +105,8 @@ def build_lip_sync_correction_plan(report: dict[str, Any], acting_track: dict[st
     visible = int(report.get("face_visible_samples", 0) or 0)
     score = report.get("score")
     closed_ratio = float(report.get("closed_mouth_during_speech_ratio", 0) or 0)
-    if report.get("status") == "insufficient_evidence" or visible < 3:
+    insufficient_visual_evidence = report.get("status") == "insufficient_evidence" or visible < 3
+    if insufficient_visual_evidence:
         actions.append({
             "action": "replacement_shot_review", "priority": "high",
             "reason": "The intended face is not sufficiently visible to support a safe timing correction.",
@@ -119,7 +120,9 @@ def build_lip_sync_correction_plan(report: dict[str, Any], acting_track: dict[st
             "recommendation": "Regenerate the facial/viseme performance from the saved audio word and estimated phoneme timeline, then inspect it on the actual character rig.",
             "automatic_edit": False,
         })
-    if manual_offset_seconds is None:
+    if insufficient_visual_evidence:
+        preview = None
+    elif manual_offset_seconds is None:
         actions.append({
             "action": "director_confirmed_retime", "priority": "medium",
             "reason": "Sparse visual samples do not support a reliable automatic offset estimate.",
