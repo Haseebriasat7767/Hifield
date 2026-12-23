@@ -133,7 +133,10 @@ def reconstruct_facial_performance(acting_track: dict[str, Any], transition_seco
         gain = 1.0
     # Profile can suppress channels the target rig does not support, but does not
     # fabricate rig compatibility. Actual morph discovery happens in Stage/Blender.
-    disabled = set(profile.get("disabled_channels", [])) if isinstance(profile.get("disabled_channels", []), list) else set()
+    disabled_values = profile.get("disabled_channels", [])
+    if not isinstance(disabled_values, list) or any(not isinstance(item, str) for item in disabled_values):
+        raise ValueError("disabled_channels must be a list of channel names.")
+    disabled = set(disabled_values)
     if len(disabled) > 40:
         raise ValueError("Too many disabled facial channels.")
     fps = int(acting_track.get("fps", 24))
@@ -178,7 +181,6 @@ def reconstruct_facial_performance(acting_track: dict[str, Any], transition_seco
         for key in list(merged):
             merged[key] = round(_clamp(merged[key]), 4)
         previous = dict(merged)
-        source["facial_channels"] if False else None
         frame = {
             "frame": int(source.get("frame", index)), "time_seconds": round(seconds, 4),
             "facial_channels": merged,
