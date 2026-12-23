@@ -285,9 +285,10 @@ def build_script_verification_report(
                 "scene_id": scene_id, "detail": "Transcribed shot audio differs from the expected dialogue text.",
                 "recommendation": "Check the source audio and edit. Re-record or replace only the affected dialogue/shot if the transcript mismatch is confirmed."})
         replacement = visual_result.get("targeted_replacement", "")
-        if replacement and (action_status in {"partial", "not_evident"} or visual_result.get("story_deviation") in {"possible", "clear"} or visual_result.get("intention_alignment") in {"partly_aligned", "conflict"}):
-            replacements.append({"shot_id": sid, "scene_id": scene_id, "priority": "high" if action_status == "not_evident" or visual_result.get("story_deviation") == "clear" else "normal",
-                "reason": visual_result.get("deviation_detail") or visual_result.get("action_evidence") or visual_result.get("intention_evidence", ""),
+        character_gap = any(isinstance(check, dict) and check.get("status") == "not_evident" for check in visual_result.get("character_checks", []))
+        if replacement and (action_status in {"partial", "not_evident"} or character_gap or visual_result.get("story_deviation") in {"possible", "clear"} or visual_result.get("intention_alignment") in {"partly_aligned", "conflict"}):
+            replacements.append({"shot_id": sid, "scene_id": scene_id, "priority": "high" if action_status == "not_evident" or visual_result.get("story_deviation") == "clear" or character_gap else "normal",
+                "reason": visual_result.get("deviation_detail") or visual_result.get("action_evidence") or visual_result.get("intention_evidence") or "Required character coverage is not evident in sampled frames.",
                 "replacement_direction": replacement, "human_approval_required": True})
         results.append({
             "shot_id": sid, "scene_id": scene_id,
