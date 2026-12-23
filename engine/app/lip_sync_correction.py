@@ -29,7 +29,13 @@ def _shift_items(items: list[dict[str, Any]], fields: tuple[str, ...], offset: f
         row = dict(item)
         for field in fields:
             if field in row:
-                row[field] = round(max(0.0, min(duration, _finite(row[field], field) + offset)), 5)
+                shifted_value = _finite(row[field], field) + offset
+                if field == "time_seconds" and shifted_value > duration:
+                    row = None
+                    break
+                row[field] = round(max(0.0, min(duration, shifted_value)), 5)
+        if row is None:
+            continue
         if "start" in row and "end" in row and row["end"] <= row["start"]:
             continue
         if "start_seconds" in row and "end_seconds" in row and row["end_seconds"] <= row["start_seconds"]:
