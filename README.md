@@ -51,7 +51,8 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - `POST /api/v1/platform/pipeline/plans/{plan_id}/continuity-review` waits until every shot is complete, then runs the existing sampled-frame continuity supervisor against the plan references for every shot. The report is stored per account and plan.
 - A completed scan remains `awaiting_human_approval`. The owner must inspect the report and call `POST /api/v1/platform/pipeline/plans/{plan_id}/continuity-review/approve` with an explanatory note. If flags exist, the request must explicitly acknowledge them. Updating identity references resets previous reviews.
 - Plan assembly is blocked until the latest continuity review is approved. Readiness now reports reference count, review state and the correct next action.
-- This is a human release gate over sampled-frame screening, not automatic proof of identity continuity. It requires canonical local reference images and FFmpeg/ffprobe; unsampled changes may be missed. Do not treat a clean report as guaranteed correctness.
+- This is a human release gate over sampled-frame screening, not automatic proof of identity continuity.
+- A continuity scan fails closed if a canonical image cannot be read or compared; missing comparison data is never treated as a clean pass. It requires canonical local reference images and FFmpeg/ffprobe; unsampled changes may be missed. Do not treat a clean report as guaranteed correctness.
 
 ### Film Editor (editable timeline foundation)
 - Browser-local editable timeline with a media bin for completed Video Lab clips, Voice Studio takes and Media Lab stills.
