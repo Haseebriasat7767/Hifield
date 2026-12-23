@@ -23,6 +23,8 @@ export default function FilmPipelineConsole({request,apiBase}){
   const [referencesJson,setReferencesJson]=useState("[]");
   const [continuityReview,setContinuityReview]=useState(null);
   const [qualityReview,setQualityReview]=useState(null);
+  const [directorReview,setDirectorReview]=useState(null);
+  const [directorApprovalNote,setDirectorApprovalNote]=useState("");
   const [repairTasks,setRepairTasks]=useState([]);
   const [repairApprovalNote,setRepairApprovalNote]=useState("");
   const [ackRepairFlags,setAckRepairFlags]=useState(false);
@@ -85,6 +87,12 @@ export default function FilmPipelineConsole({request,apiBase}){
       }else if(action==="quality"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/quality-review",{method:"POST"});
         setQualityReview(data);setNotice("Visual quality preflight completed. Review all findings before approval.");
+      }else if(action==="director"){
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/director-review",{method:"POST"});
+        setDirectorReview(data);setNotice("Film-level director pass completed. Review and approve the revision plan before export.");
+      }else if(action==="approveDirector"){
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/director-review/approve",{method:"POST",body:JSON.stringify({note:directorApprovalNote})});
+        setDirectorReview({...directorReview,status:data.status});setDirectorApprovalNote("");setNotice("Director review approved. Export is unlocked if the other release gates are current.");
       }else if(action==="prepareRepairs"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/repair-tasks",{method:"POST"});
         setRepairTasks(data.tasks||[]);setNotice(data.tasks_created+" repair briefs prepared. No generation credits were used.");
@@ -170,6 +178,18 @@ export default function FilmPipelineConsole({request,apiBase}){
       {qualityReview.shots?.map(shot=><div className="pcc-status" key={shot.shot_id}><span><b>{shot.shot_id}</b> · {shot.status} · {shot.metadata?.width}×{shot.metadata?.height} · Score {shot.quality_score}/100 · {shot.samples_analyzed} frames</span><p className="story-note">Luma variation: {shot.temporal_metrics?.luminance_stddev} · Flicker indicator: {shot.temporal_metrics?.flicker_score} · Frame-change spikes: {shot.temporal_metrics?.frame_difference_spikes} · Global movement: {shot.temporal_metrics?.estimated_global_translation_mean}px · Motion jitter: {shot.temporal_metrics?.global_motion_jitter} · Optical-flow pairs: {shot.temporal_metrics?.optical_flow_pairs} · Flow global: {shot.temporal_metrics?.optical_flow_global_motion_mean ?? "not installed"} · Flow local: {shot.temporal_metrics?.optical_flow_local_motion_mean ?? "not installed"} · Flow jitter: {shot.temporal_metrics?.optical_flow_jitter ?? "not installed"} · Edge centroid: {shot.samples?.[Math.floor((shot.samples?.length||1)/2)]?.edge_centroid?.join(", ")}</p>{shot.semantic_review&&<><p className="story-note"><b>SEMANTIC REVIEW · {shot.semantic_review.status}</b> · Confidence {shot.semantic_review.confidence??"—"} · {shot.semantic_review.summary||shot.semantic_review.reason||"No semantic summary."}</p>{shot.semantic_review.composition_notes?.map((note,i)=><p className="story-note" key={shot.shot_id+"-composition-"+i}>Composition: {note}</p>)}{shot.semantic_review.findings?.map((finding,i)=><p className="story-note" key={shot.shot_id+"-semantic-"+i}><b>AI {finding.severity.toUpperCase()} · {finding.category}</b>: {finding.description} {finding.recommendation} (confidence {finding.confidence})</p>)}</>}{shot.findings?.map((finding,i)=><p className="story-note" key={shot.shot_id+"-"+i}><b>{finding.severity.toUpperCase()} · {finding.code}</b>: {finding.message} {finding.recommendation}</p>)}</div>)}
       {qualityReview.limitations?.map((item,i)=><p className="story-note" key={"quality-limit-"+i}>{item}</p>)}
       {qualityReview.status==="awaiting_human_approval"&&<><label className="pcc-pipeline-label">HUMAN REVIEW NOTE<input value={qualityApprovalNote} onChange={e=>setQualityApprovalNote(e.target.value)} placeholder="Describe your review of the picture and warnings (minimum 8 characters)"/></label><button className="primary-button" disabled={busy||qualityApprovalNote.trim().length<8} onClick={()=>run("approveQuality")}>Approve visual quality review</button></>}</>}
+    </div>
+    <div className="panel pcc-panel">
+      <div className="eyebrow">FILM-LEVEL DIRECTOR & EDITORIAL SUPERVISION</div><h3>Review the complete cut</h3>
+      <p className="story-note">Analyze shot order, pacing, repeated framing, scene-boundary transitions, dialogue coverage and existing picture/continuity findings. Hifield creates a prioritized revision plan; it never changes approved footage automatically.</p>
+      <button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("director")}>Run director review</button>
+      {directorReview&&<>
+        <div className="pcc-status"><span>Status <b>{directorReview.status}</b></span><span>Runtime <b>{directorReview.film_runtime_seconds}s</b></span><span>Shots <b>{directorReview.shots_reviewed}</b></span><span>Critical <b>{directorReview.critical_findings}</b></span><span>Warnings <b>{directorReview.warnings}</b></span><span>Editorial notes <b>{directorReview.notes}</b></span></div>
+        <p className="story-note">{directorReview.director_summary}</p>
+        {directorReview.revision_plan?.map((item,i)=><div className="pcc-status" key={"director-"+i}><span><b>{item.priority} · {item.category}</b> · {item.shot_ids?.join(", ")||"Film-wide"}</span><p className="story-note">{item.action}</p></div>)}
+        {directorReview.limitations?.map((item,i)=><p className="story-note" key={"director-limit-"+i}>{item}</p>)}
+        {directorReview.status==="awaiting_human_approval"&&<><label className="pcc-pipeline-label">DIRECTOR REVIEW NOTE<input value={directorApprovalNote} onChange={e=>setDirectorApprovalNote(e.target.value)} placeholder="Confirm you reviewed the cut and revision priorities (minimum 8 characters)"/></label><button className="primary-button" disabled={busy||directorApprovalNote.trim().length<8} onClick={()=>run("approveDirector")}>Approve director review for export</button></>}
+      </>}
     </div>
     <div className="panel pcc-panel">
       <div className="eyebrow">AUTONOMOUS SHOT REPAIR & REPLACEMENT</div><h3>Generate, evaluate and approve a repair</h3>
