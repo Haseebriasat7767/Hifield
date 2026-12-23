@@ -1,0 +1,236 @@
+"""Platform foundations: accounts, routing, metering, pipeline planning, jobs and object storage."""
+from __future__ import annotations
+import hashlib, hmac, json, os, secrets, sqlite3, time, uuid, base64
+from pathlib import Path
+from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel, Field
+from .config import settings
+
+router = APIRouter(prefix="/api/v1/platform", tags=["platform"])
+DB = Path(__file__).resolve().parent.parent / "generated" / "platform.sqlite3"
+DB.parent.mkdir(parents=True, exist_ok=True)
+TOKEN_SECRET = os.getenv("HIFIELD_AUTH_SECRET", "")
+WORKER_SECRET = os.getenv("HIFIELD_WORKER_SECRET", "")
+
+def db():
+    conn=sqlite3.connect(DB,timeout=20); conn.row_factory=sqlite3.Row; return conn
+
+def init_platform():
+    with db() as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,created_at REAL NOT NULL,role TEXT NOT NULL DEFAULT 'user');
+        CREATE TABLE IF NOT EXISTS usage(id TEXT PRIMARY KEY,user_id TEXT,project_id TEXT,task TEXT NOT NULL,provider TEXT NOT NULL,model TEXT NOT NULL,units REAL NOT NULL,unit_type TEXT NOT NULL,cost_usd REAL NOT NULL,credits REAL NOT NULL,created_at REAL NOT NULL,metadata TEXT NOT NULL DEFAULT '{}');
+        CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,kind TEXT NOT NULL,payload TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,created_at REAL NOT NULL,updated_at REAL NOT NULL,lease_until REAL,result TEXT,error TEXT);
+        CREATE INDEX IF NOT EXISTS idx_usage_user ON usage(user_id,created_at);
+        CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status,created_at);
+        """)
+
+def _hash_password(password: str, salt: bytes | None = None) -> str:
+    if len(password)<12: raise ValueError("Password must contain at least 12 characters.")
+    salt=salt or secrets.token_bytes(16)
+    return salt.hex()+"$"+hashlib.scrypt(password.encode(),salt=salt,n=2**14,r=8,p=1).hex()
+
+def _verify_password(password: str, encoded: str) -> bool:
+    try:
+        salt_hex,digest_hex=encoded.split("$",1)
+        return hmac.compare_digest(hashlib.scrypt(password.encode(),salt=bytes.fromhex(salt_hex),n=2**14,r=8,p=1).hex(),digest_hex)
+    except (ValueError,TypeError): return False
+
+def _token(user_id: str, role: str="user") -> str:
+    if len(TOKEN_SECRET)<32: raise HTTPException(503,"Set HIFIELD_AUTH_SECRET to a random secret of at least 32 characters.")
+    payload=json.dumps({"sub":user_id,"role":role,"exp":int(time.time())+86400},separators=(",",":")).encode()
+    body=base64.urlsafe_b64encode(payload).rstrip(b"=").decode()
+    sig=hmac.new(TOKEN_SECRET.encode(),body.encode(),hashlib.sha256).hexdigest()
+    return body+"."+sig
+
+def current_user(authorization: str|None=Header(default=None)):
+    if not authorization or not authorization.startswith("Bearer "): raise HTTPException(401,"Authentication required.")
+    try:
+        body,sig=authorization[7:].split(".",1)
+        expected=hmac.new(TOKEN_SECRET.encode(),body.encode(),hashlib.sha256).hexdigest()
+        if len(TOKEN_SECRET)<32 or not hmac.compare_digest(sig,expected): raise ValueError()
+        payload=json.loads(base64.urlsafe_b64decode(body+"="*((4-len(body)%4)%4)))
+        if payload["exp"]<time.time(): raise ValueError()
+        with db() as c: row=c.execute("SELECT id,email,role FROM users WHERE id=?",(payload["sub"],)).fetchone()
+        if not row: raise ValueError()
+        return dict(row)
+    except Exception: raise HTTPException(401,"Invalid or expired access token.")
+
+class Register(BaseModel):
+    email:str=Field(min_length=5,max_length=254)
+    password:str=Field(min_length=12,max_length=256)
+class Login(BaseModel):
+    email:str=Field(min_length=5,max_length=254)
+    password:str=Field(min_length=1,max_length=256)
+class UsageRecord(BaseModel):
+    task:str=Field(min_length=1,max_length=80)
+    provider:str=Field(min_length=1,max_length=80)
+    model:str=Field(min_length=1,max_length=160)
+    units:float=Field(gt=0,le=1_000_000)
+    unit_type:str=Field(default="credits",max_length=40)
+    cost_usd:float|None=Field(default=None,ge=0,le=1_000_000)
+    project_id:str|None=Field(default=None,max_length=100)
+    metadata:dict=Field(default_factory=dict)
+class JobCreate(BaseModel):
+    kind:str=Field(min_length=1,max_length=80)
+    payload:dict=Field(default_factory=dict)
+class JobComplete(BaseModel):
+    result:dict=Field(default_factory=dict)
+class SceneShotRequest(BaseModel):
+    scene_id:str=Field(min_length=1,max_length=100)
+    scene_text:str=Field(min_length=20,max_length=12000)
+    shot_count:int=Field(default=6,ge=1,le=30)
+    visual_style:str=Field(default="cinematic realism",max_length=120)
+    fps:int=Field(default=24,ge=12,le=60)
+class PipelineBuildRequest(BaseModel):
+    title:str=Field(default="Hifield Film",max_length=160)
+    shots:list[dict]=Field(min_length=1,max_length=80)
+    voice_assets:list[dict]=Field(default_factory=list,max_length=80)
+    music_assets:list[dict]=Field(default_factory=list,max_length=40)
+    width:int=Field(default=1920,ge=640,le=3840)
+    height:int=Field(default=1080,ge=360,le=2160)
+    fps:int=Field(default=24,ge=12,le=60)
+
+def _model_routes():
+    try:return json.loads(os.getenv("HIFIELD_MODEL_ROUTES","{}"))
+    except json.JSONDecodeError:return {}
+
+def choose_route(task:str):
+    entry=_model_routes().get(task) or _model_routes().get("default") or {}
+    candidates=entry.get("candidates",[]) if isinstance(entry,dict) else []
+    if not candidates:
+        candidates=[{"provider":settings.provider,"model":settings.model}]
+        candidates += [{"provider":"openai_compatible","model":m.strip()} for m in os.getenv("HIFIELD_MODEL_FALLBACKS","").split(",") if m.strip()]
+    healthy=[x for x in candidates if isinstance(x,dict) and x.get("provider") and x.get("model")]
+    if not healthy:raise HTTPException(503,"No model route configured for this task.")
+    return {"task":task,"primary":healthy[0],"fallbacks":healthy[1:],"strategy":"ordered; retry only on retryable provider failures","configured_candidates":len(healthy)}
+
+def estimate_cost(provider:str,model:str,units:float,unit_type:str):
+    try:rates=json.loads(os.getenv("HIFIELD_MODEL_PRICING_USD","{}"))
+    except json.JSONDecodeError:rates={}
+    rate=float(rates.get(f"{provider}:{model}:{unit_type}",0))
+    return round(rate*units,8),rate
+
+@router.post("/auth/register",status_code=201)
+def register(data:Register):
+    email=data.email.strip().lower()
+    if "@" not in email or "." not in email.split("@")[-1]:raise HTTPException(422,"Enter a valid email address.")
+    try:hashed=_hash_password(data.password)
+    except ValueError as exc:raise HTTPException(422,str(exc))
+    uid=uuid.uuid4().hex
+    try:
+        with db() as c:c.execute("INSERT INTO users VALUES(?,?,?,?,?)",(uid,email,hashed,time.time(),"user"))
+    except sqlite3.IntegrityError:raise HTTPException(409,"An account with this email already exists.")
+    return {"user":{"id":uid,"email":email,"role":"user"},"access_token":_token(uid),"token_type":"bearer","expires_in":86400}
+
+@router.post("/auth/login")
+def login(data:Login):
+    with db() as c:row=c.execute("SELECT * FROM users WHERE email=?",(data.email.strip().lower(),)).fetchone()
+    if not row or not _verify_password(data.password,row["password_hash"]):raise HTTPException(401,"Email or password is incorrect.")
+    return {"user":{"id":row["id"],"email":row["email"],"role":row["role"]},"access_token":_token(row["id"],row["role"]),"token_type":"bearer","expires_in":86400}
+
+@router.get("/auth/me")
+def me(user=Depends(current_user)):return user
+
+@router.get("/providers/routes")
+def provider_routes(user=Depends(current_user)):
+    routes=_model_routes()
+    return {"routes":{k:choose_route(k) for k in set(["default",*routes.keys()])},"secrets_exposed":False}
+
+@router.get("/providers/catalog")
+def provider_catalog(user=Depends(current_user)):
+    return {"configured":{"text":bool(settings.api_key and settings.model),"image":bool(settings.api_key and settings.image_model),"video":bool(settings.video_api_key and settings.video_model),"speech":bool(settings.api_key and settings.audio_model)},"routing_config_env":"HIFIELD_MODEL_ROUTES","fallback_config_env":"HIFIELD_MODEL_FALLBACKS","pricing_config_env":"HIFIELD_MODEL_PRICING_USD","note":"Provider credentials are never returned. Existing image/video/audio adapters still require provider-specific request mapping."}
+
+@router.post("/usage")
+def record_usage(data:UsageRecord,user=Depends(current_user)):
+    estimated,rate=estimate_cost(data.provider,data.model,data.units,data.unit_type)
+    cost=data.cost_usd if data.cost_usd is not None else estimated
+    credits=round(cost*1000,4) if cost else data.units
+    uid=uuid.uuid4().hex
+    with db() as c:c.execute("INSERT INTO usage VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",(uid,user["id"],data.project_id,data.task,data.provider,data.model,data.units,data.unit_type,cost,credits,time.time(),json.dumps(data.metadata)[:8000]))
+    return {"id":uid,"cost_usd":cost,"credits":credits,"estimated":data.cost_usd is None and rate>0,"rate_per_unit":rate}
+
+@router.get("/usage")
+def usage_summary(user=Depends(current_user)):
+    with db() as c:
+        rows=c.execute("SELECT task,provider,model,unit_type,SUM(units) units,SUM(cost_usd) cost_usd,SUM(credits) credits,COUNT(*) events FROM usage WHERE user_id=? GROUP BY task,provider,model,unit_type ORDER BY cost_usd DESC",(user["id"],)).fetchall()
+        total=c.execute("SELECT COALESCE(SUM(cost_usd),0) cost,COALESCE(SUM(credits),0) credits,COUNT(*) events FROM usage WHERE user_id=?",(user["id"],)).fetchone()
+    return {"totals":dict(total),"by_model":[dict(r) for r in rows],"currency":"USD","note":"Costs are estimates unless provider-reported cost is supplied; credits are internal metering units, not provider credits."}
+
+@router.post("/jobs",status_code=202)
+def enqueue_job(data:JobCreate,user=Depends(current_user)):
+    jid=uuid.uuid4().hex;now=time.time()
+    with db() as c:c.execute("INSERT INTO jobs(id,user_id,kind,payload,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",(jid,user["id"],data.kind,json.dumps(data.payload),"queued",now,now))
+    return {"job_id":jid,"status":"queued","queue":"sqlite-persistent","message":"A worker can claim this job using the worker endpoint."}
+
+@router.get("/jobs/{job_id}")
+def job_status(job_id:str,user=Depends(current_user)):
+    with db() as c:row=c.execute("SELECT * FROM jobs WHERE id=? AND user_id=?",(job_id,user["id"])).fetchone()
+    if not row:raise HTTPException(404,"Job not found.")
+    out=dict(row);out["payload"]=json.loads(out["payload"]);out["result"]=json.loads(out["result"]) if out["result"] else None
+    return out
+
+@router.post("/workers/claim")
+def claim_job(x_hifield_worker_secret:str|None=Header(default=None)):
+    if not WORKER_SECRET or not hmac.compare_digest(x_hifield_worker_secret or "",WORKER_SECRET):raise HTTPException(403,"Worker authentication failed.")
+    now=time.time()
+    with db() as c:
+        c.execute("UPDATE jobs SET status='queued',lease_until=NULL,updated_at=? WHERE status='running' AND lease_until<?",(now,now))
+        row=c.execute("SELECT * FROM jobs WHERE status='queued' ORDER BY created_at LIMIT 1").fetchone()
+        if not row:return {"job":None}
+        c.execute("UPDATE jobs SET status='running',attempts=attempts+1,lease_until=?,updated_at=? WHERE id=?",(now+300,now,row["id"]))
+        return {"job":{"id":row["id"],"user_id":row["user_id"],"kind":row["kind"],"payload":json.loads(row["payload"]),"lease_until":now+300}}
+
+@router.post("/workers/{job_id}/complete")
+def complete_job(job_id:str,data:JobComplete,x_hifield_worker_secret:str|None=Header(default=None)):
+    if not WORKER_SECRET or not hmac.compare_digest(x_hifield_worker_secret or "",WORKER_SECRET):raise HTTPException(403,"Worker authentication failed.")
+    with db() as c:
+        cur=c.execute("UPDATE jobs SET status='succeeded',result=?,lease_until=NULL,updated_at=? WHERE id=? AND status='running'",(json.dumps(data.result),time.time(),job_id))
+        if not cur.rowcount:raise HTTPException(409,"Job is not currently running.")
+    return {"job_id":job_id,"status":"succeeded"}
+
+@router.post("/pipeline/scenes/to-shots")
+def scene_to_shots(data:SceneShotRequest,user=Depends(current_user)):
+    paragraphs=[p.strip() for p in data.scene_text.splitlines() if p.strip()] or [data.scene_text.strip()]
+    shots=[]
+    for i in range(data.shot_count):
+        source=paragraphs[min(len(paragraphs)-1,int(i*len(paragraphs)/data.shot_count))]
+        kind=["wide establishing","medium two-shot","over-the-shoulder","close-up","reaction shot"][i%5]
+        shots.append({"shot_id":f"{data.scene_id}-SH{i+1:02d}","scene_id":data.scene_id,"order":i+1,"shot_type":kind,"visual_description":source,"camera":{"movement":"static" if i%3==0 else "slow push-in","lens_mm":[24,35,50,85,50][i%5]},"lighting":"motivated cinematic lighting","performance":"preserve character intent and continuity","duration_seconds":4 if i else 6,"fps":data.fps,"visual_style":data.visual_style,"generation_prompt":f"{data.visual_style}; {kind}; {source}; maintain cast, costume, geography and screen direction."})
+    return {"format":"HIFIELD_SHOT_PLAN_V1","scene_id":data.scene_id,"shots":shots,"note":"Structured shot-list draft. It does not itself generate footage."}
+
+@router.post("/pipeline/assemble")
+def assemble_pipeline(data:PipelineBuildRequest,user=Depends(current_user)):
+    clips=[];cursor=0.0
+    for i,shot in enumerate(data.shots):
+        url=shot.get("video_url") or shot.get("url")
+        if not isinstance(url,str) or not url.startswith("/media/"):raise HTTPException(422,f"Shot {i+1} needs a local /media/ video_url.")
+        duration=max(.1,min(float(shot.get("duration_seconds",shot.get("duration",5))),1800))
+        clips.append({"id":str(shot.get("shot_id",f"shot-{i+1}")),"order":i,"label":str(shot.get("label",f"Shot {i+1}")),"kind":"video","url":url,"track":"V1","start":cursor,"duration":duration,"trimIn":0,"trimOut":0,"volume":0,"subtitle":str(shot.get("subtitle","")),"transition":shot.get("transition","cut")})
+        cursor+=duration
+    for assets in (data.voice_assets,data.music_assets):
+        for asset in assets:
+            url=asset.get("url")
+            if not isinstance(url,str) or not url.startswith("/media/"):raise HTTPException(422,"Audio assets must use local /media/ URLs.")
+            clips.append({"id":str(asset.get("id",uuid.uuid4().hex)),"order":len(clips),"label":str(asset.get("label","Audio")),"kind":"voice","url":url,"track":"A1","start":max(0,float(asset.get("start",0))),"duration":max(.1,min(float(asset.get("duration",cursor)),3600)),"trimIn":0,"trimOut":0,"volume":float(asset.get("volume",100)),"fadeIn":float(asset.get("fade_in",0)),"fadeOut":float(asset.get("fade_out",0))})
+    return {"format":"HIFIELD_EDL_V1","title":data.title,"width":data.width,"height":data.height,"fps":data.fps,"clips":clips,"duration_seconds":cursor,"tracks":{"video":1,"audio":len(data.voice_assets)+len(data.music_assets)},"render_endpoint":"/api/v1/render","sync":"voice/music time-aligned on A1 and mixed by FFmpeg renderer"}
+
+@router.post("/storage/upload-intent")
+def storage_upload_intent(data:dict,user=Depends(current_user)):
+    bucket=os.getenv("HIFIELD_S3_BUCKET","")
+    if not bucket:raise HTTPException(503,"Cloud storage is not configured. Set HIFIELD_S3_BUCKET and AWS credentials.")
+    name=str(data.get("filename","asset.bin"))[:180]
+    if "/" in name or "\\\\" in name or name in (".",".."):raise HTTPException(422,"Invalid filename.")
+    content_type=str(data.get("content_type","application/octet-stream"))[:120]
+    try:
+        import boto3
+        client=boto3.client("s3",region_name=os.getenv("AWS_REGION"))
+        key=f"users/{user['id']}/{uuid.uuid4().hex}/{name}"
+        url=client.generate_presigned_url("put_object",Params={"Bucket":bucket,"Key":key,"ContentType":content_type},ExpiresIn=600)
+        return {"upload_url":url,"object_key":key,"method":"PUT","expires_in":600,"storage":"s3"}
+    except ImportError:raise HTTPException(503,"Install boto3 to enable S3 storage.")
+    except Exception:raise HTTPException(502,"Could not create a cloud storage upload URL.")
+
+@router.get("/research/model-development")
+def model_development_roadmap(user=Depends(current_user)):
+    return {"stage":"research_planning","phases":[{"name":"data governance","deliverables":["licensed dataset inventory","consent/provenance manifest","PII and rights screening"]},{"name":"baseline evaluation","deliverables":["task-specific benchmark","provider baseline","quality and latency metrics"]},{"name":"adaptation","deliverables":["task-specific fine-tunes or LoRA experiments","versioned training configs","held-out evaluation"]},{"name":"foundation research","deliverables":["compute and GPU budget","data scale study","safety and copyright review","reproducibility plan"]}],"status":"No proprietary foundation model has been trained by this repository. Foundation training is a separate research and compute programme."}
