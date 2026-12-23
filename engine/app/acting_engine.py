@@ -74,8 +74,9 @@ def build_audio_driven_acting(project_id: str, character_name: str, audio_url: s
             if channel not in {"gaze_x", "gaze_y"}:
                 face_channels[channel] = value
         physical_channels = dict(physical["channels"])
-        physical_channels["gaze_x"] = authored_face.get("gaze_x", physical_channels.get("gaze_x", 0.0))
-        physical_channels["gaze_y"] = authored_face.get("gaze_y", physical_channels.get("gaze_y", 0.0))
+        if emotion_beats:
+            physical_channels["gaze_x"] = authored_face.get("gaze_x", physical_channels.get("gaze_x", 0.0))
+            physical_channels["gaze_y"] = authored_face.get("gaze_y", physical_channels.get("gaze_y", 0.0))
         mouth = viseme_channels[viseme]
         for channel, value in mouth.items():
             face_channels[channel] = round(value * (1.0 if viseme == "neutral" else (0.85 + 0.15 * intensity)), 3)
