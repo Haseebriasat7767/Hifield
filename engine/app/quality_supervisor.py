@@ -133,8 +133,7 @@ def inspect_plan_quality(plan_id: str, jobs: list[dict]) -> dict:
         shot = row.get("payload", {}).get("shot") or {}
         shot_id = shot.get("shot_id") or row["id"]
         reports.append(inspect_shot(row["result"]["video_url"], shot_id))
-    ordered = sorted(reports, key=lambda item: item["shot_id"])
-    for previous, current in zip(ordered, ordered[1:]):
+    for previous, current in zip(reports, reports[1:]):
         a = sum(x["mean_luminance"] for x in previous["samples"]) / len(previous["samples"])
         b = sum(x["mean_luminance"] for x in current["samples"]) / len(current["samples"])
         delta = abs(a - b)
