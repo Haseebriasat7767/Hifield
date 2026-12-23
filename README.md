@@ -2,6 +2,13 @@
 
 Hifield is being built as an independent creative-production platform. Hifield owns the project workflow, creative orchestration, structured story data, continuity rules, production state and media pipeline. Model providers are adapters behind the engine rather than the product itself.
 
+## AI Director — Dialogue-aware Final Cut
+- New authenticated `POST /api/v1/platform/pipeline/plans/{plan_id}/final-cut-review` endpoint builds an advisory editorial report from the latest source-matched director review and saved dialogue assets.
+- Groups shots by scene, classifies broad story beats from shot-plan metadata, checks dialogue asset overlap against shot timing, and proposes hold / review-trim / review-extend decisions with conservative trim suggestions.
+- Integrated into the Film Pipeline Console as the AI Director · Final Cut panel.
+- The report is decision support only: it does not modify EDLs, source footage, dialogue timing or approved cuts. Re-run director and release reviews after any manual edit.
+- Limitations: beat labels are keyword-based, dialogue timing relies on asset start/duration metadata rather than phoneme alignment, and all trims require human review against actual footage.
+
 ## Current capabilities
 
 ### Studio frontend
