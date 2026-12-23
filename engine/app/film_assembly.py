@@ -101,8 +101,13 @@ def build_plan_edl(
             duration = max(0.1, min(float(result.get("duration_seconds") or shot.get("duration_seconds") or 5), 1800))
         except (TypeError, ValueError):
             duration = 5.0
-        assembly = order_by_id.get(shot_id, {})
-        transition = str(assembly.get("transition") or shot.get("transition_out") or "cut")
+        # The renderer interprets a clip's transition as the transition INTO
+        # that clip, while the screenplay plan records transition_out on the
+        # preceding shot. Shift the previous shot's editorial choice forward.
+        previous_id = report["ordered_shot_ids"][index - 1] if index else None
+        previous_shot = shot_by_id.get(previous_id, {}) if previous_id else {}
+        previous_edit = order_by_id.get(previous_id, {}) if previous_id else {}
+        transition = str(previous_edit.get("transition") or previous_shot.get("transition_out") or "cut")
         if transition not in _ALLOWED_TRANSITIONS:
             transition = "cut"
         clips.append({
