@@ -91,6 +91,21 @@ export default function FilmPipelineConsole({request,apiBase}){
       }else if(action==="loadRepairs"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/repair-tasks");
         setRepairTasks(data.tasks||[]);setNotice("Saved repair briefs loaded.");
+      }else if(action==="submitRepair"){
+        const task=actionCue;
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/repair-tasks/"+encodeURIComponent(task.task_id)+"/submit",{method:"POST"});
+        setRepairTasks(items=>items.map(item=>item.task_id===task.task_id?{...item,status:data.status,queue_job_id:data.job_id,generation_submitted:true}:item));
+        setNotice("Repair queued. The Hifield worker will submit it to Kling Omni; provider charges may apply.");
+      }else if(action==="evaluateRepair"){
+        const task=actionCue;
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/repair-tasks/"+encodeURIComponent(task.task_id)+"/evaluate",{method:"POST"});
+        setRepairTasks(items=>items.map(item=>item.task_id===task.task_id?{...item,status:data.status,evaluation:data.evaluation}:item));
+        setAckRepairFlags(false);setNotice("Replacement evaluation completed. Review identity and neighboring-shot findings before approval.");
+      }else if(action==="approveRepair"){
+        const task=actionCue;
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/repair-tasks/"+encodeURIComponent(task.task_id)+"/approve",{method:"POST",body:JSON.stringify({note:repairApprovalNote,acknowledge_flags:ackRepairFlags})});
+        setRepairTasks(items=>items.map(item=>item.task_id===task.task_id?{...item,status:data.status,replacement_approved:true}:item));
+        setRepairApprovalNote("");setAckRepairFlags(false);setNotice("Replacement approved and installed as the shot source. Run fresh continuity and visual quality reviews before assembly.");
       }else if(action==="approveQuality"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/quality-review/approve",{method:"POST",body:JSON.stringify({note:qualityApprovalNote})});
         setQualityReview({...qualityReview,status:data.status});setNotice("Visual quality review approved. Film assembly can proceed if continuity is also approved.");
