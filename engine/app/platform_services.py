@@ -28,6 +28,7 @@ from .lip_sync_verification import analyze_lip_sync_video
 from .lip_sync_correction import build_lip_sync_correction_plan
 from .reactive_choreography import build_reactive_choreography, ReactiveChoreographyError
 from .actor_animation_export import build_actor_animation_package, ActorAnimationError
+from .release_readiness import build_release_readiness
 
 router = APIRouter(prefix="/api/v1/platform", tags=["platform"])
 DB = Path(__file__).resolve().parent.parent / "generated" / "platform.sqlite3"
@@ -2341,3 +2342,88 @@ def get_actor_animation_export(plan_id: str, user=Depends(current_user)):
     if not row:
         raise HTTPException(404, "No actor animation export exists for this plan.")
     return json.loads(row["package_json"])
+
+
+@router.get("/pipeline/plans/{plan_id}/release-readiness")
+def get_plan_release_readiness(plan_id: str, user=Depends(current_user)):
+    """Aggregate current production stages and mandatory release approvals."""
+    jobs = _account_plan_jobs(plan_id, user["id"])
+    if not jobs:
+        raise HTTPException(404, "Production plan not found for this account.")
+    production = inspect_plan_jobs(plan_id, jobs)
+    with db() as conn:
+        counts = conn.execute(
+            "SELECT kind,COUNT(*) AS n FROM plan_audio_assets WHERE user_id=? AND plan_id=? GROUP BY kind",
+            (user["id"], plan_id),
+        ).fetchall()
+        reference = conn.execute(
+            "SELECT COUNT(*) AS n FROM plan_identity_refs WHERE user_id=? AND plan_id=?",
+            (user["id"], plan_id),
+        ).fetchone()
+        latest = {}
+        for key, table in (
+            ("continuity", "plan_continuity_reviews"),
+            ("technical_quality", "plan_quality_reviews"),
+            ("director", "plan_director_reviews"),
+            ("semantic_film", "plan_semantic_reviews"),
+            ("story_intelligence", "plan_story_intelligence"),
+            ("script_verification", "plan_script_verifications"),
+        ):
+            mandatory = key in {"continuity", "technical_quality", "director"}
+            row = conn.execute(
+                f"SELECT report_json,status FROM {table} WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1"
+                if mandatory else
+                f"SELECT report_json,NULL AS status FROM {table} WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                (user["id"], plan_id),
+            ).fetchone()
+            latest[key] = dict(row) if row else None
+        sync = conn.execute(
+            "SELECT status,source_manifest FROM plan_audio_visual_sync WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+            (user["id"], plan_id),
+        ).fetchone()
+    asset_counts = {row["kind"]: int(row["n"]) for row in counts}
+    production["dialogue_assets"] = asset_counts.get("dialogue", 0)
+    production["music_assets"] = asset_counts.get("music", 0)
+    production["sfx_assets"] = asset_counts.get("sfx", 0)
+    production["identity_references"] = int(reference["n"] if reference else 0)
+    manifest = _quality_source_manifest(jobs) if production.get("ready") else None
+    reviews = {}
+    for key in ("continuity", "technical_quality", "director"):
+        row = latest.get(key)
+        if row:
+            report = json.loads(row["report_json"])
+            reviews[key] = {"status": row["status"], "source_manifest": report.get("source_manifest")}
+        else:
+            reviews[key] = None
+    if sync:
+        try:
+            _, current_sync_manifest = _build_account_audio_visual_sync(plan_id, user["id"], 0.12)
+            sync_current = current_sync_manifest == sync["source_manifest"]
+        except HTTPException:
+            sync_current = False
+        reviews["audio_visual_sync"] = {"status": sync["status"] if sync_current else "stale",
+                                         "source_manifest": manifest}
+    else:
+        reviews["audio_visual_sync"] = None
+    for key in ("semantic_film", "story_intelligence", "script_verification"):
+        row = latest.get(key)
+        if row:
+            report = json.loads(row["report_json"])
+            reviews[key] = {"status": report.get("status", "complete"),
+                            "source_manifest": report.get("source_manifest")}
+        else:
+            reviews[key] = None
+    result = build_release_readiness(plan_id, production, reviews, manifest)
+    result["workflow"] = {
+        "next_action": (
+            "generate_remaining_shots" if not production.get("ready") else
+            "add_identity_references" if not production.get("identity_references") else
+            "run_continuity_review" if not reviews["continuity"] or reviews["continuity"]["status"] != "approved" else
+            "run_technical_quality_review" if not reviews["technical_quality"] or reviews["technical_quality"]["status"] != "approved" else
+            "run_director_review" if not reviews["director"] or reviews["director"]["status"] != "approved" else
+            "run_audio_visual_sync_review" if not reviews["audio_visual_sync"] or reviews["audio_visual_sync"]["status"] != "approved" else
+            "assemble_and_render"
+        ),
+        "rendering_is_separate": True,
+    }
+    return result
