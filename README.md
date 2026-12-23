@@ -388,3 +388,12 @@ The project API exposes `POST /api/v1/projects/{project_id}/choreography/generat
 The Blender bridge is `engine/tools/hifield_blender_choreography.py`. Select one actor armature and run the importer once per actor, passing the matching name with `--actor "Character Name"`. All actor tracks share the same FPS and timeline origin. Review stage positions, local bone axes, eyelines and timing in the scene.
 
 This milestone coordinates separate actor tracks and dialogue timing, but does not solve collisions, shared IK, hand contact, physically grounded interaction, facial lip-sync, automatic camera movement or live camera projection. Camera output is staging guidance based on initial actor positions, not a rendered camera solution. Actions within each actor track currently play sequentially. Human review and manual scene calibration are required.
+
+
+### Real-time 3D Director's Stage (initial viewport)
+- A Three.js-powered virtual stage is available from the Production navigation.
+- Displays procedural humanoid stand-ins, a lit stage floor and grid, camera marker, framing guide, actor labels and a scene-time scrubber.
+- Orbit controls support mouse/touch orbit, pan and zoom.
+- When a multi-character choreography report is present in the current workspace, actor stage positions and facing direction follow its keyframes as the timeline is scrubbed.
+- Install frontend dependencies with `npm install` (Three.js is included), then run `npm run dev`.
+- This is an interactive 3D blocking preview, not a final character renderer: actors are procedural stand-ins, animation is currently driven by sparse choreography keyframes, and imported Hifield character meshes, detailed skeletal skinning, IK, collision avoidance, real-time camera animation and rendered lighting are future work.
