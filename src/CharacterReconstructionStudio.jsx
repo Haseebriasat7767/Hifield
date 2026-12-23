@@ -109,6 +109,16 @@ export default function CharacterReconstructionStudio({apiBase,onStageAsset}){
                 <div className="reconstruction-progress"><i style={{width:Math.max(0,Math.min(100,compatibility.coverage_percent||0))+"%"}}/></div>
                 <p className="story-note">Mapped {Object.keys(compatibility.bone_map||{}).length} semantic controls. Missing: {(compatibility.missing_required_bones||[]).join(", ")||"none"}.</p>
                 <details><summary>View provider bone mapping</summary><pre>{JSON.stringify(compatibility.bone_map,null,2)}</pre></details>
+                {compatibility.facial_rig_calibration&&<div className="facial-rig-calibration">
+                  <div className="eyebrow">FACIAL INTELLIGENCE / CHARACTER RIG CALIBRATION</div>
+                  <div className="reconstruction-status"><b>{compatibility.facial_rig_calibration.status?.replaceAll("_"," ").toUpperCase()}</b><span>{compatibility.facial_rig_calibration.coverage_percent}% facial channel coverage · {compatibility.facial_rig_calibration.morph_target_count} morph targets</span></div>
+                  <div className="reconstruction-progress"><i style={{width:Math.max(0,Math.min(100,compatibility.facial_rig_calibration.coverage_percent||0))+"%"}}/></div>
+                  <p className="story-note">Mapped {compatibility.facial_rig_calibration.mapped_channel_count} controls. Missing: {(compatibility.facial_rig_calibration.missing_channels||[]).join(", ")||"none"}.</p>
+                  {(compatibility.facial_rig_calibration.ambiguous_mappings||[]).length>0&&<p className="story-note">Review ambiguous matches: {compatibility.facial_rig_calibration.ambiguous_mappings.map(item=>item.channel).join(", ")}.</p>}
+                  <details><summary>View per-channel morph mappings</summary><pre>{JSON.stringify(compatibility.facial_rig_calibration.mappings,null,2)}</pre></details>
+                  <details><summary>View discovered morph target names</summary><pre>{JSON.stringify(compatibility.morph_target_names||[],null,2)}</pre></details>
+                  <p className="story-note">Name-based calibration only. Validate each expression on the actual mesh in the Stage or Blender before approving this character profile.</p>
+                </div>}
               </div>}
               <label>HIFIELD CHOREOGRAPHY JSON<textarea rows={9} value={choreographyJson} onChange={e=>setChoreographyJson(e.target.value)}/></label>
               <button className="primary-button" type="button" onClick={retargetChoreography} disabled={busy||!compatibility}><WandSparkles size={15}/> Retarget actor choreography</button>
