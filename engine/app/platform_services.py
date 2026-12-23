@@ -21,6 +21,7 @@ from .render import submit_render, get_render_status, RenderError
 from .quality_supervisor import inspect_plan_quality, _source_manifest, QualityReviewError
 from .repair_intelligence import build_repair_tasks, build_script_repair_tasks
 from .video_continuity import evaluate_replacement_video, VideoContinuityError
+from .rig_compatibility import inspect_glb_rig, retarget_choreography, RigCompatibilityError
 
 router = APIRouter(prefix="/api/v1/platform", tags=["platform"])
 DB = Path(__file__).resolve().parent.parent / "generated" / "platform.sqlite3"
@@ -190,6 +191,11 @@ class CharacterGenerationRequest(BaseModel):
     texture_model: str | None = Field(default=None, max_length=80)
     pose_mode: Literal["a-pose", "t-pose"] = "a-pose"
     multi_view: bool = True
+
+class CharacterRetargetRequest(BaseModel):
+    choreography: dict = Field(...)
+    character_name: str | None = Field(default=None, max_length=120)
+
 
 class CharacterRigRequest(BaseModel):
     height_meters: float = Field(default=1.7, ge=0.3, le=3.5)
@@ -1835,6 +1841,64 @@ def get_character_rigging(rigging_id: str, user=Depends(current_user)):
         with db() as c:
             c.execute("UPDATE character_rig_generations SET status=?,generation_json=?,updated_at=? WHERE id=? AND user_id=?", (result.get("status", "unknown"), json.dumps(result), time.time(), rigging_id, user["id"]))
     return result
+
+@router.post("/characters/reconstruction/riggings/{rigging_id}/compatibility")
+def inspect_character_rig_compatibility(rigging_id: str, user=Depends(current_user)):
+    """Inspect a saved rigged GLB and return Hifield semantic bone mappings."""
+    with db() as c:
+        row = c.execute("SELECT generation_json FROM character_rig_generations WHERE id=? AND user_id=?", (rigging_id, user["id"])).fetchone()
+    if not row:
+        raise HTTPException(404, "Character rigging task not found.")
+    result = json.loads(row["generation_json"])
+    asset_url = result.get("rigged_asset_url")
+    if not asset_url or not asset_url.startswith("/media/"):
+        raise HTTPException(409, "Wait for the rigged GLB to be saved before compatibility inspection.")
+    media_root = (Path(__file__).resolve().parent.parent / settings.media_dir).resolve()
+    relative = asset_url[len("/media/"):]
+    asset_path = (media_root / relative).resolve()
+    if media_root not in asset_path.parents or not asset_path.is_file() or asset_path.suffix.lower() != ".glb":
+        raise HTTPException(404, "Saved rigged GLB could not be resolved.")
+    try:
+        report = inspect_glb_rig(asset_path.read_bytes())
+    except (OSError, RigCompatibilityError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    report["rigging_id"] = rigging_id
+    report["character_name"] = result.get("character_name")
+    return report
+
+
+@router.post("/characters/reconstruction/riggings/{rigging_id}/retarget")
+def retarget_character_choreography(rigging_id: str, data: CharacterRetargetRequest, user=Depends(current_user)):
+    """Map one Hifield choreography actor track to a saved provider humanoid rig."""
+    with db() as c:
+        row = c.execute("SELECT generation_json FROM character_rig_generations WHERE id=? AND user_id=?", (rigging_id, user["id"])).fetchone()
+    if not row:
+        raise HTTPException(404, "Character rigging task not found.")
+    result = json.loads(row["generation_json"])
+    asset_url = result.get("rigged_asset_url")
+    if not asset_url or not asset_url.startswith("/media/"):
+        raise HTTPException(409, "Wait for the rigged GLB to be saved before retargeting.")
+    media_root = (Path(__file__).resolve().parent.parent / settings.media_dir).resolve()
+    asset_path = (media_root / asset_url[len("/media/"):]).resolve()
+    if media_root not in asset_path.parents or not asset_path.is_file() or asset_path.suffix.lower() != ".glb":
+        raise HTTPException(404, "Saved rigged GLB could not be resolved.")
+    try:
+        compatibility = inspect_glb_rig(asset_path.read_bytes())
+        retargeted = retarget_choreography(data.choreography, compatibility, data.character_name or result.get("character_name"))
+    except (OSError, RigCompatibilityError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    safe_user = "".join(ch for ch in str(user["id"]) if ch.isalnum() or ch in "-_")[:80] or "user"
+    output_dir = media_root / "characters" / safe_user / "retargeted"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output_name = uuid.uuid4().hex + ".json"
+    output_path = output_dir / output_name
+    retargeted["rigging_id"] = rigging_id
+    retargeted["compatibility_report"] = compatibility
+    output_path.write_text(json.dumps(retargeted, ensure_ascii=False, indent=2), encoding="utf-8")
+    retargeted["retarget_json_url"] = "/media/characters/" + safe_user + "/retargeted/" + output_name
+    retargeted["blender_importer"] = "engine/tools/hifield_blender_retarget_glb.py"
+    return retargeted
+
 
 @router.get("/characters/reconstruction/generations/{generation_id}")
 def get_character_3d_generation(generation_id: str, user=Depends(current_user)):
