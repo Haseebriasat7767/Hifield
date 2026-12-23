@@ -142,6 +142,7 @@ def main():
             "Mouth_Wide": lambda w: (w.x-head_center.x)*0.10,
             "Mouth_Round": lambda w: -(w.x-head_center.x)*0.10,
             "Mouth_Closed": lambda w: 0.0,
+            "Teeth_Show": lambda w: max(0.0, abs(w.x-head_center.x)-radius*0.12)*0.08,
             "Smile": lambda w: max(0.0,abs(w.x-head_center.x)-radius*0.20)*0.12,
             "Frown": lambda w: max(0.0,abs(w.x-head_center.x)-radius*0.20)*0.10,
             "Brow_Raise": lambda w: max(0.0,w.z-(head_center.z+radius*0.20))*0.10,
@@ -160,6 +161,7 @@ def main():
                     elif key_name == "Mouth_Round": key.data[i].co.y -= 0.012
                     elif key_name in ("Smile","Frown"): key.data[i].co.z += delta if key_name == "Smile" else -delta
                     elif key_name == "Brow_Raise": key.data[i].co.z += 0.018
+                    elif key_name == "Teeth_Show": key.data[i].co.y -= 0.006
             key.slider_min=0.0; key.slider_max=1.0
 
         # Eyes, irises and hair are separate head-bone weighted objects.
