@@ -98,8 +98,9 @@ export default function FilmPipelineConsole({request,apiBase,onActingTrack}){
         if(dialogueCandidate?.id===assetId){body.emotion=dialogueCandidate.emotion||correctionEmotion;body.delivery=dialogueCandidate.delivery||correctionDelivery;}
         if(actingStyle)body.performance_style=actingStyle;
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/dialogue-corrections/"+encodeURIComponent(assetId)+"/acting",{method:"POST",body:JSON.stringify(body)});
-        setDialogueActingSummary({...data,asset_id:assetId});setDialogueActing(null);
-        setNotice("Unified audio-driven acting created: "+data.keyframe_count+" frames, "+data.facial_channels+" facial channels and "+data.body_gaze_channels+" body/gaze channels.");
+        const fullTrack=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/dialogue-corrections/"+encodeURIComponent(assetId)+"/acting");
+        setDialogueActingSummary({...data,asset_id:assetId});setDialogueActing(fullTrack);onActingTrack?.(fullTrack);
+        setNotice("Unified audio-driven acting created and connected to the Live Digital Actor Stage: "+data.keyframe_count+" frames, "+data.facial_channels+" facial channels and "+data.body_gaze_channels+" body/gaze channels.");
       }else if(action==="loadDialogueActing"){
         const assetId=dialogueActingSummary?.asset_id||actingAssetId||dialogueCandidate?.id;
         if(!assetId)throw new Error("Select a dialogue take first.");
