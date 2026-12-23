@@ -3,12 +3,14 @@ import * as THREE from "three";
 import {GLTFLoader} from "three/examples/jsm/loaders/GLTFLoader.js";
 import {OrbitControls} from "three/examples/jsm/controls/OrbitControls.js";
 
-export default function CharacterModelViewer({modelUrl,label="Character preview"}){
+export default function CharacterModelViewer({modelUrl,label="Character preview",facialPreview}){
   const host=useRef(null);
   const [status,setStatus]=useState("Loading 3D viewer...");
   const [hasAnimation,setHasAnimation]=useState(false);
   const [playing,setPlaying]=useState(true);
   const playingRef=useRef(true);
+  const facialPreviewRef=useRef(facialPreview);
+  useEffect(()=>{facialPreviewRef.current=facialPreview;},[facialPreview]);
   useEffect(()=>{playingRef.current=playing;},[playing]);
   useEffect(()=>{
     if(!host.current)return;
@@ -67,6 +69,17 @@ export default function CharacterModelViewer({modelUrl,label="Character preview"
       frame=requestAnimationFrame(animate);
       const delta=Math.min(clock.getDelta(),0.05);
       if(mixer&&playingRef.current)mixer.update(delta);
+      if(root){
+        const channels=facialPreviewRef.current?.channels||{};
+        const aliases={jaw_open:["jawOpen","Jaw_Open","jaw_open"],mouth_wide:["mouthWide","Mouth_Wide","mouth_wide"],mouth_round:["mouthRound","Mouth_Round","mouth_round"],mouth_closed:["mouthClosed","Mouth_Closed","mouth_closed"],smile:["Smile","smile","mouthSmileLeft","mouthSmileRight"],frown:["Frown","frown","mouthFrownLeft","mouthFrownRight"],brow_raise:["Brow_Raise","brow_raise","browInnerUp"],brow_furrow:["Brow_Furrow","brow_furrow","browDownLeft","browDownRight"],cheek_raise:["Cheek_Raise","cheek_raise","cheekSquintLeft","cheekSquintRight"],eye_squint:["Eye_Squint","eye_squint","eyeSquintLeft","eyeSquintRight"],eye_wide:["Eye_Wide","eye_wide","eyeWideLeft","eyeWideRight"],lip_press:["mouthPress","Mouth_Press","lip_press"],jaw_tension:["Jaw_Tension","jaw_tension"]};
+        root.traverse(object=>{
+          if(!object.isMesh||!object.morphTargetDictionary||!object.morphTargetInfluences)return;
+          Object.entries(object.morphTargetDictionary).forEach(([name,index])=>{
+            const channel=Object.keys(aliases).find(key=>aliases[key].includes(name));
+            if(channel&&channels[channel]!==undefined)object.morphTargetInfluences[index]=THREE.MathUtils.clamp(Number(channels[channel]),0,1);
+          });
+        });
+      }
       controls.update();
       renderer.render(scene,camera);
     };
