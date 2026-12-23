@@ -61,6 +61,13 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - Reorder clips, preview selected source media and export a structured Hifield EDL JSON.
 - The editable timeline submits EDLs to the FFmpeg render API and can retrieve completed MP4 output. Project metadata now syncs through the persistent project API; timeline state and existing character/world/scene archives remain browser-local pending migration into project-scoped asset records.
 
+### Film Finishing Engine (initial per-shot grade controls)
+- Each video/image EDL clip accepts bounded brightness (-0.2 to 0.2), contrast (0.5 to 2.0), saturation (0 to 2.0), gamma (0.5 to 2.0) and sharpening (0 to 1) controls.
+- FFmpeg applies the grade independently to each shot before scaling, padding and transition assembly. Neutral defaults preserve the source appearance; sharpening is optional.
+- This is a manual per-shot correction foundation, not automatic shot matching, scene-referred color management, ACES, LUT management, HDR mastering or a calibrated display pipeline.
+- Automatic stabilization, optical-flow retiming, shot-to-shot color analysis, scopes and visual quality scoring are not implemented in this milestone. Review output on a calibrated display before delivery.
+- Tests cover schema acceptance, neutral defaults, filter construction and defensive clamping.
+
 ### Professional Audio Mixing & Mastering (first automated FFmpeg mix)
 - Render EDL audio roles are preserved as dialogue, music, sound effects and ambience; soundtrack assets can opt into dialogue-aware ducking.
 - The renderer groups dialogue separately, applies FFmpeg sidechain compression to duckable music/effects while dialogue is present, then combines the stems.
