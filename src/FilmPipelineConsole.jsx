@@ -75,7 +75,7 @@ export default function FilmPipelineConsole({request,apiBase}){
       }else if(action==="useAudioCue"){
         const cue=actionCue;
         setAudioPrompt(cue.prompt);setAudioKind(cue.kind==="music"?"music":"sfx");
-        setAudioDuration(cue.duration_seconds);setAudioStart(cue.timeline_start_seconds||0);
+        setAudioDuration(cue.kind==="music"?Math.max(1,Math.round(cue.duration_seconds)):cue.duration_seconds);setAudioStart(cue.timeline_start_seconds||0);
         setNotice("Cue loaded into the audio generator. Review the prompt and generate when ready.");
       }else if(action==="continuity"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/continuity-review",{method:"POST"});
