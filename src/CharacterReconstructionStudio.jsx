@@ -28,7 +28,7 @@ export default function CharacterReconstructionStudio({apiBase}){
       const created=await request("/characters/reconstruction/brief",{method:"POST",body:JSON.stringify({character_name:name,references,identity_profile:identityProfile,target:"rigged_glb",style:"cinematic_stylized"})});
       setBrief(created);
       const multi=references.length>1;
-      const submitted=await request("/characters/reconstruction/briefs/"+encodeURIComponent(created.brief_id)+"/generate",{method:"POST",body:JSON.stringify({ai_model:multi?"meshy-7.5":"meshy-t3-preview",texture_model:"meshy-7",pose_mode:"t-pose",multi_view:true})});
+      const submitted=await request("/characters/reconstruction/briefs/"+encodeURIComponent(created.brief_id)+"/generate",{method:"POST",body:JSON.stringify({ai_model:"meshy-7.5",texture_model:"meshy-7",pose_mode:"t-pose",multi_view:true})});
       setGeneration(submitted);
       setNotice((multi?"Multi-view ":"Single-view ")+"3D generation submitted. Refresh status while Meshy processes the model.");
     }catch(err){setError(err.message)}
