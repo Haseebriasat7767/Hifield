@@ -41,6 +41,8 @@ def init_platform():
         CREATE INDEX IF NOT EXISTS idx_plan_audio ON plan_audio_assets(user_id,plan_id,kind);
         CREATE TABLE IF NOT EXISTS plan_dialogue_animations(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,animation_json TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_plan_dialogue_animations ON plan_dialogue_animations(user_id,plan_id,created_at);
+        CREATE TABLE IF NOT EXISTS plan_dialogue_acting(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,acting_json TEXT NOT NULL,created_at REAL NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_plan_dialogue_acting ON plan_dialogue_acting(user_id,plan_id,created_at);
         CREATE TABLE IF NOT EXISTS plan_identity_refs(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,profile_json TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_plan_identity_refs ON plan_identity_refs(user_id,plan_id);
         CREATE TABLE IF NOT EXISTS plan_continuity_reviews(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL,updated_at REAL NOT NULL,approved_by TEXT,approval_note TEXT);
@@ -158,6 +160,14 @@ class DialogueCorrectionRequest(BaseModel):
 class DialogueCorrectionApproval(BaseModel):
     note: str = Field(min_length=8, max_length=1000)
     acknowledge_unsynced: bool = False
+
+class ActingPerformanceRequest(BaseModel):
+    emotion: Literal["neutral", "happy", "sad", "angry", "fearful", "surprised"] | None = None
+    delivery: Literal["whisper", "natural", "restrained", "projected", "shout", "singing", "urgent"] | None = None
+    fps: Literal[12, 24, 30] = 24
+    performance_style: Literal["conversational", "confident", "restrained", "emphatic", "storytelling"] | None = None
+    acting_intensity: float | None = Field(default=None, ge=0.25, le=1.5)
+
 
 
 class ScriptFilmVerificationRequest(BaseModel):
@@ -1473,6 +1483,63 @@ def create_plan_dialogue_correction(plan_id: str, data: DialogueCorrectionReques
         "approval_required": True,
         "note": "The new voice take is saved as a pending candidate. The active dialogue is unchanged until explicit approval. Word boundaries are audio-timed; intra-word visemes remain estimated.",
     }
+
+
+
+@router.post("/pipeline/plans/{plan_id}/dialogue-corrections/{candidate_id}/acting", status_code=201)
+def create_plan_dialogue_acting(plan_id: str, candidate_id: str, data: ActingPerformanceRequest, user=Depends(current_user)):
+    if not _account_plan_jobs(plan_id, user["id"]):
+        raise HTTPException(404, "Production plan not found for this account.")
+    with db() as c:
+        row = c.execute(
+            "SELECT kind,asset_json FROM plan_audio_assets WHERE id=? AND user_id=? AND plan_id=? AND kind IN ('dialogue','dialogue_candidate')",
+            (candidate_id, user["id"], plan_id),
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, "Active or pending dialogue take was not found.")
+    asset = json.loads(row["asset_json"])
+    from .acting_engine import build_audio_driven_acting
+    from .audio_alignment import AudioAlignmentError
+    from .performance_director import PerformanceDirectorError
+    try:
+        acting = build_audio_driven_acting(
+            plan_id, asset.get("character") or "Narrator", asset["url"],
+            emotion=data.emotion or asset.get("emotion") or "neutral",
+            delivery=data.delivery or asset.get("delivery") or "natural",
+            fps=data.fps, performance_style=data.performance_style,
+            acting_intensity=data.acting_intensity,
+        )
+    except (AudioAlignmentError, PerformanceDirectorError, FileNotFoundError, ValueError) as exc:
+        raise HTTPException(422, str(exc)[:800]) from exc
+    acting["dialogue_asset_id"] = candidate_id
+    acting["dialogue_asset_status"] = row["kind"]
+    with db() as c:
+        c.execute(
+            "INSERT INTO plan_dialogue_acting(id,user_id,plan_id,acting_json,created_at) VALUES(?,?,?,?,?)",
+            (acting["acting_id"], user["id"], plan_id, json.dumps(acting), time.time()),
+        )
+    return {"plan_id": plan_id, "acting_id": acting["acting_id"],
+            "character_name": acting["character_name"], "duration_seconds": acting["duration_seconds"],
+            "fps": acting["fps"], "keyframe_count": acting["keyframe_count"],
+            "aligned_word_count": len(acting["aligned_words"]),
+            "facial_channels": len(acting["channel_groups"]["facial"]),
+            "body_gaze_channels": len(acting["channel_groups"]["body_and_gaze"]),
+            "vocal_features": acting["vocal_features"], "performance_style": acting["performance_style"],
+            "note": "Unified acting track saved. Download its JSON through the GET endpoint and import it into a compatible Hifield Blender rig. Review before rendering."}
+
+
+@router.get("/pipeline/plans/{plan_id}/dialogue-corrections/{candidate_id}/acting")
+def get_plan_dialogue_acting(plan_id: str, candidate_id: str, user=Depends(current_user)):
+    if not _account_plan_jobs(plan_id, user["id"]):
+        raise HTTPException(404, "Production plan not found for this account.")
+    with db() as c:
+        row = c.execute(
+            "SELECT acting_json FROM plan_dialogue_acting WHERE id=? AND user_id=? AND plan_id=?",
+            (candidate_id, user["id"], plan_id),
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, "No unified acting track was found.")
+    return json.loads(row["acting_json"])
 
 
 @router.get("/pipeline/plans/{plan_id}/dialogue-corrections/{candidate_id}/lip-sync")
