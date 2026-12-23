@@ -91,6 +91,20 @@ class PipelineBuildRequest(BaseModel):
     height:int=Field(default=1080,ge=360,le=2160)
     fps:int=Field(default=24,ge=12,le=60)
 
+
+def record_usage_event(user_id, task, provider, model, units, unit_type, metadata=None, project_id=None, cost_usd=None):
+    """Best-effort metering hook for generation adapters; does not fail generation."""
+    try:
+        estimated, _ = estimate_cost(provider, model, float(units), unit_type)
+        cost = float(cost_usd) if cost_usd is not None else estimated
+        credits = round(cost * 1000, 4) if cost else float(units)
+        with db() as c:
+            c.execute("INSERT INTO usage VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                (uuid.uuid4().hex,user_id,project_id,task,provider,model,float(units),unit_type,cost,credits,time.time(),json.dumps(metadata or {})[:8000]))
+    except Exception:
+        return False
+    return True
+
 def _model_routes():
     try:return json.loads(os.getenv("HIFIELD_MODEL_ROUTES","{}"))
     except json.JSONDecodeError:return {}
