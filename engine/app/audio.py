@@ -1,4 +1,6 @@
 import json
+import shutil
+import subprocess
 import urllib.error
 import urllib.request
 import uuid
@@ -40,9 +42,22 @@ def generate_speech(text: str, voice: str, instructions: str, user_id: str | Non
             root = Path(__file__).resolve().parent.parent / settings.media_dir / "audio"
             root.mkdir(parents=True, exist_ok=True)
             filename = f"{uuid.uuid4().hex}.mp3"
-            (root / filename).write_bytes(audio_bytes)
+            audio_path = root / filename
+            audio_path.write_bytes(audio_bytes)
+            duration_seconds = None
+            ffprobe = shutil.which("ffprobe")
+            if ffprobe:
+                try:
+                    probe = subprocess.run(
+                        [ffprobe, "-v", "error", "-show_entries", "format=duration",
+                         "-of", "default=noprint_wrappers=1:nokey=1", str(audio_path)],
+                        capture_output=True, text=True, timeout=15, check=True,
+                    )
+                    duration_seconds = float(probe.stdout.strip())
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    duration_seconds = None
             record_usage_event(user_id, "speech_generation", candidate["provider"], model, len(text), "characters", {"voice": voice})
-            return {"id": filename[:-4], "url": f"/media/audio/{filename}", "voice": voice, "provider": candidate["provider"], "model": model, "format": "mp3", "characters": len(text), "text": text, "route_attempts": index + 1}
+            return {"id": filename[:-4], "url": f"/media/audio/{filename}", "voice": voice, "provider": candidate["provider"], "model": model, "format": "mp3", "characters": len(text), "text": text, "duration_seconds": duration_seconds, "route_attempts": index + 1}
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:1200]
             last_error = AudioProviderError(f"Speech provider {candidate['provider']}/{model} returned HTTP {exc.code}: {detail}")
