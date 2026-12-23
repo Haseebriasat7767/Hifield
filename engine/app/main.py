@@ -1,11 +1,11 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
 import json
 import uuid
 from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
-from .platform_services import router as platform_router, init_platform, record_usage_event
+from .platform_services import router as platform_router, init_platform, record_usage_event, current_user
 from .commercial_research import router as commercial_router, init_commercial
 from .video_adapters import submit_kling_omni_repair
 from .schemas import StoryPackageRequest, StudioTaskRequest, GenerationResult, ImageGenerationRequest
@@ -18,7 +18,7 @@ from .providers import EngineConfigurationError, ModelProviderError
 from .workflows import run_studio_task
 from .render import submit_render, get_render_status, retry_render, start_render_worker, RenderError
 from .render_schemas import RenderRequest
-from .projects import initialize_projects, create_project, list_projects, get_project, update_project, delete_project, add_asset, list_assets, get_workspace, save_workspace, initialize_continuity, list_continuity_facts, create_continuity_fact, update_continuity_fact, delete_continuity_fact, continuity_context
+from .projects import project_owned_by, initialize_projects, create_project, list_projects, get_project, update_project, delete_project, add_asset, list_assets, get_workspace, save_workspace, initialize_continuity, list_continuity_facts, create_continuity_fact, update_continuity_fact, delete_continuity_fact, continuity_context
 from .facial_animation import generate_facial_animation
 from .audio_alignment import build_audio_aligned_animation, AudioAlignmentError
 from .performance_director import build_character_performance_director, PerformanceDirectorError
@@ -46,7 +46,28 @@ MEDIA_PATH = Path(__file__).resolve().parent.parent / settings.media_dir
 MEDIA_PATH.mkdir(parents=True, exist_ok=True)
 app.mount("/media", StaticFiles(directory=str(MEDIA_PATH)), name="media")
 app.include_router(platform_router)
+
 app.include_router(commercial_router)
+
+
+@app.middleware("http")
+async def enforce_project_tenant_boundary(request: Request, call_next):
+    """Require an authenticated owner for every legacy project-scoped API route."""
+    path = request.url.path
+    if path.startswith("/api/v1/projects"):
+        try:
+            user = current_user(request.headers.get("authorization"))
+        except HTTPException as exc:
+            from starlette.responses import JSONResponse
+            return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+        parts = [part for part in path.split("/") if part]
+        if len(parts) >= 4:
+            project_id = parts[3]
+            if not project_owned_by(project_id, user["id"]):
+                from starlette.responses import JSONResponse
+                return JSONResponse(status_code=404, content={"detail": "Project not found."})
+        request.state.hifield_user = user
+    return await call_next(request)
 
 @app.on_event("startup")
 def start_background_workers():
@@ -205,13 +226,15 @@ def retry_render_job(job_id: str):
 
 
 @app.post("/api/v1/projects", status_code=201)
-def create_project_record(request: ProjectCreate):
-    return create_project(request.model_dump())
+def create_project_record(request: ProjectCreate, request_context: Request):
+    user = request_context.state.hifield_user
+    return create_project(request.model_dump(), user_id=user["id"])
 
 
 @app.get("/api/v1/projects")
-def get_project_records():
-    return list_projects()
+def get_project_records(request_context: Request):
+    user = request_context.state.hifield_user
+    return list_projects(user_id=user["id"])
 
 
 @app.get("/api/v1/projects/{project_id}")
