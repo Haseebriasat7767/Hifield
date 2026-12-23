@@ -33,7 +33,7 @@ class ScriptFilmVerificationTests(unittest.TestCase):
         self.assertEqual(r["targeted_replacement_shots"][0]["shot_id"],"s1")
     def test_dialogue_mismatch_is_flagged(self):
         r=build_script_verification_report(self.director,self.semantic,"Script.",self.scenes,
-            visual_analyzer=self.analyzer,transcriber=lambda _:{"text":"I never found that.","language":"en"})
+            visual_analyzer=self.analyzer,transcriber=lambda _:{"text":"The weather is sunny today.","language":"en"})
         self.assertIn("dialogue_deviation",[x["code"] for x in r["findings"]])
     def test_saved_dialogue_audio_is_transcribed_against_script_text(self):
         scenes=[{"scene_id":"scene1","shot_requirements":[{"shot_id":"s1"}]}]
