@@ -1,14 +1,14 @@
 import React,{useMemo,useState} from "react";
-import {Box,Check,Download,ExternalLink,RefreshCw,Sparkles,TriangleAlert} from "lucide-react";
+import {Box,Check,Download,ExternalLink,RefreshCw,Sparkles,TriangleAlert,WandSparkles} from "lucide-react";
 import "./CharacterReconstructionStudio.css";
 
 export default function CharacterReconstructionStudio({apiBase}){
   const [name,setName]=useState("");
-  const [referenceUrl,setReferenceUrl]=useState("");
-  const [view,setView]=useState("front");
-  const [identity,setIdentity]=useState('{"hair":"", "costume":"", "distinctive_features":""}');
+  const [referenceUrls,setReferenceUrls]=useState({front:"",left:"",right:"",back:""});
+  const [identity,setIdentity]=useState('{"hair":"","costume":"","distinctive_features":""}');
   const [brief,setBrief]=useState(null);
   const [generation,setGeneration]=useState(null);
+  const [rigging,setRigging]=useState(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -20,50 +20,74 @@ export default function CharacterReconstructionStudio({apiBase}){
     return data;
   };
   const create=async(e)=>{
-    e.preventDefault();setBusy(true);setError("");setNotice("");setGeneration(null);
+    e.preventDefault();setBusy(true);setError("");setNotice("");setGeneration(null);setRigging(null);
     try{
+      const references=Object.entries(referenceUrls).filter(([,url])=>url.trim()).map(([view,url])=>({image_url:url.trim(),view,is_primary:view==="front"}));
+      if(!references.length)throw new Error("Add at least one public image URL.");
       const identityProfile={stable_traits:JSON.parse(identity||"{}")};
-      const created=await request("/characters/reconstruction/brief",{method:"POST",body:JSON.stringify({character_name:name,references:[{image_url:referenceUrl,view,is_primary:true}],identity_profile:identityProfile,target:"rigged_glb",style:"cinematic_stylized"})});
+      const created=await request("/characters/reconstruction/brief",{method:"POST",body:JSON.stringify({character_name:name,references,identity_profile:identityProfile,target:"rigged_glb",style:"cinematic_stylized"})});
       setBrief(created);
-      const submitted=await request("/characters/reconstruction/briefs/"+encodeURIComponent(created.brief_id)+"/generate",{method:"POST",body:JSON.stringify({ai_model:"meshy-t3-preview",texture_model:"meshy-7",pose_mode:"a-pose"})});
+      const multi=references.length>1;
+      const submitted=await request("/characters/reconstruction/briefs/"+encodeURIComponent(created.brief_id)+"/generate",{method:"POST",body:JSON.stringify({ai_model:multi?"meshy-7.5":"meshy-t3-preview",texture_model:"meshy-7",pose_mode:"t-pose",multi_view:true})});
       setGeneration(submitted);
-      setNotice("3D generation submitted to Meshy. Refresh status while the provider processes the model.");
+      setNotice((multi?"Multi-view ":"Single-view ")+"3D generation submitted. Refresh status while Meshy processes the model.");
     }catch(err){setError(err.message)}
     finally{setBusy(false)}
   };
   const refresh=async()=>{
     if(!generation?.generation_id)return;
     setBusy(true);setError("");
-    try{const latest=await request("/characters/reconstruction/generations/"+encodeURIComponent(generation.generation_id));setGeneration(latest);setNotice(latest.status==="succeeded"?"GLB model generated and saved to Hifield.":latest.status==="failed"?"Provider generation failed. Review the error below.":"Generation is "+latest.status+" ("+(latest.progress||0)+"%).")}
+    try{const latest=await request("/characters/reconstruction/generations/"+encodeURIComponent(generation.generation_id));setGeneration(latest);setNotice(latest.status==="succeeded"?"3D mesh generated and saved. You can now submit the separate rigging stage.":latest.status==="failed"?"Provider generation failed. Review the error below.":"Generation is "+latest.status+" ("+(latest.progress||0)+"%).")}
+    catch(err){setError(err.message)}finally{setBusy(false)}
+  };
+  const startRigging=async()=>{
+    if(!generation?.generation_id)return;
+    setBusy(true);setError("");setNotice("");
+    try{const result=await request("/characters/reconstruction/generations/"+encodeURIComponent(generation.generation_id)+"/rig",{method:"POST",body:JSON.stringify({height_meters:1.7,skeleton_template:"mixamo",include_fingers:false})});setRigging(result);setNotice("Humanoid rigging task submitted. This is a separate provider-credit operation.")}
+    catch(err){setError(err.message)}finally{setBusy(false)}
+  };
+  const refreshRigging=async()=>{
+    if(!rigging?.rigging_id)return;
+    setBusy(true);setError("");
+    try{const latest=await request("/characters/reconstruction/riggings/"+encodeURIComponent(rigging.rigging_id));setRigging(latest);setNotice(latest.status==="succeeded"?"Rigged character and available motion previews saved to Hifield.":"Rigging is "+latest.status+" ("+(latest.progress||0)+"%).")}
     catch(err){setError(err.message)}finally{setBusy(false)}
   };
   return <section className="reconstruction-workspace">
-    <div className="story-intro"><div><div className="eyebrow">NEURAL CHARACTER LAB / 3D GENERATION</div><h2>Turn a character reference into a 3D asset.</h2><p>Submit a character image to Meshy, generate a textured 3D mesh and bring the resulting GLB into Hifield's character pipeline.</p></div><div className="story-orb"><Box size={32}/></div></div>
-    {!token&&<div className="reconstruction-alert"><TriangleAlert size={17}/> Sign in through Production Control Center first. This generation endpoint requires an authenticated account.</div>}
+    <div className="story-intro"><div><div className="eyebrow">NEURAL CHARACTER LAB / MULTI-VIEW + RIGGING</div><h2>Build a character from multiple angles.</h2><p>Fuse front, side and back references into one textured model, then explicitly submit a separate humanoid rigging task.</p></div><div className="story-orb"><Box size={32}/></div></div>
+    {!token&&<div className="reconstruction-alert"><TriangleAlert size={17}/> Sign in through Production Control Center first. These endpoints require an authenticated account.</div>}
     <div className="reconstruction-grid">
       <form className="story-form" onSubmit={create}>
-        <div className="story-form-heading"><span>CHARACTER REFERENCE</span><span className="draft-pill">MESHY API V2</span></div>
+        <div className="story-form-heading"><span>CHARACTER REFERENCES</span><span className="draft-pill">MESHY API V2</span></div>
         <label>CHARACTER NAME<input required minLength={1} maxLength={120} value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Maya Voss"/></label>
-        <label>PUBLIC IMAGE URL<input required type="text" value={referenceUrl} onChange={e=>setReferenceUrl(e.target.value)} placeholder="https://your-domain.com/media/maya-front.png"/></label>
-        <label>REFERENCE VIEW<select value={view} onChange={e=>setView(e.target.value)}><option value="front">Front</option><option value="three_quarter">Three-quarter</option><option value="left">Left side</option><option value="right">Right side</option><option value="back">Back</option><option value="full_body">Full body</option><option value="closeup">Face close-up</option></select></label>
+        {Object.entries({front:"FRONT VIEW (RECOMMENDED)",left:"LEFT SIDE VIEW",right:"RIGHT SIDE VIEW",back:"BACK VIEW"}).map(([view,label])=><label key={view}>{label}<input type="url" value={referenceUrls[view]} onChange={e=>setReferenceUrls(prev=>({...prev,[view]:e.target.value}))} placeholder="https://your-domain.com/media/character.png"/></label>)}
         <label>IDENTITY LOCKS (JSON)<textarea rows={4} value={identity} onChange={e=>setIdentity(e.target.value)}/></label>
-        <button className="primary-button story-submit" type="submit" disabled={busy||!token}><Sparkles size={16}/>{busy?"Submitting generation...":"Generate 3D character"} <ExternalLink size={14}/></button>
-        <p className="story-note">Generation uses the selected primary image only. Local /media references must be publicly reachable through HIFIELD_PUBLIC_BASE_URL. Meshy may consume provider credits; check its pricing and balance before submitting.</p>
+        <button className="primary-button story-submit" type="submit" disabled={busy||!token}><Sparkles size={16}/>{busy?"Submitting...":"Generate 3D character"} <ExternalLink size={14}/></button>
+        <p className="story-note">Two to four views use Meshy's multi-image fusion (front first). One view uses the single-image route. References must be publicly reachable HTTPS images. Multi-image generation and rigging may each consume separate provider credits.</p>
         {error&&<div className="engine-error">{error}</div>}
         {notice&&<div className="reconstruction-notice"><Check size={15}/>{notice}</div>}
       </form>
       <div className="reconstruction-results">
-        <div className="story-preview-top"><div><div className="eyebrow">GENERATION MONITOR</div><h3>{generation?.character_name||name||"3D character output"}</h3></div><span className="preview-number">{generation?String(generation.progress||0).padStart(3,"0")+"%":"—"}</span></div>
+        <div className="story-preview-top"><div><div className="eyebrow">GENERATION + RIG MONITOR</div><h3>{generation?.character_name||name||"3D character output"}</h3></div><span className="preview-number">{generation?String(generation.progress||0).padStart(3,"0")+"%":"—"}</span></div>
         {generation?<div className="reconstruction-output">
-          <div className="reconstruction-status"><span className={"reconstruction-dot "+generation.status}/><b>{(generation.status||"queued").replaceAll("_"," ").toUpperCase()}</b><span>{generation.provider||"meshy"} · {generation.model||"3D model"}</span></div>
+          <div className="reconstruction-status"><span className={"reconstruction-dot "+generation.status}/><b>{(generation.status||"queued").replaceAll("_"," ").toUpperCase()}</b><span>{generation.provider||"meshy"} · {generation.model||"3D model"} · {generation.reference_image_count||1} view(s)</span></div>
           <div className="reconstruction-progress"><i style={{width:Math.max(0,Math.min(100,generation.progress||0))+"%"}}/></div>
           {generation.thumbnail_url&&<img className="reconstruction-thumbnail" src={generation.thumbnail_url} alt="Generated 3D character preview"/>}
-          {generation.asset_url&&<a className="primary-button reconstruction-download" href={apiBase+generation.asset_url} target="_blank" rel="noreferrer"><Download size={15}/> Open generated GLB</a>}
+          {generation.asset_url&&<a className="primary-button reconstruction-download" href={apiBase+generation.asset_url} target="_blank" rel="noreferrer"><Download size={15}/> Open original GLB</a>}
           {generation.task_error&&<div className="engine-error">{generation.task_error}</div>}
-          <button className="outline-button" type="button" onClick={refresh} disabled={busy||["succeeded","failed","canceled"].includes(generation.status)}><RefreshCw size={14}/>{busy?"Checking...":"Refresh generation status"}</button>
-          <p className="story-note">Provider task: {generation.provider_task_id}</p>
-          <p className="story-note">A generated mesh is not automatically rigged. Hifield's rigging, skin-weight refinement, facial controls and animation integration remain separate steps.</p>
-        </div>:<div className="story-placeholder compact"><div className="placeholder-mark"><Box size={24}/></div><p>Submit a character reference to start a neural 3D generation task.</p><span>NO 3D GENERATION YET</span></div>}
+          <button className="outline-button" type="button" onClick={refresh} disabled={busy||["succeeded","failed","canceled"].includes(generation.status)}><RefreshCw size={14}/>{busy?"Checking...":"Refresh mesh status"}</button>
+          {generation.status==="succeeded"&&!rigging&&<button className="primary-button" type="button" onClick={startRigging} disabled={busy}><WandSparkles size={15}/> Submit humanoid rigging</button>}
+          {rigging&&<div className="reconstruction-output">
+            <div className="reconstruction-status"><span className={"reconstruction-dot "+rigging.status}/><b>RIG: {(rigging.status||"queued").replaceAll("_"," ").toUpperCase()}</b><span>{rigging.skeleton_template||"mixamo"}</span></div>
+            <div className="reconstruction-progress"><i style={{width:Math.max(0,Math.min(100,rigging.progress||0))+"%"}}/></div>
+            {rigging.rigged_asset_url&&<a className="primary-button reconstruction-download" href={apiBase+rigging.rigged_asset_url} target="_blank" rel="noreferrer"><Download size={15}/> Open rigged GLB</a>}
+            {rigging.walking_asset_url&&<a className="outline-button" href={apiBase+rigging.walking_asset_url} target="_blank" rel="noreferrer">Walking animation preview</a>}
+            {rigging.running_asset_url&&<a className="outline-button" href={apiBase+rigging.running_asset_url} target="_blank" rel="noreferrer">Running animation preview</a>}
+            {rigging.task_error&&<div className="engine-error">{rigging.task_error}</div>}
+            {!["succeeded","failed","canceled"].includes(rigging.status)&&<button className="outline-button" type="button" onClick={refreshRigging} disabled={busy}><RefreshCw size={14}/> Refresh rigging status</button>}
+          </div>}
+          <p className="story-note">Mesh task: {generation.provider_task_id}</p>
+          <p className="story-note">Rigging is separate from geometry generation. The rigged GLB is stored alongside—not over—the original mesh. Face blendshapes and production facial controls are not guaranteed by this provider rig.</p>
+        </div>:<div className="story-placeholder compact"><div className="placeholder-mark"><Box size={24}/></div><p>Add one or more views and submit a reconstruction task.</p><span>NO 3D GENERATION YET</span></div>}
         {brief&&<details className="reconstruction-brief"><summary>View reconstruction brief & quality requirements</summary><pre>{JSON.stringify(brief,null,2)}</pre></details>}
       </div>
     </div>
