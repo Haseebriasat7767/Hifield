@@ -21,6 +21,10 @@ export default function FilmPipelineConsole({request,apiBase,onActingTrack}){
   const [dialogueAnimation,setDialogueAnimation]=useState(null);
   const [dialogueActing,setDialogueActing]=useState(null);
   const [dialogueActingSummary,setDialogueActingSummary]=useState(null);
+  const [reactiveChoreographyJson,setReactiveChoreographyJson]=useState("");
+  const [reactiveEventsJson,setReactiveEventsJson]=useState("[]");
+  const [reactiveCameraJson,setReactiveCameraJson]=useState("[]");
+  const [reactiveReport,setReactiveReport]=useState(null);
   const [actingAssetId,setActingAssetId]=useState("");
   const [actingStyle,setActingStyle]=useState("");
   const [actingIntensity,setActingIntensity]=useState(0.7);
@@ -159,6 +163,17 @@ export default function FilmPipelineConsole({request,apiBase,onActingTrack}){
         setAudioPrompt(cue.prompt);setAudioKind(cue.kind==="music"?"music":"sfx");
         setAudioDuration(cue.kind==="music"?Math.max(1,Math.round(cue.duration_seconds)):cue.duration_seconds);setAudioStart(cue.timeline_start_seconds||0);
         setNotice("Cue loaded into the audio generator. Review the prompt and generate when ready.");
+      }else if(action==="reactiveChoreography"){
+        const choreography=JSON.parse(reactiveChoreographyJson||"{}");
+        const reactionEvents=JSON.parse(reactiveEventsJson||"[]");
+        const cameraShots=JSON.parse(reactiveCameraJson||"[]");
+        if(!choreography||typeof choreography!=="object"||Array.isArray(choreography))throw new Error("Choreography must be a JSON object.");
+        if(!Array.isArray(reactionEvents)||!Array.isArray(cameraShots))throw new Error("Reaction events and camera shots must be JSON arrays.");
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/reactive-choreography",{method:"POST",body:JSON.stringify({choreography,reaction_events:reactionEvents,camera_shots:cameraShots})});
+        setReactiveReport(data);setNotice("Multi-character reactive acting cues generated and saved. Review the timing and camera coverage before applying them to rigs.");
+      }else if(action==="loadReactiveChoreography"){
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/reactive-choreography");
+        setReactiveReport(data);setNotice("Saved reactive acting report loaded.");
       }else if(action==="quality"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/quality-review",{method:"POST"});
         setQualityReview(data);setNotice("Visual quality preflight completed. Review all findings before approval.");
