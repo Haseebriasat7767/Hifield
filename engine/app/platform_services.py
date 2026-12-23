@@ -71,6 +71,16 @@ def init_platform():
         CREATE INDEX IF NOT EXISTS idx_plan_script_verifications ON plan_script_verifications(user_id,plan_id,created_at);
         CREATE INDEX IF NOT EXISTS idx_plan_repair_tasks ON plan_repair_tasks(user_id,plan_id,created_at);
         """)
+        # Add approval metadata safely when upgrading an installation created
+        # during the first synchronization-engine rollout.
+        sync_columns = {row[1] for row in c.execute("PRAGMA table_info(plan_audio_visual_sync)").fetchall()}
+        for column, declaration in (
+            ("status", "TEXT NOT NULL DEFAULT 'awaiting_human_approval'"),
+            ("approved_by", "TEXT"),
+            ("approval_note", "TEXT"),
+        ):
+            if column not in sync_columns:
+                c.execute(f"ALTER TABLE plan_audio_visual_sync ADD COLUMN {column} {declaration}")
 
 def _hash_password(password: str, salt: bytes | None = None) -> str:
     if len(password)<12: raise ValueError("Password must contain at least 12 characters.")
