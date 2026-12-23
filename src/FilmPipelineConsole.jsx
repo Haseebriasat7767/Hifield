@@ -165,6 +165,10 @@ export default function FilmPipelineConsole({request,apiBase}){
         <p className="story-note">{task.finding?.description||task.finding?.message}</p>
         <p className="story-note">References: {task.canonical_references?.map(ref=>ref.name).join(", ")||"No canonical references saved"} · Previous: {task.neighbor_context?.previous?.shot_id||"none"} · Next: {task.neighbor_context?.next?.shot_id||"none"}</p>
         <textarea rows="4" readOnly value={task.repair_prompt}/>
+        {task.replacement_video_url&&<div className="pcc-pipeline-grid">
+          <label className="pcc-pipeline-label">ORIGINAL SHOT<video controls preload="metadata" style={{width:"100%",borderRadius:12,background:"#08090c"}} src={apiBase+task.source_video_url}/></label>
+          <label className="pcc-pipeline-label">REPAIRED SHOT<video controls preload="metadata" style={{width:"100%",borderRadius:12,background:"#08090c"}} src={apiBase+task.replacement_video_url}/></label>
+        </div>}
         {task.status==="prepared_for_human_review"||task.status==="failed"?<button className="primary-button" disabled={busy} onClick={()=>run("submitRepair",task)}>Submit repair to Kling Omni</button>:null}
         {task.status==="queued"?<p className="story-note">Queued job: {task.queue_job_id||"worker processing"} · Start the autonomous Hifield worker.</p>:null}
         {task.status==="replacement_ready_for_review"?<button className="outline-button" disabled={busy} onClick={()=>run("evaluateRepair",task)}>Evaluate replacement</button>:null}
