@@ -145,3 +145,118 @@ def download_generated_glb(model_url: str, user_id: str, generation_id: str) -> 
     destination = folder / filename
     destination.write_bytes(content)
     return "/media/characters/" + safe_user + "/" + filename
+
+
+def submit_multi_image_to_3d(
+    image_urls: list[str],
+    *,
+    ai_model: str = "meshy-7.5",
+    texture_model: str = "meshy-7",
+    texture_prompt: str = "",
+) -> dict[str, Any]:
+    """Submit one-to-four ordered views to Meshy's v2 multi-image endpoint."""
+    if not 2 <= len(image_urls) <= 4:
+        raise MeshyError("Multi-view reconstruction requires two to four reference images.")
+    if any(not isinstance(url, str) or not url.startswith("https://") for url in image_urls):
+        raise MeshyError("Every multi-view reference must be a publicly reachable HTTPS URL.")
+    if ai_model not in {"meshy-7.5", "meshy-7.1", "meshy-6-lite"}:
+        raise MeshyError("Multi-image reconstruction supports meshy-7.5, meshy-7.1 or meshy-6-lite; Smart Topology models are not supported.")
+    if texture_model not in {"meshy-7", "meshy-n1"}:
+        raise MeshyError("Multi-image texturing supports meshy-7 or meshy-n1.")
+    if len(texture_prompt) > 800:
+        raise MeshyError("Texture prompt must be 800 characters or fewer.")
+    payload: dict[str, Any] = {
+        "image_urls": image_urls,
+        "ai_model": ai_model,
+        "texture_model": texture_model,
+        "enable_pbr": texture_model == "meshy-7",
+        "texture_resolution": "2k",
+        "target_formats": ["glb", "fbx"],
+        "should_remesh": True,
+        "target_polycount": 30000,
+        "multi_view_thumbnails": True,
+        "thumbnail_resolution": 1024,
+    }
+    if ai_model in {"meshy-7.5", "meshy-7.1"}:
+        payload["topology"] = "quad"
+    if texture_prompt and texture_model == "meshy-7":
+        payload["texture_prompt"] = texture_prompt
+    task, headers = _request("/multi-image-to-3d", "POST", payload, timeout=90)
+    task_id = task.get("id")
+    if not task_id:
+        raise MeshyError("Meshy did not return a multi-image task ID.")
+    return {
+        "provider": "meshy",
+        "model": ai_model,
+        "texture_model": texture_model,
+        "generation_mode": "multi_image",
+        "provider_task_id": str(task_id),
+        "status": str(task.get("status", "PENDING")).lower(),
+        "progress": int(task.get("progress") or 0),
+        "retry_after": int(headers.get("Retry-After", "5") or 5),
+        "consumed_credits": task.get("consumed_credits"),
+        "reference_image_count": len(image_urls),
+    }
+
+
+def submit_rigging(
+    input_task_id: str,
+    *,
+    height_meters: float = 1.7,
+    skeleton_template: str = "mixamo",
+    include_fingers: bool = False,
+) -> dict[str, Any]:
+    """Submit a separate, explicitly requested humanoid rigging task."""
+    if not input_task_id or len(input_task_id) > 120 or any(
+        ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_" for ch in input_task_id
+    ):
+        raise MeshyError("Invalid source Meshy task ID.")
+    if not 0.3 <= float(height_meters) <= 3.5:
+        raise MeshyError("Character height must be between 0.3 and 3.5 meters.")
+    allowed = {"meshyrig", "mixamo", "ue5_mannequin", "max_biped", "unity_humanoid", "maya_human_ik", "blender_rigify_basic_human", "cc5_hd_neutral_base", "daz_genesis9"}
+    if skeleton_template not in allowed:
+        raise MeshyError("Unsupported humanoid skeleton template.")
+    payload = {
+        "input_task_id": input_task_id,
+        "animation_type": "biped",
+        "height_meters": float(height_meters),
+        "skeleton_template": skeleton_template,
+        "include_fingers": bool(include_fingers),
+    }
+    task, headers = _request("/rigging", "POST", payload, timeout=90)
+    task_id = task.get("id")
+    if not task_id:
+        raise MeshyError("Meshy did not return a rigging task ID.")
+    return {
+        "provider": "meshy",
+        "provider_task_id": str(task_id),
+        "status": str(task.get("status", "PENDING")).lower(),
+        "progress": int(task.get("progress") or 0),
+        "retry_after": int(headers.get("Retry-After", "5") or 5),
+        "consumed_credits": task.get("consumed_credits"),
+        "skeleton_template": skeleton_template,
+        "height_meters": float(height_meters),
+    }
+
+
+def get_rigging_task(task_id: str) -> dict[str, Any]:
+    if not task_id or len(task_id) > 120 or any(
+        ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_" for ch in task_id
+    ):
+        raise MeshyError("Invalid Meshy rigging task ID.")
+    task, headers = _request("/tasks/" + task_id, timeout=45)
+    output = task.get("output") or {}
+    animations = output.get("basic_animations") or {}
+    return {
+        "provider": "meshy",
+        "provider_task_id": task_id,
+        "status": str(task.get("status", "UNKNOWN")).lower(),
+        "progress": int(task.get("progress") or 0),
+        "task_error": (task.get("task_error") or {}).get("message") if isinstance(task.get("task_error"), dict) else task.get("task_error"),
+        "rigged_glb_url": output.get("rigged_character_glb_url"),
+        "rigged_fbx_url": output.get("rigged_character_fbx_url"),
+        "walking_glb_url": animations.get("walking_glb_url"),
+        "running_glb_url": animations.get("running_glb_url"),
+        "consumed_credits": task.get("consumed_credits"),
+        "retry_after": int(headers.get("Retry-After", "5") or 5),
+    }
