@@ -409,3 +409,13 @@ This milestone coordinates separate actor tracks and dialogue timing, but does n
 - Model research/training plan in docs/MODEL_RESEARCH_ROADMAP.md. No proprietary foundation model training is implemented or claimed.
 - New platform APIs require Bearer authentication, except worker endpoints which require HIFIELD_WORKER_SECRET. Existing legacy project/generation/render routes have not yet been migrated to per-user authorization; do not expose this development API publicly until that work is complete.
 - New platform foundation tests are in engine/tests/test_platform_foundations.py. Execute from engine with python -m unittest discover -s tests. A live integration/build test has not yet been run in this environment.
+
+
+### Scope and deployment notes for this platform milestone
+- Provider fallback currently runs for the OpenAI-compatible text adapter: it tries the configured primary model, then configured default candidates, and retries only on rate-limit/server/network failures. Image, video and speech adapters still use their dedicated configured provider/model; cross-provider automatic fallback for those modalities remains to be implemented.
+- Text token usage, image count, speech character count and video duration are recorded as best-effort system-level events from legacy unauthenticated generation routes. The usage ledger API can record authenticated per-user usage, but these older routes have not yet been migrated to attach the authenticated user identity.
+- The scene-to-shot endpoint currently creates a structured deterministic shot-list draft from scene text; it is not yet an LLM-directed shot-planning workflow. The assembly endpoint returns an EDL; submit that EDL to the existing render endpoint for MP4 export.
+- The renderer supports V1 picture clips, A1 audio clips, subtitles, supported transitions, volume and audio fades. It currently renders on the local host and reads only local /media assets.
+- Authentication is backend-only at this stage. The existing studio UI does not yet provide signup/login screens, and existing project/generation/render endpoints still need tenant authorization before public deployment.
+- SQLite queue primitives provide persistent jobs, leases and authenticated worker claim/completion. Generation tasks are not yet automatically dispatched to a distributed worker fleet; use a separate worker service and configure retries, dead-letter handling and observability before production.
+- S3 upload intents are optional and need a configured bucket, AWS credentials, bucket CORS/policy, encryption, retention, download authorization and lifecycle policies.
