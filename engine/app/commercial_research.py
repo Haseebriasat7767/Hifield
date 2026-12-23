@@ -231,8 +231,10 @@ def security_posture(user=Depends(current_user)):
         "password_hashing": "scrypt",
         "signed_access_tokens": "HMAC with configured secret; 24-hour lifetime",
         "account_scoped_platform_jobs": "implemented for platform job endpoints",
-        "tenant_isolation_all_legacy_routes": "not_verified",
-        "rate_limiting": "not_implemented",
+        "tenant_isolation_all_legacy_routes": "partial; project APIs check ownership, remaining media/render ownership audit required",
+        "api_authentication": "required on API routes except registration, login, public plan catalog and signed/internal callbacks",
+        "rate_limiting": "per-process in-memory limits; shared distributed limiter required",
+        "security_response_headers": "baseline headers enabled",
         "mfa_and_recovery": "not_implemented",
         "managed_secret_storage": "deployment_required",
         "distributed_queue": "not_implemented",
@@ -241,8 +243,8 @@ def security_posture(user=Depends(current_user)):
         "backup_restore_drills": "deployment_required",
         "observability_and_alerting": "deployment_required"
     }, "public_launch_allowed": False,
-    "blockers": ["migrate and audit every legacy project/media route for tenant ownership",
-                 "add rate limits, MFA/recovery and token rotation",
+    "blockers": ["complete tenant ownership for media objects, render jobs, and every project-linked platform resource",
+                 "replace per-process rate limits with a shared gateway/Redis limiter; add MFA, recovery and token rotation/revocation",
                  "deploy managed secrets, private object storage and malware scanning",
                  "use a distributed queue, monitoring, backups and tested recovery",
                  "complete external penetration test and incident-response runbook"]}
