@@ -46,7 +46,7 @@ def init_platform():
         CREATE TABLE IF NOT EXISTS plan_dialogue_animations(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,animation_json TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_plan_dialogue_animations ON plan_dialogue_animations(user_id,plan_id,created_at);
         CREATE TABLE IF NOT EXISTS plan_dialogue_acting(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,acting_json TEXT NOT NULL,created_at REAL NOT NULL);
-        CREATE TABLE IF NOT EXISTS plan_audio_visual_sync(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,source_manifest TEXT NOT NULL,created_at REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS plan_audio_visual_sync(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,source_manifest TEXT NOT NULL,created_at REAL NOT NULL,status TEXT NOT NULL DEFAULT 'awaiting_human_approval',approved_by TEXT,approval_note TEXT);
         CREATE INDEX IF NOT EXISTS idx_plan_audio_visual_sync ON plan_audio_visual_sync(user_id,plan_id,created_at);
         CREATE INDEX IF NOT EXISTS idx_plan_dialogue_acting ON plan_dialogue_acting(user_id,plan_id,created_at);
         CREATE TABLE IF NOT EXISTS plan_identity_refs(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,profile_json TEXT NOT NULL,created_at REAL NOT NULL);
@@ -184,6 +184,11 @@ class ActingPerformanceRequest(BaseModel):
 
 class AudioVisualSyncRequest(BaseModel):
     tolerance_seconds: float = Field(default=0.12, ge=0.02, le=1.0)
+
+
+class AudioVisualSyncApproval(BaseModel):
+    note: str = Field(min_length=8, max_length=1000)
+    acknowledge_flags: bool = False
 
 
 class CharacterReconstructionRequest(BaseModel):
@@ -1717,20 +1722,37 @@ def create_audio_visual_sync_review(plan_id: str, data: AudioVisualSyncRequest, 
     report["review_id"] = review_id
     report["source_manifest"] = manifest
     with db() as c:
-        c.execute("INSERT INTO plan_audio_visual_sync(id,user_id,plan_id,report_json,source_manifest,created_at) VALUES(?,?,?,?,?,?)", (review_id,user["id"],plan_id,json.dumps(report),manifest,time.time()))
+        c.execute("INSERT INTO plan_audio_visual_sync(id,user_id,plan_id,report_json,source_manifest,created_at,status) VALUES(?,?,?,?,?,?,?)", (review_id,user["id"],plan_id,json.dumps(report),manifest,time.time(),"awaiting_human_approval"))
     return report
 
 
 @router.get("/pipeline/plans/{plan_id}/audio-visual-sync")
 def get_audio_visual_sync_review(plan_id: str, user=Depends(current_user)):
     with db() as c:
-        row = c.execute("SELECT report_json,source_manifest FROM plan_audio_visual_sync WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"],plan_id)).fetchone()
+        row = c.execute("SELECT report_json,source_manifest,status,approval_note FROM plan_audio_visual_sync WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"],plan_id)).fetchone()
     if not row: raise HTTPException(404, "No audio-visual synchronization review exists for this plan.")
     report = json.loads(row["report_json"])
     _, current_manifest = _build_account_audio_visual_sync(plan_id,user["id"],report.get("tolerance_seconds",0.12))
     report["stale"] = current_manifest != row["source_manifest"]
+    report["review_status"] = "stale" if report["stale"] else row["status"]
+    report["approval_note"] = row["approval_note"]
     if report["stale"]: report["status"] = "stale"
     return report
+
+
+@router.post("/pipeline/plans/{plan_id}/audio-visual-sync/approve")
+def approve_audio_visual_sync_review(plan_id: str, data: AudioVisualSyncApproval, user=Depends(current_user)):
+    with db() as c:
+        row = c.execute("SELECT id,report_json,source_manifest,status FROM plan_audio_visual_sync WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"],plan_id)).fetchone()
+    if not row: raise HTTPException(404, "No audio-visual synchronization review exists for this plan.")
+    report = json.loads(row["report_json"])
+    _, current_manifest = _build_account_audio_visual_sync(plan_id,user["id"],report.get("tolerance_seconds",0.12))
+    if current_manifest != row["source_manifest"]: raise HTTPException(409, "Audio, acting or picture changed after this sync review. Run a fresh synchronization review.")
+    warnings = report.get("summary",{}).get("issue_counts",{}).get("warning",0)
+    if warnings and not data.acknowledge_flags: raise HTTPException(409, "Review and explicitly acknowledge synchronization warnings before approval.")
+    with db() as c:
+        c.execute("UPDATE plan_audio_visual_sync SET status='approved',approved_by=?,approval_note=? WHERE id=? AND user_id=?", (user["id"],data.note,row["id"],user["id"]))
+    return {"plan_id":plan_id,"review_id":row["id"],"status":"approved","approved_by":user["id"],"note":"Synchronization approval is bound to the exact picture, audio and acting source manifest."}
 
 
 @router.get("/pipeline/renders/{render_job_id}")
