@@ -13,6 +13,20 @@ class ProfessionalAudioMixTests(unittest.TestCase):
         self.assertEqual(clip.audio_role, "music")
         self.assertTrue(clip.dialogue_ducking)
 
+    def test_plan_edl_preserves_effect_and_ambience_roles(self):
+        rows = [{
+            "status": "succeeded",
+            "payload": {"plan_id": "plan-1", "shot": {"shot_id": "shot-1", "duration_seconds": 5}},
+            "result": {"shot_id": "shot-1", "video_url": "/media/videos/shot.mp4", "duration_seconds": 5},
+        }]
+        edl = build_plan_edl("plan-1", rows, music_assets=[
+            {"id": "fx", "url": "/media/audio/fx.mp3", "kind": "sfx", "duration": 2},
+            {"id": "amb", "url": "/media/audio/amb.mp3", "kind": "ambience", "duration": 5},
+        ])
+        roles = {clip["id"]: clip["audio_role"] for clip in edl["clips"]}
+        self.assertEqual(roles["fx"], "sfx")
+        self.assertEqual(roles["amb"], "ambience")
+
     def test_plan_edl_carries_music_ducking_to_renderer(self):
         rows = [{
             "status": "succeeded",
