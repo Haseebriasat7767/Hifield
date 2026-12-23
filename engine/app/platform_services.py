@@ -23,6 +23,7 @@ from .repair_intelligence import build_repair_tasks, build_script_repair_tasks
 from .video_continuity import evaluate_replacement_video, VideoContinuityError
 from .rig_compatibility import inspect_glb_rig, retarget_choreography, RigCompatibilityError
 from .audio_visual_sync import build_audio_visual_sync_report
+from .audio_visual_correction import build_sync_correction_plan
 
 router = APIRouter(prefix="/api/v1/platform", tags=["platform"])
 DB = Path(__file__).resolve().parent.parent / "generated" / "platform.sqlite3"
@@ -1782,6 +1783,33 @@ def approve_audio_visual_sync_review(plan_id: str, data: AudioVisualSyncApproval
     with db() as c:
         c.execute("UPDATE plan_audio_visual_sync SET status='approved',approved_by=?,approval_note=? WHERE id=? AND user_id=?", (user["id"],data.note,row["id"],user["id"]))
     return {"plan_id":plan_id,"review_id":row["id"],"status":"approved","approved_by":user["id"],"note":"Synchronization approval is bound to the exact picture, audio and acting source manifest."}
+
+
+@router.post("/pipeline/plans/{plan_id}/audio-visual-sync/correction-plan")
+def create_audio_visual_correction_plan(plan_id: str, user=Depends(current_user)):
+    """Create reviewable timing fixes from the latest current sync report; never applies edits."""
+    with db() as c:
+        row = c.execute(
+            "SELECT id,report_json,source_manifest,status FROM plan_audio_visual_sync "
+            "WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+            (user["id"], plan_id),
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, "Run an audio-visual synchronization review first.")
+    _, current_manifest = _build_account_audio_visual_sync(
+        plan_id, user["id"], json.loads(row["report_json"]).get("tolerance_seconds", 0.12)
+    )
+    if current_manifest != row["source_manifest"]:
+        raise HTTPException(409, "The synchronization report is stale. Run a fresh review before planning corrections.")
+    report = json.loads(row["report_json"])
+    report["review_id"] = row["id"]
+    try:
+        plan = build_sync_correction_plan(report)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    plan["source_manifest"] = row["source_manifest"]
+    plan["source_review_status"] = row["status"]
+    return plan
 
 
 @router.get("/pipeline/renders/{render_job_id}")
