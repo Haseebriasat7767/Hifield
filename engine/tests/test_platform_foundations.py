@@ -1,5 +1,6 @@
 import unittest
 from app.platform_services import _hash_password, _verify_password, choose_route, estimate_cost
+from app.provider_gateway import candidates, retryable_status
 class PlatformFoundationTests(unittest.TestCase):
     def test_password_hash_is_salted_and_verifiable(self):
         a=_hash_password("correct horse battery staple"); b=_hash_password("correct horse battery staple")
@@ -10,4 +11,19 @@ class PlatformFoundationTests(unittest.TestCase):
         cost,rate=estimate_cost("test","missing-model",12,"tokens"); self.assertEqual((cost,rate),(0,0))
     def test_route_shape_is_provider_independent(self):
         route=choose_route("unit-test-task"); self.assertIn("primary",route); self.assertIn("fallbacks",route)
+    def test_image_route_filters_unsupported_adapters_and_deduplicates(self):
+        import os
+        previous=os.environ.get("HIFIELD_MODEL_ROUTES")
+        try:
+            os.environ["HIFIELD_MODEL_ROUTES"]='{"image":{"candidates":[{"provider":"unsupported","model":"x"},{"provider":"openai_compatible","model":"img-a"},{"provider":"openai_compatible","model":"img-a"}]}}'
+            route=candidates("image","openai_compatible","img-default",{"openai_compatible"})
+            self.assertEqual([x["model"] for x in route],["img-a","img-default"])
+        finally:
+            if previous is None: os.environ.pop("HIFIELD_MODEL_ROUTES",None)
+            else: os.environ["HIFIELD_MODEL_ROUTES"]=previous
+    def test_retry_policy_is_limited_to_transient_statuses(self):
+        self.assertTrue(retryable_status(429))
+        self.assertTrue(retryable_status(503))
+        self.assertFalse(retryable_status(401))
+        self.assertFalse(retryable_status(400))
 if __name__=="__main__": unittest.main()
