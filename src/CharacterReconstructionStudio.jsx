@@ -60,7 +60,7 @@ export default function CharacterReconstructionStudio({apiBase}){
   const retargetChoreography=async()=>{
     if(!rigging?.rigging_id)return;
     setBusy(true);setError("");setNotice("");
-    try{const choreography=JSON.parse(choreographyJson);const result=await request("/characters/reconstruction/riggings/"+encodeURIComponent(rigging.rigging_id)+"/retarget",{method:"POST",body:JSON.stringify({choreography,character_name:generation?.character_name||name})});setRetargetResult(result);setNotice("Mapped "+result.frame_count+" animation keyframes to the character rig. Blender deformation validation is still required.")}
+    try{const choreography=JSON.parse(choreographyJson);if(choreography.actors?.length===1)choreography.actors[0].character_name=generation?.character_name||name;const result=await request("/characters/reconstruction/riggings/"+encodeURIComponent(rigging.rigging_id)+"/retarget",{method:"POST",body:JSON.stringify({choreography,character_name:generation?.character_name||name})});setRetargetResult(result);setNotice("Mapped "+result.frame_count+" animation keyframes to the character rig. Blender deformation validation is still required.")}
     catch(err){setError(err.message)}finally{setBusy(false)}
   };
   const refreshRigging=async()=>{
