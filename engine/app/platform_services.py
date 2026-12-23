@@ -484,6 +484,13 @@ def run_plan_continuity_review(plan_id: str, user=Depends(current_user)):
             if not video_url:
                 raise HTTPException(409, "A completed shot is missing its local video URL.")
             report = scan_video(video_url, profiles, sample_interval=2, threshold=65)
+            comparison_errors = [
+                comparison for frame in report.get("frames", [])
+                for comparison in frame.get("comparisons", [])
+                if comparison.get("error")
+            ]
+            if comparison_errors:
+                raise HTTPException(422, "Continuity scan could not compare every canonical reference. Check that all reference images exist and are readable under /media/.")
             shot_reports.append({"shot_id": (row["payload"].get("shot") or {}).get("shot_id"),
                                  "video_url": video_url, "scan": report})
     except VideoContinuityError as exc:
