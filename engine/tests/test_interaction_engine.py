@@ -93,5 +93,16 @@ class InteractionEngineTests(unittest.TestCase):
             ])
 
 
+    def test_unreachable_hand_contact_emits_balance_guidance(self):
+        report = solve_interactions(sample_choreography(), events=[
+            {"type": "hand_contact", "actor": "A", "hand": "right",
+             "start_seconds": 0, "end_seconds": 1, "target_position": [5, 1.5, 0]},
+        ])
+        frame = report["actors"][0]["keyframes"][0]
+        self.assertEqual(frame["balance"]["status"], "reach_limited")
+        self.assertFalse(frame["balance"]["root_shift_applied"])
+        self.assertGreater(report["diagnostics"]["balance_warnings"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
