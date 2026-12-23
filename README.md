@@ -856,3 +856,9 @@ Authenticated plan endpoints:
 The POST body contains `choreography`, optional `reaction_events`, `actor_profiles`, and `camera_shots`. The endpoint is scoped to an authenticated account's production plan and persists the generated report. Each directive includes actor, time, duration, attention target, authored emotion/gesture/posture, intensity and a human-review flag. The original choreography is not mutated, and no animation or edit is automatically approved or applied.
 
 Limitations: the engine uses supplied dialogue timing and authored events; it does not understand dialogue semantics or infer emotion. Attention targets are actor names and require a downstream rig/stage adapter to become eye/head rotations. Camera warnings rely on supplied visible-character metadata, not rendered-frame inspection. Shared IK, contact, collision avoidance, balance and automatic animation application remain separate pending work.
+
+### Reactive acting on the 3D Stage
+
+The 3D Stage accepts a saved `hifield_reactive_choreography_v1` report in its Reactive Acting panel. Paste the report returned by the reactive-choreography API or loaded in the Production Console. During timeline playback, active speaker/listener attention directives orient procedural stand-in heads and actor facing toward their named targets; compatible GLB rigs receive additive head/neck rotation when matching bones are found. Clear the report to return to the original choreography preview.
+
+This is a preview adapter, not full facial/body retargeting. It does not yet map every emotion/gesture to a rig-specific morph or motion clip, and bone axis conventions vary by asset. Validate each production rig before export; source choreography and animation files remain unchanged.
