@@ -568,7 +568,7 @@ def assemble_production_plan(plan_id: str, data: PlanAssemblyRequest, user=Depen
     try:
         with db() as c:
             saved_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='dialogue' ORDER BY created_at", (user["id"], plan_id)).fetchall()
-            saved_music_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='music' ORDER BY created_at", (user["id"], plan_id)).fetchall()
+            saved_music_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind IN ('music','sfx') ORDER BY created_at", (user["id"], plan_id)).fetchall()
         saved_voice = [json.loads(row["asset_json"]) for row in saved_rows]
         saved_music = [json.loads(row["asset_json"]) for row in saved_music_rows]
         voice_assets = saved_voice + data.voice_assets
@@ -685,3 +685,8 @@ def account_render_status(render_job_id: str, user=Depends(current_user)):
         raise HTTPException(404, "Render job is not available.") from exc
 
 
+
+
+# Keep generative audio routes separate from speech synthesis and provider routing.
+from .audio_platform import router as audio_generation_router
+router.include_router(audio_generation_router)
