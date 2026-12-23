@@ -259,7 +259,11 @@ def execute_repair_job(job: dict) -> dict:
             replacement_url = latest.get("video_url")
             if not replacement_url:
                 raise VideoProviderError("Kling completed without a downloaded replacement video.")
-            duration_seconds = float(prepared["segment_duration_seconds"])
+            raw_replacement_url = replacement_url
+            replacement_url = merge_replacement_segment(
+                task["source_video_url"], raw_replacement_url, prepared["segment_start_seconds"]
+            )
+            duration_seconds = float(task.get("source_duration_seconds") or prepared["segment_duration_seconds"])
             record_usage_event(
                 job["user_id"], "video_repair", "replicate",
                 str(latest.get("model") or settings.video_repair_model),
@@ -272,7 +276,7 @@ def execute_repair_job(job: dict) -> dict:
                 "repair_task_id": task_id, "plan_id": payload.get("plan_id"),
                 "shot_id": task.get("shot_id"), "status": "replacement_ready_for_review",
                 "source_video_url": task["source_video_url"],
-                "replacement_video_url": replacement_url,
+                "replacement_video_url": replacement_url, "generated_segment_url": raw_replacement_url,
                 "duration_seconds": duration_seconds, "segment_start_seconds": prepared["segment_start_seconds"],
                 "neighbor_reference_urls": prepared["neighbor_frame_urls"],
                 "canonical_reference_url": canonical["reference_image_url"],
