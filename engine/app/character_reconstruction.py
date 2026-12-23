@@ -122,11 +122,12 @@ def build_reconstruction_brief(
 def reconstruction_capabilities() -> dict[str, Any]:
     return {
         "brief_builder": True,
+        "meshy_image_to_3d_adapter": True,
         "reference_validation": True,
         "multi_view_coverage": True,
         "identity_locks": True,
-        "neural_geometry_generation": False,
-        "texture_generation": False,
+        "neural_geometry_generation": True,
+        "texture_generation": True,
         "production_skinning": False,
         "supported_targets": ["rigged_glb", "blend", "static_glb"],
     }
