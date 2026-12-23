@@ -23,6 +23,7 @@ from .audio_alignment import build_audio_aligned_animation, AudioAlignmentError
 from .performance_director import build_character_performance_director, PerformanceDirectorError
 from .action_blocking import generate_action_blocking
 from .multi_choreography import build_choreography
+from .interaction_engine import solve_interactions, InteractionEngineError
 from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest, VideoContinuityScanRequest, ShotRepairRequest, ShotRepairEvaluationRequest, TemporalContinuityRequest, MotionTrackingRequest, CharacterPerformanceRequest, MotionRetargetRequest, Rig3DCreateRequest, CharacterMeshCreateRequest, CharacterConceptRequest, FacialAnimationRequest, AudioAlignedFacialAnimationRequest, CharacterPerformanceDirectorRequest, ActionBlockingRequest, MultiCharacterChoreographyRequest
 from .visual_consistency import compare_visuals, VisualComparisonError
 from .video_continuity import scan_video, VideoContinuityError, prepare_repair_references, evaluate_replacement_video
@@ -667,6 +668,35 @@ def generate_project_choreography(project_id: str, request: MultiCharacterChoreo
         raise HTTPException(status_code=404, detail="Project not found.") from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/v1/projects/{project_id}/interaction/solve", status_code=201)
+def solve_project_character_interactions(project_id: str, request: dict):
+    """Solve stage-space actor avoidance, hand reach targets and foot locks."""
+    try:
+        get_project(project_id)
+        choreography = request.get("choreography")
+        if not isinstance(choreography, dict):
+            raise InteractionEngineError("A choreography JSON object is required.")
+        if str(choreography.get("project_id", "")) != str(project_id):
+            raise InteractionEngineError("Choreography project_id must match the route project.")
+        report = solve_interactions(
+            choreography,
+            props=request.get("props") or [],
+            events=request.get("events") or [],
+            minimum_actor_separation=request.get("minimum_actor_separation", 0.85),
+        )
+        output_dir = MEDIA_PATH / "interaction_solves" / project_id
+        output_dir.mkdir(parents=True, exist_ok=True)
+        report["report_url"] = "/media/interaction_solves/" + project_id + "/" + report["solve_id"] + ".json"
+        (output_dir / (report["solve_id"] + ".json")).write_text(json.dumps(report, indent=2), encoding="utf-8")
+        return report
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+    except InteractionEngineError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="Invalid interaction solve request.") from exc
 
 
 @app.post("/api/v1/projects/{project_id}/character-creator/generate", status_code=201)
