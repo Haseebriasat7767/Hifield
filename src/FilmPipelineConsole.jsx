@@ -261,8 +261,8 @@ export default function FilmPipelineConsole({request,apiBase,onActingTrack}){
         const offset=lipSyncOffset.trim()===""?null:Number(lipSyncOffset);
         if(offset!==null&&(!Number.isFinite(offset)||Math.abs(offset)>1.5))throw new Error("Director-confirmed offset must be between -1.5 and +1.5 seconds.");
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/shots/"+encodeURIComponent(visualLipSync.shot_id)+"/visual-lip-sync/correction",{method:"POST",body:JSON.stringify({dialogue_asset_id:lipSyncAssetId,manual_offset_seconds:offset})});
-        setLipSyncCorrection(data);setLipSyncApprovalNote("Reviewed the retimed acting preview on the character rig.");
-        setNotice(data.preview_acting_track?"Retimed acting candidate created. Original acting and footage remain unchanged.":"Correction recommendations prepared. Enter a confirmed offset and create a preview before approval.");
+        setLipSyncCorrection(data);if(data.preview_acting_track)onActingTrack?.(data.preview_acting_track);setLipSyncApprovalNote("Reviewed the retimed acting preview on the character rig.");
+        setNotice(data.preview_acting_track?"Retimed acting candidate connected to the Stage for preview. Original saved acting and footage remain unchanged.":"Correction recommendations prepared. Enter a confirmed offset and create a preview before approval.");
       }else if(action==="approveLipSyncCorrection"){
         if(!lipSyncCorrection?.correction_id)throw new Error("Create a retiming preview first.");
         if(lipSyncApprovalNote.trim().length<8)throw new Error("Enter an approval note of at least 8 characters.");
