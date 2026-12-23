@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from PIL import Image
-from app.quality_supervisor import _frame_metrics, inspect_plan_quality
+from app.quality_supervisor import _frame_metrics, _temporal_metrics, _source_manifest, inspect_plan_quality
 
 
 class QualitySupervisorTests(unittest.TestCase):
@@ -23,16 +23,40 @@ class QualitySupervisorTests(unittest.TestCase):
         def fake_inspect(url, shot_id):
             value = 20 if shot_id == "shot-01" else 90
             return {"shot_id": shot_id, "video_url": url, "metadata": {}, "status": "passed",
-                    "samples": [{"mean_luminance": value}] * 3, "findings": []}
+                    "samples": [{"mean_luminance": value, "mean_saturation": 0.25}] * 3, "samples_analyzed": 3, "quality_score": 100, "temporal_metrics": {}, "findings": []}
         with patch("app.quality_supervisor.inspect_shot", side_effect=fake_inspect):
             report = inspect_plan_quality("plan", jobs)
         self.assertEqual(report["warnings"], 1)
-        self.assertEqual(report["shots"][1]["findings"][0]["code"], "adjacent_exposure_jump")
+        self.assertEqual(report["shots"][1]["findings"][0]["code"], "adjacent_color_match")
         self.assertEqual(report["status"], "awaiting_human_approval")
 
     def test_plan_rejects_incomplete_shots(self):
         with self.assertRaises(ValueError):
             inspect_plan_quality("plan", [{"id": "a", "status": "running", "result": None}])
+
+    def test_temporal_metrics_detect_alternating_exposure(self):
+        samples = [{"mean_luminance": value, "frame_difference": 12}
+                   for value in (20, 80, 20, 80, 20)]
+        metrics = _temporal_metrics(samples)
+        self.assertEqual(metrics["flicker_score"], 1.0)
+        self.assertEqual(metrics["max_luminance_step"], 60)
+
+    def test_frame_metrics_include_noise_and_composition_proxies(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "frame.jpg"
+            image = Image.new("RGB", (64, 64), (80, 100, 120))
+            image.save(path)
+            metrics = _frame_metrics(path)
+            self.assertIn("high_frequency_residual", metrics)
+            self.assertIn("edge_centroid", metrics)
+            self.assertEqual(len(metrics["edge_centroid"]), 2)
+
+    def test_source_manifest_binds_review_to_job_version(self):
+        jobs = [{"id": "job-1", "updated_at": 12.5, "payload": {"shot": {"shot_id": "shot-1"}},
+                 "result": {"video_url": "/media/shot.mp4"}}]
+        manifest = _source_manifest(jobs)
+        self.assertEqual(manifest[0]["video_url"], "/media/shot.mp4")
+        self.assertEqual(manifest[0]["updated_at"], 12.5)
 
 
 if __name__ == "__main__":
