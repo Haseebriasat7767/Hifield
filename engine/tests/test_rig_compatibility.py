@@ -1,6 +1,7 @@
 import json
 import struct
 import unittest
+from pathlib import Path
 
 from app.rig_compatibility import RigCompatibilityError, inspect_glb_rig, retarget_choreography
 
@@ -82,6 +83,12 @@ class RigCompatibilityTests(unittest.TestCase):
         choreography = {"format": "hifield_multi_character_choreography_v1", "actors": []}
         with self.assertRaises(RigCompatibilityError):
             retarget_choreography(choreography, self.compatibility, "Maya")
+
+    def test_blender_bridge_scripts_are_valid_python(self):
+        tools_dir = Path(__file__).resolve().parents[1] / "tools"
+        for filename in ("hifield_blender_retarget_glb.py", "hifield_blender_rig_validation.py"):
+            source_path = tools_dir / filename
+            compile(source_path.read_text(encoding="utf-8"), str(source_path), "exec")
 
     def test_rejects_excessive_keyframes(self):
         choreography = {"format": "hifield_multi_character_choreography_v1", "actors": [{
