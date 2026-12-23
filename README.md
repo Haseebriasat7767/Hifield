@@ -1,5 +1,14 @@
 # Hifield — Original AI Film Studio
 
+## Character-Specific Facial Intelligence & Rig Calibration
+
+- Rig compatibility inspection reads glTF 2.0 mesh primitive morph targets and names from `mesh.extras.targetNames`; unnamed targets receive stable mesh/index labels.
+- A character-specific calibration report maps discovered morph names to Hifield facial channels, including common ARKit-style left/right targets, and reports channel coverage, core-control gaps and ambiguous matches.
+- Calibration profiles support bounded expression, left-side and right-side gains. The report is surfaced in the Character Reconstruction Studio beside skeleton compatibility results.
+- The analysis is non-destructive: it does not modify the GLB, invent missing blendshapes or claim a morph visibly works. Morph names and GLB structure cannot establish vertex deformation, target ranges, expression quality or anatomical correctness.
+- For targets without `mesh.extras.targetNames`, generated names are placeholders and will not map to semantic channels. Inspect actual expression deformations before approving a production character. Automatic deformation calibration and persistent approved profiles are not yet implemented.
+
+
 Hifield is being built as an independent creative-production platform. Hifield owns the project workflow, creative orchestration, structured story data, continuity rules, production state and media pipeline. Model providers are adapters behind the engine rather than the product itself.
 
 ## Film-Level Story Intelligence
