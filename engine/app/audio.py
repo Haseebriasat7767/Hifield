@@ -35,7 +35,7 @@ def generate_speech(text: str, voice: str, instructions: str) -> dict:
         try:
             with urllib.request.urlopen(request, timeout=settings.request_timeout) as response:
                 audio_bytes = response.read()
-            if not audio_bytes or not (audio_bytes.startswith(b"ID3") or audio_bytes[:2] in (b"\\xff\\xfb", b"\\xff\\xf3", b"\\xff\\xf2")):
+            if not audio_bytes or not (audio_bytes.startswith(b"ID3") or audio_bytes[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2")):
                 raise AudioProviderError("Speech provider returned an empty or unrecognized MP3 response.")
             root = Path(__file__).resolve().parent.parent / settings.media_dir / "audio"
             root.mkdir(parents=True, exist_ok=True)
