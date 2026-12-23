@@ -79,7 +79,8 @@ class WorkerQueueTests(unittest.TestCase):
                     "source_video_url": "/media/source.mp4", "source_duration_seconds": 12,
                     "target_timestamp_seconds": 5,
                     "canonical_references": [{"name": "Hero", "reference_image_url": "/media/hero.png"}],
-                    "repair_prompt": "Correct the coat only.",\n                    "neighbor_context": {"previous": {"video_url": "/media/prev.mp4"}, "next": {"video_url": "/media/next.mp4"}}}},
+                    "repair_prompt": "Correct the coat only.",
+                    "neighbor_context": {"previous": {"video_url": "/media/prev.mp4"}, "next": {"video_url": "/media/next.mp4"}}}},
         }
         with patch.object(worker, "settings", SimpleNamespace(public_base_url="https://media.example", video_repair_model="kwaivgi/kling-v3-omni-video")), \
              patch.object(worker, "prepare_repair_references", return_value={
@@ -91,8 +92,10 @@ class WorkerQueueTests(unittest.TestCase):
              patch.object(worker, "refresh_video_job", return_value={
                  "status": "succeeded", "video_url": "/media/videos/raw.mp4", "model": "kwaivgi/kling-v3-omni-video"}), \
              patch.object(worker, "merge_replacement_segment", return_value="/media/repair_merged/final.mp4"), \
-             patch.object(worker, "record_usage_event"):
+             patch.object(worker, "record_usage_event") as meter:
             result = worker.execute_repair_job(job)
+            meter.assert_called_once()
+            self.assertEqual(meter.call_args.args[4], 8.0)
         self.assertEqual(result["replacement_video_url"], "/media/repair_merged/final.mp4")
         self.assertEqual(result["generated_segment_url"], "/media/videos/raw.mp4")
         with sqlite3.connect(self.db_path) as conn:
