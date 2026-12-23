@@ -222,8 +222,20 @@ def solve_interactions(
                     continue
                 collision_count += 1
                 direction = _normalize([dx, 0.0, dz], [-1.0 if i < j else 1.0, 0.0, 0.0])
-                push = (minimum_actor_separation - distance) / 2.0
-                for frame, sign in ((a, 1.0), (b, -1.0)):
+                a_name, b_name = output_tracks[i]["character_name"], output_tracks[j]["character_name"]
+                a_locked = any(e["type"] == "foot_lock" and e["actor"].casefold() == a_name.casefold()
+                               and e["start_seconds"] <= time <= e["end_seconds"] for e in normalized_events)
+                b_locked = any(e["type"] == "foot_lock" and e["actor"].casefold() == b_name.casefold()
+                               and e["start_seconds"] <= time <= e["end_seconds"] for e in normalized_events)
+                if a_locked and b_locked:
+                    push_a = push_b = 0.0
+                elif a_locked:
+                    push_a, push_b = 0.0, minimum_actor_separation - distance
+                elif b_locked:
+                    push_a, push_b = minimum_actor_separation - distance, 0.0
+                else:
+                    push_a = push_b = (minimum_actor_separation - distance) / 2.0
+                for frame, sign, push in ((a, 1.0, push_a), (b, -1.0, push_b)):
                     nx = max(-10.0, min(10.0, frame["stage_position"]["x"] + direction[0] * push * sign))
                     nz = max(-10.0, min(10.0, frame["stage_position"]["z"] + direction[2] * push * sign))
                     frame["collision_adjustment"][0] += nx - frame["stage_position"]["x"]
