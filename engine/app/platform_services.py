@@ -745,6 +745,7 @@ def evaluate_plan_repair_task(plan_id: str, task_id: str, user=Depends(current_u
         report = evaluate_replacement_video(
             task["replacement_video_url"], profiles,
             task.get("neighbor_reference_urls") or [],
+            focus_timestamp=task.get("target_timestamp_seconds"),
         )
     except VideoContinuityError as exc:
         raise HTTPException(422, str(exc)) from exc
