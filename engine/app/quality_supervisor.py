@@ -1,17 +1,23 @@
-"""Local sampled-frame visual quality checks for production-plan shot media."""
+"""Temporal technical quality supervision for local Hifield film assets.
+
+Uses bounded FFmpeg frame sampling and Pillow metrics. Results are heuristics,
+not semantic judgements or a substitute for human review.
+"""
 from __future__ import annotations
 
 import json
+import math
 import shutil
 import subprocess
 import uuid
 from pathlib import Path
-from PIL import Image, ImageStat, ImageFilter
+from PIL import Image, ImageStat, ImageFilter, ImageChops
 from .config import settings
 
 MEDIA_ROOT = (Path(__file__).resolve().parent.parent / settings.media_dir).resolve()
 MAX_BYTES = 2 * 1024 * 1024 * 1024
 MAX_SECONDS = 1800
+MAX_SAMPLES = 240
 
 
 class QualityReviewError(ValueError):
@@ -37,12 +43,11 @@ def _probe(path: Path) -> dict:
     if not ffprobe:
         raise QualityReviewError("ffprobe is required for visual quality review.")
     try:
-        result = subprocess.run(
-            [ffprobe, "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)],
-            capture_output=True, text=True, timeout=30, check=True,
-        )
+        result = subprocess.run([ffprobe, "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)],
+                                capture_output=True, text=True, timeout=30, check=True)
         data = json.loads(result.stdout)
         video = next((s for s in data.get("streams", []) if s.get("codec_type") == "video"), None)
+        audio = next((s for s in data.get("streams", []) if s.get("codec_type") == "audio"), None)
         if not video:
             raise QualityReviewError("A shot asset contains no video stream.")
         duration = float(data.get("format", {}).get("duration") or video.get("duration") or 0)
@@ -50,8 +55,9 @@ def _probe(path: Path) -> dict:
         if duration <= 0 or duration > MAX_SECONDS or not width or not height:
             raise QualityReviewError("A shot has invalid duration or frame dimensions.")
         return {"duration_seconds": duration, "width": width, "height": height,
-                "codec": video.get("codec_name", "unknown"),
-                "fps": video.get("r_frame_rate", "unknown")}
+                "aspect_ratio": round(width / height, 4), "codec": video.get("codec_name", "unknown"),
+                "fps": video.get("avg_frame_rate") or video.get("r_frame_rate", "unknown"),
+                "has_audio": audio is not None}
     except QualityReviewError:
         raise
     except Exception as exc:
@@ -63,14 +69,111 @@ def _frame_metrics(image_path: Path) -> dict:
         image = source.convert("RGB").resize((320, 180))
     pixels = list(image.getdata())
     count = max(1, len(pixels))
-    luminance = [(0.2126*r + 0.7152*g + 0.0722*b) for r, g, b in pixels]
+    luminance = [0.2126*r + 0.7152*g + 0.0722*b for r, g, b in pixels]
     black_ratio = sum(value < 12 for value in luminance) / count
     mean_luma = sum(luminance) / count
     saturation = sum(max(p)-min(p) for p in pixels) / (count * 255)
-    edges = image.convert("L").filter(ImageFilter.FIND_EDGES)
+    gray = image.convert("L")
+    edges = gray.filter(ImageFilter.FIND_EDGES)
     sharpness = ImageStat.Stat(edges).var[0]
+    smooth = gray.filter(ImageFilter.GaussianBlur(radius=1.2))
+    residual = ImageChops.difference(gray, smooth)
+    noise = ImageStat.Stat(residual).var[0]
+    edge_pixels = list(edges.getdata())
+    edge_total = sum(edge_pixels) or 1
+    width, height = image.size
+    center_x = sum((i % width) * value for i, value in enumerate(edge_pixels)) / edge_total / width
+    center_y = sum((i // width) * value for i, value in enumerate(edge_pixels)) / edge_total / height
+    thirds_distance = min(abs(center_x - 1/3), abs(center_x - 2/3), abs(center_y - 1/3), abs(center_y - 2/3))
     return {"mean_luminance": round(mean_luma, 2), "black_pixel_ratio": round(black_ratio, 4),
-            "mean_saturation": round(saturation, 4), "edge_variance": round(sharpness, 2)}
+            "mean_saturation": round(saturation, 4), "edge_variance": round(sharpness, 2),
+            "high_frequency_residual": round(noise, 2),
+            "edge_centroid": [round(center_x, 3), round(center_y, 3)],
+            "edge_centroid_thirds_distance": round(thirds_distance, 3)}
+
+
+def _temporal_metrics(samples: list[dict]) -> dict:
+    if not samples:
+        return {"luminance_stddev": 0, "max_luminance_step": 0, "flicker_score": 0,
+                "frame_difference_mean": 0, "frame_difference_spikes": 0}
+    values = [float(x["mean_luminance"]) for x in samples]
+    steps = [values[i] - values[i-1] for i in range(1, len(values))]
+    abs_steps = [abs(x) for x in steps]
+    alternating = sum(1 for a, b in zip(steps, steps[1:]) if a * b < 0 and abs(a) > 8 and abs(b) > 8)
+    diffs = [float(x.get("frame_difference", 0)) for x in samples[1:]]
+    return {"luminance_stddev": round(math.sqrt(sum((x-sum(values)/len(values))**2 for x in values)/len(values)), 2),
+            "max_luminance_step": round(max(abs_steps, default=0), 2),
+            "flicker_score": round(alternating / max(1, len(steps)-1), 3),
+            "frame_difference_mean": round(sum(diffs)/len(diffs), 2) if diffs else 0,
+            "frame_difference_spikes": sum(1 for x in diffs if x > 35)}
+
+
+def _shot_findings(metadata: dict, samples: list[dict], temporal: dict) -> list[dict]:
+    findings = []
+    black = max((item["black_pixel_ratio"] for item in samples), default=0)
+    if black >= 0.80:
+        findings.append({"severity": "critical", "code": "predominantly_black_frame",
+            "message": "A sampled frame is predominantly black.",
+            "recommendation": "Inspect the timestamp and replace or repair the shot if the black frame is unintended."})
+    elif black >= 0.35:
+        findings.append({"severity": "warning", "code": "possible_fade_or_black_frame",
+            "message": "A sampled frame contains an unusually large black region.",
+            "recommendation": "Check whether this is an intentional fade or an unwanted interruption."})
+    if samples and max(x["edge_variance"] for x in samples) < 3:
+        findings.append({"severity": "warning", "code": "possible_blur",
+            "message": "All sampled frames have very low edge detail.",
+            "recommendation": "Inspect full-resolution frames; consider a sharper source or restrained sharpening if blur is unintended."})
+    if samples and sum(x["high_frequency_residual"] for x in samples)/len(samples) > 420:
+        findings.append({"severity": "warning", "code": "possible_noise_or_grain",
+            "message": "Frames contain unusually high high-frequency image variation.",
+            "recommendation": "Inspect at delivery resolution; apply restrained denoising only if the texture is unwanted."})
+    if min(metadata["width"], metadata["height"]) < 480:
+        findings.append({"severity": "warning", "code": "low_resolution",
+            "message": "The source resolution is below 480 pixels on its shorter side.",
+            "recommendation": "Use a higher-resolution generation or source asset where possible."})
+    if temporal["flicker_score"] >= 0.65 and temporal["max_luminance_step"] >= 18:
+        findings.append({"severity": "warning", "code": "possible_exposure_flicker",
+            "message": "Repeated alternating brightness changes suggest possible exposure flicker.",
+            "recommendation": "Review the sampled sequence; stabilize exposure or regenerate if the flicker is not intentional."})
+    elif temporal["max_luminance_step"] >= 45:
+        findings.append({"severity": "warning", "code": "large_temporal_luminance_jump",
+            "message": "A large brightness change occurs between sampled frames.",
+            "recommendation": "Inspect the timestamp; this may be a lighting change, edit, flash or exposure discontinuity."})
+    if temporal["frame_difference_spikes"] > max(2, len(samples)//8):
+        findings.append({"severity": "warning", "code": "irregular_frame_change",
+            "message": "Several sampled frame transitions have unusually large visual differences.",
+            "recommendation": "Review for unintended cuts, flashes, abrupt camera changes or generation instability."})
+    return findings
+
+
+def _extract_samples(path: Path, duration: float, ffmpeg: str, sample_dir: Path) -> list[dict]:
+    rate = max(3.0 / duration, min(1.0, MAX_SAMPLES / duration))
+    pattern = sample_dir / "frame_%04d.jpg"
+    try:
+        subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-i", str(path),
+            "-vf", f"fps={rate:.6f},scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2",
+            "-frames:v", str(MAX_SAMPLES), "-q:v", "3", "-y", str(pattern)],
+            capture_output=True, text=True, timeout=240, check=True)
+    except Exception as exc:
+        raise QualityReviewError("FFmpeg could not extract the bounded temporal frame sample.") from exc
+    paths = sorted(sample_dir.glob("frame_*.jpg"))
+    if len(paths) < 1:
+        raise QualityReviewError("FFmpeg did not produce any analyzable frames.")
+    samples = []
+    previous = None
+    for index, frame_path in enumerate(paths):
+        metrics = _frame_metrics(frame_path)
+        if previous is None:
+            difference = 0.0
+        else:
+            with Image.open(previous) as a, Image.open(frame_path) as b:
+                diff = ImageChops.difference(a.convert("L").resize((160, 90)), b.convert("L").resize((160, 90)))
+                difference = ImageStat.Stat(diff).mean[0]
+        metrics["frame_difference"] = round(difference, 2)
+        metrics["timestamp_seconds"] = round(min(index / rate, duration), 2)
+        samples.append(metrics)
+        previous = frame_path
+    return samples
 
 
 def inspect_shot(video_url: str, shot_id: str) -> dict:
@@ -81,45 +184,31 @@ def inspect_shot(video_url: str, shot_id: str) -> dict:
         raise QualityReviewError("FFmpeg is required for visual quality review.")
     sample_dir = (MEDIA_ROOT / "quality_frames" / uuid.uuid4().hex).resolve()
     sample_dir.mkdir(parents=True, exist_ok=True)
-    samples = []
-    findings = []
     try:
-        for fraction in (0.1, 0.5, 0.9):
-            timestamp = min(metadata["duration_seconds"] * fraction, max(0, metadata["duration_seconds"] - 0.05))
-            target = sample_dir / f"frame_{len(samples)}.jpg"
-            subprocess.run(
-                [ffmpeg, "-hide_banner", "-loglevel", "error", "-ss", f"{timestamp:.3f}",
-                 "-i", str(path), "-frames:v", "1", "-vf", "scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2",
-                 "-y", str(target)],
-                capture_output=True, text=True, timeout=45, check=True,
-            )
-            if not target.is_file():
-                raise QualityReviewError("FFmpeg failed to extract a representative frame.")
-            metrics = _frame_metrics(target)
-            samples.append({"timestamp_seconds": round(timestamp, 2), **metrics})
-        black = max(item["black_pixel_ratio"] for item in samples)
-        if black >= 0.80:
-            findings.append({"severity": "critical", "code": "predominantly_black_frame",
-                             "message": "A sampled frame is predominantly black.",
-                             "recommendation": "Replace or repair the shot, then run quality review again."})
-        elif black >= 0.35:
-            findings.append({"severity": "warning", "code": "possible_fade_or_black_frame",
-                             "message": "A sampled frame contains an unusually large black region.",
-                             "recommendation": "Check whether this is an intentional fade or an unwanted interruption."})
-        if max(item["edge_variance"] for item in samples) < 3.0:
-            findings.append({"severity": "warning", "code": "possible_blur",
-                             "message": "All sampled frames have very low edge detail.",
-                             "recommendation": "Inspect the source at full resolution; it may be intentionally soft or out of focus."})
-        if min(metadata["width"], metadata["height"]) < 480:
-            findings.append({"severity": "warning", "code": "low_resolution",
-                             "message": "The source resolution is below 480 pixels on its shorter side.",
-                             "recommendation": "Use a higher-resolution generation or source asset where possible."})
+        samples = _extract_samples(path, metadata["duration_seconds"], ffmpeg, sample_dir)
+        temporal = _temporal_metrics(samples)
+        findings = _shot_findings(metadata, samples, temporal)
+        if not metadata["has_audio"]:
+            findings.append({"severity": "info", "code": "no_source_audio",
+                "message": "The video has no embedded audio stream.",
+                "recommendation": "Confirm that dialogue, music and sound effects are supplied on the film audio tracks."})
+        score = max(0, 100 - 40*sum(x["severity"] == "critical" for x in findings)
+                    - 8*sum(x["severity"] == "warning" for x in findings))
         return {"shot_id": shot_id, "video_url": video_url, "metadata": metadata,
-                "samples": samples, "findings": findings, "status": "critical" if any(x["severity"] == "critical" for x in findings) else ("warning" if findings else "passed")}
+            "samples_analyzed": len(samples), "temporal_metrics": temporal,
+            "quality_score": score, "samples": samples, "findings": findings,
+            "status": "critical" if any(x["severity"] == "critical" for x in findings)
+                      else ("warning" if any(x["severity"] == "warning" for x in findings) else "passed")}
     finally:
         for item in sample_dir.glob("*"):
             item.unlink(missing_ok=True)
         sample_dir.rmdir()
+
+
+def _source_manifest(jobs: list[dict]) -> list[dict]:
+    return [{"job_id": row["id"], "shot_id": (row.get("payload", {}).get("shot") or {}).get("shot_id") or row["id"],
+             "video_url": (row.get("result") or {}).get("video_url"), "updated_at": row.get("updated_at")}
+            for row in jobs]
 
 
 def inspect_plan_quality(plan_id: str, jobs: list[dict]) -> dict:
@@ -136,19 +225,27 @@ def inspect_plan_quality(plan_id: str, jobs: list[dict]) -> dict:
     for previous, current in zip(reports, reports[1:]):
         a = sum(x["mean_luminance"] for x in previous["samples"]) / len(previous["samples"])
         b = sum(x["mean_luminance"] for x in current["samples"]) / len(current["samples"])
-        delta = abs(a - b)
-        if delta >= 35:
-            current["findings"].append({"severity": "warning", "code": "adjacent_exposure_jump",
-                "message": f"Large sampled brightness difference from {previous['shot_id']} ({delta:.1f} luma points).",
-                "recommendation": "Review the cut and apply per-shot exposure or color matching if the change is unintended."})
+        luma_delta = abs(a-b)
+        sat_a = sum(x["mean_saturation"] for x in previous["samples"]) / len(previous["samples"])
+        sat_b = sum(x["mean_saturation"] for x in current["samples"]) / len(current["samples"])
+        sat_delta = abs(sat_a-sat_b)
+        if luma_delta >= 35 or sat_delta >= 0.28:
+            current["findings"].append({"severity": "warning", "code": "adjacent_color_match",
+                "message": f"Adjacent shot average luma differs by {luma_delta:.1f} points and saturation by {sat_delta:.2f}.",
+                "recommendation": "Compare both shots on a calibrated display; adjust per-shot brightness, contrast or saturation only if the change is unintended."})
             if current["status"] == "passed":
                 current["status"] = "warning"
+            current["quality_score"] = max(0, current["quality_score"]-8)
     critical = sum(1 for report in reports for finding in report["findings"] if finding["severity"] == "critical")
     warnings = sum(1 for report in reports for finding in report["findings"] if finding["severity"] == "warning")
+    average_score = round(sum(x["quality_score"] for x in reports)/len(reports))
     return {"review_id": uuid.uuid4().hex, "plan_id": plan_id, "shots_reviewed": len(reports),
-            "critical_findings": critical, "warnings": warnings, "shots": reports,
-            "status": "blocked" if critical else "awaiting_human_approval",
-            "limitations": ["Only three representative frames per shot are sampled; brief defects between samples can be missed.",
-                "Blur and black-frame thresholds are heuristic and may flag intentional creative choices.",
-                "Exposure matching uses average sampled luminance, not scene-aware color science.",
-                "This is a local technical preflight, not semantic composition review or a guarantee of visual quality."]}
+        "frames_analyzed": sum(x["samples_analyzed"] for x in reports),
+        "average_quality_score": average_score, "critical_findings": critical, "warnings": warnings,
+        "shots": reports, "source_manifest": _source_manifest(jobs),
+        "status": "blocked" if critical else "awaiting_human_approval",
+        "limitations": ["Temporal analysis samples at up to 1 frame per second, capped at 240 frames per shot; shorter defects can still be missed.",
+            "Noise, blur, flicker and image-difference thresholds are heuristic and may flag intentional grain, motion, lighting changes or cuts.",
+            "Composition reports describe edge distribution and visual balance proxies; they do not identify subjects or understand narrative intent.",
+            "Frame differences do not distinguish camera movement from actor movement or an edit. No optical-flow stabilization or semantic scene understanding is claimed.",
+            "Quality scores are technical screening indicators, not an objective measure of cinematic quality. Human review remains required."]}
