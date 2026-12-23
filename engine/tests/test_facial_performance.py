@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 
 from app.facial_performance import FacialPerformanceError, build_facial_performance_track
 
@@ -40,6 +41,13 @@ class FacialPerformanceTests(unittest.TestCase):
             build_facial_performance_track(2, emotion_beats=[{"start_seconds": 1, "end_seconds": 0.5, "emotion": "sad"}])
         with self.assertRaises(FacialPerformanceError):
             build_facial_performance_track(2, emotion_beats=[{}] * 41)
+
+
+    def test_blender_facial_bridge_scripts_compile_without_blender_runtime(self):
+        tools = Path(__file__).resolve().parents[1] / "tools"
+        for filename in ("hifield_blender_audio_acting.py", "hifield_blender_character_reconstruct.py"):
+            source = (tools / filename).read_text(encoding="utf-8")
+            compile(source, filename, "exec")
 
     def test_rejects_non_finite_and_out_of_range_controls(self):
         with self.assertRaises(FacialPerformanceError):
