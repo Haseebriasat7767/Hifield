@@ -1778,6 +1778,62 @@ def generate_character_3d(brief_id: str, data: CharacterGenerationRequest, user=
     return result
 
 
+@router.post("/characters/reconstruction/generations/{generation_id}/rig", status_code=202)
+def rig_character_generation(generation_id: str, data: CharacterRigRequest, user=Depends(current_user)):
+    """Submit a separate billable humanoid rig task after the mesh has succeeded."""
+    with db() as c:
+        row = c.execute("SELECT provider_task_id,status,generation_json FROM character_reconstruction_generations WHERE id=? AND user_id=?", (generation_id, user["id"])).fetchone()
+        existing = c.execute("SELECT id,generation_json FROM character_rig_generations WHERE generation_id=? AND user_id=? ORDER BY created_at DESC LIMIT 1", (generation_id, user["id"])).fetchone()
+    if not row:
+        raise HTTPException(404, "Character generation not found.")
+    source = json.loads(row["generation_json"])
+    if row["status"] != "succeeded" or not source.get("asset_url"):
+        raise HTTPException(409, "Wait for a successful 3D mesh and saved GLB before rigging.")
+    if existing:
+        prior = json.loads(existing["generation_json"])
+        return {**prior, "status": "already_submitted", "note": "A rigging task already exists; no duplicate paid task was submitted."}
+    try:
+        submitted = submit_rigging(row["provider_task_id"], height_meters=data.height_meters, skeleton_template=data.skeleton_template, include_fingers=data.include_fingers)
+    except MeshyError as exc:
+        raise HTTPException(502 if "HTTP" in str(exc) or "request failed" in str(exc) else 503, str(exc)) from exc
+    rig_id = uuid.uuid4().hex
+    result = {**submitted, "rigging_id": rig_id, "generation_id": generation_id, "character_name": source.get("character_name"), "rigged_asset_url": None, "walking_asset_url": None, "running_asset_url": None, "note": "Rigging submitted separately. The original unrigged GLB is retained."}
+    now = time.time()
+    with db() as c:
+        c.execute("INSERT INTO character_rig_generations(id,user_id,generation_id,provider_task_id,status,generation_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)", (rig_id, user["id"], generation_id, submitted["provider_task_id"], submitted["status"], json.dumps(result), now, now))
+    return result
+
+
+@router.get("/characters/reconstruction/riggings/{rigging_id}")
+def get_character_rigging(rigging_id: str, user=Depends(current_user)):
+    with db() as c:
+        row = c.execute("SELECT * FROM character_rig_generations WHERE id=? AND user_id=?", (rigging_id, user["id"])).fetchone()
+    if not row:
+        raise HTTPException(404, "Character rigging task not found.")
+    result = json.loads(row["generation_json"])
+    if result.get("status") not in {"succeeded", "failed", "canceled"}:
+        try:
+            latest = get_rigging_task(row["provider_task_id"])
+            result.update(latest)
+            result["rigging_id"] = rigging_id
+            result["generation_id"] = row["generation_id"]
+            if latest["status"] == "succeeded" and latest.get("rigged_glb_url") and not result.get("rigged_asset_url"):
+                result["rigged_asset_url"] = download_generated_glb(latest["rigged_glb_url"], user["id"], "rig-" + rigging_id)
+            if latest["status"] == "succeeded" and latest.get("walking_glb_url") and not result.get("walking_asset_url"):
+                result["walking_asset_url"] = download_generated_glb(latest["walking_glb_url"], user["id"], "walk-" + rigging_id)
+            if latest["status"] == "succeeded" and latest.get("running_glb_url") and not result.get("running_asset_url"):
+                result["running_asset_url"] = download_generated_glb(latest["running_glb_url"], user["id"], "run-" + rigging_id)
+            if latest["status"] == "succeeded" and not result.get("usage_recorded"):
+                credits = latest.get("consumed_credits")
+                if credits is not None and float(credits) > 0:
+                    record_usage_event(user["id"], "character_rigging", "meshy", "rigging-v2", float(credits), "provider_credits", {"rigging_id": rigging_id, "generation_id": row["generation_id"]})
+                result["usage_recorded"] = True
+        except MeshyError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        with db() as c:
+            c.execute("UPDATE character_rig_generations SET status=?,generation_json=?,updated_at=? WHERE id=? AND user_id=?", (result.get("status", "unknown"), json.dumps(result), time.time(), rigging_id, user["id"]))
+    return result
+
 @router.get("/characters/reconstruction/generations/{generation_id}")
 def get_character_3d_generation(generation_id: str, user=Depends(current_user)):
     with db() as c:
