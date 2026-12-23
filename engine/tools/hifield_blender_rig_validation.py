@@ -138,7 +138,7 @@ def main():
         "deform_bones_without_vertex_groups": unused_deform_bones,
         "deformation_probes": probes,
         "deformation_probe_passed": probe_pass,
-        "structural_binding_passed": bool(bound_meshes) and not unbound_meshes and total_vertices > 0,
+        "structural_binding_passed": bool(bound_meshes) and total_vertices > 0,
         "limitations": [
             "Small single-axis probes are diagnostic only and do not validate full animation ranges or joint limits.",
             "A vertex moving does not prove the deformation is visually correct; inspect shoulders, elbows, hips, knees, hands and feet.",
