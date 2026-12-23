@@ -192,7 +192,7 @@ def prepare_repair_references(video_url, timestamp, profile_id, profile_referenc
                 still = root / f"neighbor_{index + 1}.jpg"
                 subprocess.run([ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{point:.3f}", "-i", str(neighbor_path), "-frames:v", "1", "-vf", "scale=1024:1024:force_original_aspect_ratio=decrease", str(still)], capture_output=True, text=True, timeout=45, check=True)
                 still_urls.append("/media/repair_inputs/" + repair_id + "/" + still.name)
-                neighbor_slots.append(public_base_url + "/media/repair_inputs/" + repair_id + "/" + still.name)
+                neighbor_slots.append("/media/repair_inputs/" + repair_id + "/" + still.name)
             # Keep fixed opening/closing slots so a missing previous shot is not mistaken for the next shot.
         else:
             points = [max(0.0, start - 0.5), min(max(0.0, duration - 0.1), end + 0.5)]
