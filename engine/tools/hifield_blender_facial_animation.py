@@ -13,7 +13,9 @@ CHANNEL_TO_KEY = {
     "mouth_wide": ("Hifield_Unified_Body", "Mouth_Wide"),
     "mouth_round": ("Hifield_Unified_Body", "Mouth_Round"),
     "mouth_closed": ("Hifield_Unified_Body", "Mouth_Closed"),
+    "teeth_show": ("Hifield_Unified_Body", "Teeth_Show"),
     "smile": ("Hifield_Unified_Body", "Smile"),
+    "frown": ("Hifield_Unified_Body", "Frown"),
     "frown": ("Hifield_Unified_Body", "Frown"),
     "brow_raise": ("Hifield_Unified_Body", "Brow_Raise"),
     "blink.L": ("Hifield_Eye_L", "Blink"),
@@ -24,7 +26,7 @@ def main():
     args=sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
     if not args: raise SystemExit("Pass a Hifield facial animation JSON after --")
     data=json.loads(Path(args[0]).expanduser().resolve().read_text(encoding="utf-8"))
-    if data.get("format")!="hifield_facial_animation_v1":
+    if data.get("format") not in {"hifield_facial_animation_v1", "hifield_audio_aligned_facial_animation_v1"}:
         raise SystemExit("Unsupported Hifield facial animation format.")
     scene=bpy.context.scene
     fps=int(data.get("fps",12)); scene.render.fps=fps
@@ -50,5 +52,6 @@ def main():
     if missing: print("Missing mesh controls:",", ".join(sorted(missing)))
     print("Frames:",scene.frame_end+1,"FPS:",fps,"Duration:",data.get("duration_seconds"))
     print("Lip timing source:",data.get("timing_method","unknown"))
+    print("Audio word alignment:",len(data.get("aligned_words",[])),"words")
 
 if __name__=="__main__": main()
