@@ -7,8 +7,9 @@ from app.acting_engine import build_audio_driven_acting
 class AudioDrivenActingTests(unittest.TestCase):
     @patch("app.acting_engine.build_character_performance_director")
     @patch("app.acting_engine.build_audio_aligned_animation")
+    @patch("app.acting_engine.build_phoneme_timeline")
     @patch("app.acting_engine.transcribe_word_timestamps")
-    def test_combines_face_body_and_gaze_using_one_transcription(self, transcribe, face_builder, body_builder):
+    def test_combines_face_body_and_gaze_using_one_transcription(self, transcribe, phonemes, face_builder, body_builder):
         aligned = {
             "text": "Maya, look out.",
             "words": [{"word": "Maya,", "start": 0.0, "end": 0.4},
@@ -17,6 +18,7 @@ class AudioDrivenActingTests(unittest.TestCase):
             "language": "en",
         }
         transcribe.return_value = aligned
+        phonemes.return_value = {"format": "hifield_phoneme_timeline_v1", "method": "test", "phonemes": [{"word": "Maya,", "phone": "m", "viseme": "closed", "start": 0.0, "end": 0.2}], "phoneme_count": 1, "limitations": []}
         face_builder.return_value = {
             "duration_seconds": 1.0,
             "keyframes": [
@@ -39,7 +41,9 @@ class AudioDrivenActingTests(unittest.TestCase):
         transcribe.assert_called_once()
         self.assertEqual(result["format"], "hifield_audio_driven_acting_v1")
         self.assertEqual(result["keyframe_count"], 2)
-        self.assertEqual(result["keyframes"][0]["facial_channels"]["jaw_open"], 0.2)
+        self.assertEqual(result["keyframes"][0]["facial_channels"]["jaw_open"], 0.02)
+        self.assertEqual(result["keyframes"][0]["phoneme"], "m")
+        self.assertEqual(result["phoneme_timeline"]["method"], "test")
         self.assertEqual(result["keyframes"][0]["body_channels"]["gaze_x"], 0.1)
         self.assertIn("upper_arm_swing.L", result["channel_groups"]["body_and_gaze"])
         self.assertEqual(body_builder.call_args.kwargs["aligned_data"], aligned)
