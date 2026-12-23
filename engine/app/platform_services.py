@@ -563,7 +563,10 @@ def approve_plan_continuity_review(plan_id: str, data: ContinuityApproval, user=
 
 
 def _quality_source_manifest(jobs: list[dict]) -> list[dict]:
-    return _source_manifest(jobs)
+    try:
+        return _source_manifest(jobs)
+    except QualityReviewError as exc:
+        raise HTTPException(409, "A reviewed source asset is missing or changed; run the quality review again.") from exc
 
 
 @router.post("/pipeline/plans/{plan_id}/quality-review", status_code=201)
