@@ -156,7 +156,7 @@ def build_camera_path(
             "subject_center": [round(start_center[0], 4), round(start_center[1], 4), round(start_center[2], 4)],
         },
         "limitations": [
-            "This is a deterministic virtual camera blocking path based on initial actor positions, not an AI cinematographer's semantic shot decision.",
+            "This is a deterministic virtual camera blocking path based on interpolated actor positions at start, midpoint and end, not an AI cinematographer's semantic shot decision.",
             "Focus distance is metadata only; depth-of-field rendering and live focus pulling are not enabled in the Stage renderer.",
             "Camera paths interpolate position, look target and field of view; collision avoidance, occlusion-aware framing and physical camera rigs are not simulated.",
             "Review the path in the 3D Stage and adjust or capture new keyframes before production use.",
