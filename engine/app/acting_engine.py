@@ -6,6 +6,7 @@ from .audio_alignment import transcribe_word_timestamps, build_audio_aligned_ani
 from .performance_director import build_character_performance_director
 from .phoneme_alignment import build_phoneme_timeline
 from .facial_performance import build_facial_performance_track
+from .facial_reconstruction import reconstruct_facial_performance
 
 DELIVERY_PROFILE = {
     "whisper": ("restrained", 0.5),
@@ -94,7 +95,7 @@ def build_audio_driven_acting(project_id: str, character_name: str, audio_url: s
         })
 
     duration = min(float(face["duration_seconds"]), float(body["duration_seconds"]))
-    return {
+    result = {
         "format": "hifield_audio_driven_acting_v1",
         "acting_id": body["performance_id"],
         "project_id": project_id,
@@ -129,3 +130,16 @@ def build_audio_driven_acting(project_id: str, character_name: str, audio_url: s
             "A human animator should review the acting before final rendering.",
         ],
     }
+    facial_reconstruction = reconstruct_facial_performance(result)
+    result["facial_reconstruction"] = facial_reconstruction
+    result["keyframes"] = facial_reconstruction["keyframes"]
+    result["keyframe_count"] = facial_reconstruction["keyframe_count"]
+    result["channel_groups"]["facial"] = facial_reconstruction["channel_groups"]["facial"]
+    result["facial_reconstruction_summary"] = {
+        "format": facial_reconstruction["format"],
+        "channels_generated": facial_reconstruction["quality"]["channels_generated"],
+        "phonemes_used": facial_reconstruction["phonemes_used"],
+        "emotion_beats_used": facial_reconstruction["emotion_beats_used"],
+        "coarticulation_transition_seconds": facial_reconstruction["quality"]["coarticulation_transition_seconds"],
+    }
+    return result
