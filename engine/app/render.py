@@ -52,6 +52,20 @@ def _read_job(job_id: str) -> dict:
     return get_job(job_id)
 
 
+def build_video_grade_filter(clip: dict) -> str:
+    """Return a bounded FFmpeg color-correction chain for one shot."""
+    brightness = max(-0.2, min(0.2, float(clip.get("color_brightness", 0))))
+    contrast = max(0.5, min(2.0, float(clip.get("color_contrast", 1))))
+    saturation = max(0.0, min(2.0, float(clip.get("color_saturation", 1))))
+    gamma = max(0.5, min(2.0, float(clip.get("color_gamma", 1))))
+    sharpen = max(0.0, min(1.0, float(clip.get("sharpen", 0))))
+    chain = f"eq=brightness={brightness:.3f}:contrast={contrast:.3f}:saturation={saturation:.3f}:gamma={gamma:.3f}"
+    if sharpen > 0:
+        amount = sharpen * 1.5
+        chain += f",unsharp=5:5:{amount:.3f}:5:5:0"
+    return chain
+
+
 def _srt_time(seconds: float) -> str:
     millis = max(0, int(seconds * 1000))
     hours, rem = divmod(millis, 3600000)
@@ -88,7 +102,7 @@ def _run_render(job_id: str, edl: dict, title: str, width: int, height: int, fps
             transition = clip.get("transition", "cut")
             overlap = min(0.5, duration, cursor) if video_meta and transition in ("cross-dissolve", "fade-through-black", "dip-to-white") else 0.0
             start = max(0.0, cursor - overlap)
-            video_meta.append({"index": index, "duration": duration, "start": start, "subtitle": str(clip.get("subtitle", "")).strip(), "transition": transition, "overlap": overlap})
+            video_meta.append({"index": index, "duration": duration, "start": start, "subtitle": str(clip.get("subtitle", "")).strip(), "transition": transition, "overlap": overlap, "grade": build_video_grade_filter(clip)})
             cursor = start + duration
         if cursor > _MAX_DURATION:
             raise RenderError("The assembled picture duration exceeds the one-hour render limit.")
@@ -101,7 +115,7 @@ def _run_render(job_id: str, edl: dict, title: str, width: int, height: int, fps
         vlabels = []
         for n, meta in enumerate(video_meta):
             label = f"v{n}"
-            filters.append(f"[{meta['index']}:v]trim=duration={meta['duration']:.3f},setpts=PTS-STARTPTS,scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p,settb=AVTB[{label}]")
+            filters.append(f"[{meta['index']}:v]trim=duration={meta['duration']:.3f},setpts=PTS-STARTPTS,{meta['grade']},scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p,settb=AVTB[{label}]")
             vlabels.append(f"[{label}]")
         if len(vlabels) == 1:
             filters.append(f"{vlabels[0]}null[vout]")
