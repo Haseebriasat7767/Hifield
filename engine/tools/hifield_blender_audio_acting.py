@@ -8,7 +8,7 @@ looked up by the standard Hifield object/key names; body and gaze use pose bones
 """
 import bpy, json, sys
 from pathlib import Path
-from mathutils import Euler
+from mathutils import Vector
 
 BODY_MAP = {
     "head_pitch": ("head", 0, 1.0), "head_yaw": ("head", 2, 1.0),
@@ -52,6 +52,9 @@ def main():
     scene.frame_end = max(1, int(data.get("keyframe_count", 1)) - 1)
     available = set(arm.data.bones.keys())
     found_body, missing_body, found_face, missing_face = set(), set(), set(), set()
+    iris_objects = {side: bpy.data.objects.get("Hifield_Iris_" + side) for side in ("L", "R")}
+    iris_base = {side: obj.location.copy() for side, obj in iris_objects.items() if obj is not None}
+    missing_eyes = {side for side, obj in iris_objects.items() if obj is None}
 
     for item in data.get("keyframes", []):
         frame = int(item["frame"])
@@ -69,22 +72,17 @@ def main():
             bone.rotation_euler[axis] = float(value) * scale
             bone.keyframe_insert(data_path="rotation_euler", frame=frame, group="Hifield Audio Acting")
             found_body.add(channel)
-        # Mirror horizontal gaze onto both eyes when both eye bones are present.
-        gaze_x = item.get("body_channels", {}).get("gaze_x")
-        gaze_y = item.get("body_channels", {}).get("gaze_y")
-        for eye_name, sign in (("eye.L", 1.0), ("eye.R", 1.0)):
-            eye = arm.pose.bones.get(eye_name)
-            if eye is None:
+        # The starter character binds iris objects to the head. Animate their
+        # local positions so gaze remains visible without dedicated eye bones.
+        gaze_x = float(item.get("body_channels", {}).get("gaze_x", 0.0))
+        gaze_y = float(item.get("body_channels", {}).get("gaze_y", 0.0))
+        for side, iris in iris_objects.items():
+            if iris is None:
                 continue
-            eye.rotation_mode = "XYZ"
-            if gaze_x is not None:
-                eye.rotation_euler[2] = float(gaze_x) * 0.35 * sign
-                eye.keyframe_insert(data_path="rotation_euler", frame=frame, group="Hifield Gaze")
-                found_body.add("gaze_x")
-            if gaze_y is not None:
-                eye.rotation_euler[0] = float(gaze_y) * 0.25
-                eye.keyframe_insert(data_path="rotation_euler", frame=frame, group="Hifield Gaze")
-                found_body.add("gaze_y")
+            iris.location = iris_base[side] + Vector((gaze_x * 0.055, 0.0, gaze_y * 0.055))
+            iris.keyframe_insert(data_path="location", frame=frame, group="Hifield Eye Gaze")
+            found_body.add("gaze_x")
+            found_body.add("gaze_y")
         for channel, value in item.get("facial_channels", {}).items():
             target = FACE_MAP.get(channel)
             if not target:
@@ -109,6 +107,9 @@ def main():
         print("Missing armature bones:", ", ".join(sorted(missing_body)))
     if missing_face:
         print("Missing shape keys:", ", ".join(sorted(missing_face)))
+    if missing_eyes:
+        print("Missing iris objects for gaze:", ", ".join(sorted(missing_eyes)))
+    print("Phoneme timeline:", data.get("phoneme_timeline", {}).get("method", "not supplied"), "(", data.get("phoneme_timeline", {}).get("phoneme_count", 0), "phones )")
     print("Review generated curves and rig constraints before final render.")
 
 
