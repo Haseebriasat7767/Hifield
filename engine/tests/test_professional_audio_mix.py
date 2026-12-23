@@ -23,7 +23,7 @@ class ProfessionalAudioMixTests(unittest.TestCase):
             {"id": "fx", "url": "/media/audio/fx.mp3", "kind": "sfx", "duration": 2},
             {"id": "amb", "url": "/media/audio/amb.mp3", "kind": "ambience", "duration": 5},
         ])
-        roles = {clip["id"]: clip["audio_role"] for clip in edl["clips"]}
+        roles = {clip["id"]: clip["audio_role"] for clip in edl["clips"] if clip.get("kind") == "voice"}
         self.assertEqual(roles["fx"], "sfx")
         self.assertEqual(roles["amb"], "ambience")
 
