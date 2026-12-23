@@ -1748,6 +1748,8 @@ def generate_character_3d(brief_id: str, data: CharacterGenerationRequest, user=
     trait_text = "; ".join(f"{key}: {value}" for key, value in list(traits.items())[:12])
     texture_prompt = f"{brief.get('character_name', 'Character')}; {brief.get('style', 'cinematic_stylized')}. Preserve the reference face, hairstyle, costume and palette. {trait_text}"[:800]
     use_multi = bool(data.multi_view and len(image_urls) >= 2)
+    if use_multi and selected_refs[0].get("view") != "front":
+        raise HTTPException(422, "Multi-view reconstruction requires a reference labeled front; add the front view first.")
     try:
         if use_multi:
             submitted = submit_multi_image_to_3d(image_urls, ai_model=data.ai_model or "meshy-7.5", texture_model=data.texture_model or "meshy-7", texture_prompt=texture_prompt)
