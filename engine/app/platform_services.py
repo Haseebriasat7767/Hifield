@@ -413,9 +413,22 @@ def production_plan_readiness(plan_id: str, user=Depends(current_user)):
     with db() as c:
         audio_rows = c.execute("SELECT COUNT(*) AS n FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='dialogue'", (user["id"], plan_id)).fetchone()
     report["dialogue_assets"] = int(audio_rows["n"])
-    report["music_assets"] = 0
-    report["next_action"] = "assemble" if report["ready"] else "wait_for_shots"
-    report["note"] = "Readiness confirms shot-job completion only. Run continuity review and attach approved dialogue/music assets before final release."
+    with db() as c:
+        music_rows = c.execute("SELECT COUNT(*) AS n FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='music'", (user["id"], plan_id)).fetchone()
+        reference_rows = c.execute("SELECT COUNT(*) AS n FROM plan_identity_refs WHERE user_id=? AND plan_id=?", (user["id"], plan_id)).fetchone()
+        review = c.execute("SELECT status FROM plan_continuity_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"], plan_id)).fetchone()
+    report["music_assets"] = int(music_rows["n"])
+    report["identity_references"] = int(reference_rows["n"])
+    report["continuity_review"] = review["status"] if review else "not_run"
+    if not report["ready"]:
+        report["next_action"] = "wait_for_shots"
+    elif not report["identity_references"]:
+        report["next_action"] = "add_identity_references"
+    elif report["continuity_review"] != "approved":
+        report["next_action"] = "run_and_approve_continuity"
+    else:
+        report["next_action"] = "assemble"
+    report["note"] = "Assembly is blocked until all shots succeed and a continuity review is explicitly approved by a human. Dialogue and music assets are optional."
     return report
 
 @router.post("/pipeline/plans/{plan_id}/identity-references", status_code=201)
@@ -592,7 +605,7 @@ def generate_plan_dialogue(plan_id: str, data: DialogueBatchRequest, user=Depend
         generated.append(saved)
     return {
         "plan_id": plan_id, "generated": len(generated), "assets": generated,
-        "note": "Speech is generated from the dialogue text supplied in this request. Timing is estimated unless duration/start are explicitly set; review sync and lip movement.",
+        "note": "Speech is generated from the dialogue text supplied in this request. Timing uses measured MP3 duration when FFprobe is available, otherwise an estimate; review sync and lip movement.",
     }
 
 
