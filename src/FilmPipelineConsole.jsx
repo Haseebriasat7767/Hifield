@@ -23,6 +23,7 @@ export default function FilmPipelineConsole({request,apiBase}){
   const [referencesJson,setReferencesJson]=useState("[]");
   const [continuityReview,setContinuityReview]=useState(null);
   const [qualityReview,setQualityReview]=useState(null);
+  const [qualityApprovalNote,setQualityApprovalNote]=useState("");
   const [ackFlags,setAckFlags]=useState(false);
   const [result,setResult]=useState(null);
   const [renderStatus,setRenderStatus]=useState(null);
@@ -82,7 +83,7 @@ export default function FilmPipelineConsole({request,apiBase}){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/quality-review",{method:"POST"});
         setQualityReview(data);setNotice("Visual quality preflight completed. Review all findings before approval.");
       }else if(action==="approveQuality"){
-        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/quality-review/approve",{method:"POST",body:JSON.stringify({note:"Reviewed sampled-frame quality findings and accepted the visual release decision."})});
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/quality-review/approve",{method:"POST",body:JSON.stringify({note:qualityApprovalNote})});
         setQualityReview({...qualityReview,status:data.status});setNotice("Visual quality review approved. Film assembly can proceed if continuity is also approved.");
       }else if(action==="continuity"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/continuity-review",{method:"POST"});
@@ -139,12 +140,12 @@ export default function FilmPipelineConsole({request,apiBase}){
     </div>
     <div className="panel pcc-panel">
       <div className="eyebrow">AI VISUAL QUALITY SUPERVISOR</div><h3>Inspect picture quality before export</h3>
-      <p className="story-note">Samples three frames per completed shot, checks black-frame risk, blur, source resolution and large brightness changes between adjacent shots. Critical black-frame findings block approval.</p>
+      <p className="story-note">Analyzes up to 240 frames per shot for black frames, blur, noise, exposure flicker, abrupt image changes, resolution and shot-to-shot color differences. Also reports edge-distribution composition proxies and coarse global movement indicators. Critical defects block approval.</p>
       <button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("quality")}>Run visual quality review</button>
-      {qualityReview&&<><div className="pcc-status"><span>Status <b>{qualityReview.status}</b></span><span>Shots checked <b>{qualityReview.shots_reviewed}</b></span><span>Critical <b>{qualityReview.critical_findings}</b></span><span>Warnings <b>{qualityReview.warnings}</b></span></div>
-      {qualityReview.shots?.map(shot=><div className="pcc-status" key={shot.shot_id}><span><b>{shot.shot_id}</b> · {shot.status} · {shot.metadata?.width}×{shot.metadata?.height}</span>{shot.findings?.map((finding,i)=><p className="story-note" key={shot.shot_id+"-"+i}><b>{finding.severity.toUpperCase()} · {finding.code}</b>: {finding.message} {finding.recommendation}</p>)}</div>)}
+      {qualityReview&&<><div className="pcc-status"><span>Status <b>{qualityReview.status}</b></span><span>Shots checked <b>{qualityReview.shots_reviewed}</b></span><span>Frames analyzed <b>{qualityReview.frames_analyzed}</b></span><span>Average score <b>{qualityReview.average_quality_score}/100</b></span><span>Critical <b>{qualityReview.critical_findings}</b></span><span>Warnings <b>{qualityReview.warnings}</b></span></div>
+      {qualityReview.shots?.map(shot=><div className="pcc-status" key={shot.shot_id}><span><b>{shot.shot_id}</b> · {shot.status} · {shot.metadata?.width}×{shot.metadata?.height} · Score {shot.quality_score}/100 · {shot.samples_analyzed} frames</span><p className="story-note">Luma variation: {shot.temporal_metrics?.luminance_stddev} · Flicker indicator: {shot.temporal_metrics?.flicker_score} · Frame-change spikes: {shot.temporal_metrics?.frame_difference_spikes} · Global movement: {shot.temporal_metrics?.estimated_global_translation_mean}px · Motion jitter: {shot.temporal_metrics?.global_motion_jitter} · Edge centroid: {shot.samples?.[Math.floor((shot.samples?.length||1)/2)]?.edge_centroid?.join(", ")}</p>{shot.findings?.map((finding,i)=><p className="story-note" key={shot.shot_id+"-"+i}><b>{finding.severity.toUpperCase()} · {finding.code}</b>: {finding.message} {finding.recommendation}</p>)}</div>)}
       {qualityReview.limitations?.map((item,i)=><p className="story-note" key={"quality-limit-"+i}>{item}</p>)}
-      {qualityReview.status==="awaiting_human_approval"&&<button className="primary-button" disabled={busy} onClick={()=>run("approveQuality")}>Approve visual quality review</button>}</>}
+      {qualityReview.status==="awaiting_human_approval"&&<><label className="pcc-pipeline-label">HUMAN REVIEW NOTE<input value={qualityApprovalNote} onChange={e=>setQualityApprovalNote(e.target.value)} placeholder="Describe your review of the picture and warnings (minimum 8 characters)"/></label><button className="primary-button" disabled={busy||qualityApprovalNote.trim().length<8} onClick={()=>run("approveQuality")}>Approve visual quality review</button></>}</>}
     </div>
     <div className="panel pcc-panel">
       <div className="eyebrow">CONTINUITY RELEASE GATE</div><h3>Verify character identity before export</h3>
