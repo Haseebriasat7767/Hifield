@@ -12,7 +12,7 @@ def make_glb(names):
         node["children"] = [index + 1]
     document = {"asset": {"version": "2.0"}, "nodes": nodes,
                 "skins": [{"joints": list(range(len(nodes)))}],
-                "animations": [{"name": "idle", "channels": []}]}
+                "animations": [{"name": "idle", "channels": []}], "meshes": [{"name":"Face","extras":{"targetNames":["jawOpen","mouthSmileLeft","mouthSmileRight","eyeBlinkLeft","eyeBlinkRight","browInnerUp"]},"primitives":[{"attributes":{"POSITION":0},"targets":[{},{},{},{},{},{}]}]}]}
     raw = json.dumps(document, separators=(",", ":")).encode("utf-8")
     raw += b" " * ((4 - len(raw) % 4) % 4)
     total = 12 + 8 + len(raw)
@@ -41,6 +41,15 @@ class RigCompatibilityTests(unittest.TestCase):
         self.assertEqual(report["bone_map"]["upper_arm.L"], "mixamorig:LeftArm")
         self.assertEqual(report["bone_map"]["thigh.R"], "mixamorig:RightUpLeg")
         self.assertEqual(report["joint_count"], len(self.names))
+
+    def test_discovers_morph_targets_and_calibrates_facial_channels(self):
+        report = self.compatibility
+        facial = report["facial_rig_calibration"]
+        self.assertEqual(facial["status"], "ready_for_preview")
+        self.assertEqual(facial["morph_target_count"], 6)
+        self.assertEqual(facial["mappings"]["jaw_open"]["targets"], ["jawOpen"])
+        self.assertEqual(facial["mappings"]["smile"]["targets"], ["mouthSmileLeft", "mouthSmileRight"])
+        self.assertIn("eyeBlinkLeft", report["morph_target_names"])
 
     def test_reports_missing_core_bones_without_false_compatibility(self):
         report = inspect_glb_rig(make_glb(["Hips", "Spine", "Head"]))
