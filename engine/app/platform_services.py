@@ -555,6 +555,9 @@ def production_plan_readiness(plan_id: str, user=Depends(current_user)):
     report["continuity_review"] = review["status"] if review else "not_run"
     report["quality_review"] = quality["status"] if quality else "not_run"
     report["director_review"] = director["status"] if director else "not_run"
+    with db() as c:
+        sync_review = c.execute("SELECT status,source_manifest FROM plan_audio_visual_sync WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"],plan_id)).fetchone()
+    report["audio_visual_sync_review"] = sync_review["status"] if sync_review else "not_run"
     if not report["ready"]:
         report["next_action"] = "wait_for_shots"
     elif not report["identity_references"]:
@@ -565,9 +568,11 @@ def production_plan_readiness(plan_id: str, user=Depends(current_user)):
         report["next_action"] = "run_and_approve_visual_quality"
     elif report["director_review"] != "approved":
         report["next_action"] = "run_and_approve_director_review"
+    elif report["audio_visual_sync_review"] != "approved":
+        report["next_action"] = "run_and_approve_audio_visual_sync"
     else:
         report["next_action"] = "assemble"
-    report["note"] = "Assembly is blocked until continuity, visual quality and director reviews are explicitly approved by a human. Dialogue and music assets are optional."
+    report["note"] = "Assembly is blocked until continuity, visual quality, director and audio-visual synchronization reviews are explicitly approved by a human."
     return report
 
 @router.post("/pipeline/plans/{plan_id}/identity-references", status_code=201)
@@ -1387,6 +1392,13 @@ def assemble_production_plan(plan_id: str, data: PlanAssemblyRequest, user=Depen
     quality_report = json.loads(quality["report_json"])
     if quality_report.get("source_manifest") != _quality_source_manifest(jobs):
         raise HTTPException(409, "The shot media changed after visual quality approval. Run a fresh review and approve it before assembly.")
+    with db() as c:
+        sync_gate = c.execute("SELECT status,source_manifest FROM plan_audio_visual_sync WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"],plan_id)).fetchone()
+    if not sync_gate or sync_gate["status"] != "approved":
+        raise HTTPException(409, "A film-wide audio-visual synchronization review and explicit human approval are required before assembly.")
+    _, current_sync_manifest = _build_account_audio_visual_sync(plan_id,user["id"],0.12)
+    if current_sync_manifest != sync_gate["source_manifest"]:
+        raise HTTPException(409, "Picture, audio or acting changed after synchronization approval. Run a fresh sync review and approve it before assembly.")
     try:
         with db() as c:
             saved_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='dialogue' ORDER BY created_at", (user["id"], plan_id)).fetchall()
