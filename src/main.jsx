@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import Stage3D from "./Stage3D.jsx";
 import ProductionControlCenter from "./ProductionControlCenter.jsx";
+import CharacterReconstructionStudio from "./CharacterReconstructionStudio.jsx";
 import {
   Activity, ArrowUpRight, Bell, BookOpen, Box, Check, ChevronDown, Clapperboard, ImagePlus, Music, ScanSearch,
   Clock3, Command, Film, FolderOpen, Gauge, Headphones, HelpCircle, Layers3, Video,
@@ -29,6 +30,7 @@ const navGroups = [
   { label: "PRODUCTION", items: [
     { name: "Scene planner", icon: Layers3 },
     { name: "3D Stage", icon: Box },
+    { name: "3D Character Lab", icon: Users },
     { name: "Shot & storyboard", icon: Clapperboard },
     { name: "Media lab", icon: ImagePlus },
     { name: "Video lab", icon: Video },
@@ -1558,7 +1560,7 @@ function App() {
               </div>}
               {continuityScanHistory.length>0&&<div className="visual-method"><span>PROJECT SCAN HISTORY</span>{continuityScanHistory.slice(0,10).map(scan=><p key={scan.scan_id}>{new Date(scan.created_at*1000).toLocaleString()} · {scan.flagged_comparisons} flags · {scan.overall_status.replaceAll("_"," ")}</p>)}</div>}
             </div>
-          </section> : active === "3D Stage" ? <section className="stage3d-workspace">
+          </section> : active === "3D Character Lab" ? <CharacterReconstructionStudio apiBase={apiBase} /> : active === "3D Stage" ? <section className="stage3d-workspace">
             <div className="story-intro"><div><div className="eyebrow">06 / VIRTUAL PRODUCTION</div><h2>Direct the scene in 3D.</h2><p>Preview choreography on a navigable virtual stage. Use the generated actor tracks as the starting point for blocking, framing and performance review.</p></div><div className="story-orb"><Box size={32}/></div></div>
             <div className="stage3d-toolbar"><div><span className="editor-live-dot"/><b>{choreoResult ? "Choreography connected" : "Preview environment"}</b><small>{choreoResult ? (choreoResult.actors||[]).length+" actors · "+(choreoResult.duration_seconds||0)+" sec" : "Sample actors · generate choreography to connect your scene"}</small></div><button className="outline-button" type="button" onClick={()=>setActive("Scene planner")}>Open scene planner <ArrowUpRight size={13}/></button></div>
             <Stage3D choreography={choreoResult} />
