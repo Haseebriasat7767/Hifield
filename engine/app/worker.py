@@ -22,6 +22,10 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
 log = logging.getLogger("hifield.worker")
+
+
+class ProviderJobFailed(VideoProviderError):
+    """Remote prediction reached a terminal failed/canceled state."""
 LEASE_SECONDS = max(300, int(os.getenv("HIFIELD_WORKER_LEASE_SECONDS", "900")))
 MAX_ATTEMPTS = max(1, int(os.getenv("HIFIELD_WORKER_MAX_ATTEMPTS", "3")))
 POLL_SECONDS = max(2.0, float(os.getenv("HIFIELD_WORKER_POLL_SECONDS", "5")))
@@ -110,9 +114,13 @@ def _fail(job: dict, error: Exception):
     message = f"{type(error).__name__}: {error}"[:2000]
     retry = job["attempts"] < MAX_ATTEMPTS
     with _connect() as conn:
+        row = conn.execute("SELECT payload FROM jobs WHERE id=? AND status='running'", (job["id"],)).fetchone()
+        payload = json.loads(row["payload"]) if row else job["payload"]
+        if isinstance(error, ProviderJobFailed):
+            payload.pop("provider_local_job_id", None)
         conn.execute(
-            "UPDATE jobs SET status=?, error=?, lease_until=NULL, updated_at=? WHERE id=? AND status='running'",
-            ("queued" if retry else "failed", message, now, job["id"]),
+            "UPDATE jobs SET status=?, payload=?, error=?, lease_until=NULL, updated_at=? WHERE id=? AND status='running'",
+            ("queued" if retry else "failed", json.dumps(payload), message, now, job["id"]),
         )
     log.exception("Shot job %s failed (attempt %s/%s); %s", job["id"], job["attempts"], MAX_ATTEMPTS, "requeued" if retry else "marked failed", exc_info=error)
 
@@ -169,7 +177,7 @@ def execute_shot_job(job: dict) -> dict:
                 "prompt": prompt,
             }
         if status in ("failed", "canceled", "cancelled"):
-            raise VideoProviderError(str(latest.get("error") or f"Provider job ended with status {status}."))
+            raise ProviderJobFailed(str(latest.get("error") or f"Provider job ended with status {status}."))
         _heartbeat(job["id"])
         time.sleep(POLL_SECONDS)
         latest = refresh_video_job(provider_job_id)
