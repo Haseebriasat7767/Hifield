@@ -89,7 +89,10 @@ def review_semantic_quality(video_path: Path, shot: dict) -> dict:
         return {"status": "disabled", "reason": "Set HIFIELD_QUALITY_VISION_ENABLED=true to enable the optional vision-model review."}
     if not settings.api_key or not settings.vision_model:
         return {"status": "unavailable", "reason": "Configure HIFIELD_API_KEY and HIFIELD_VISION_MODEL."}
-    frames = _extract_keyframes(video_path, settings.ffmpeg_path)
+    try:
+        frames = _extract_keyframes(video_path, settings.ffmpeg_path)
+    except Exception as exc:
+        return {"status": "unavailable", "reason": f"Could not prepare semantic frames: {str(exc)[:200]}"}
     context = {key: shot.get(key) for key in
         ("shot_id", "description", "action", "prompt", "camera", "lighting", "characters", "location")
         if shot.get(key) is not None}
