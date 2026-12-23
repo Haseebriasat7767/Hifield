@@ -127,7 +127,6 @@ def build_camera_path(
         end_offset = [-base_distance * 0.8, 1.95, base_distance * 0.45]
     elif movement == "tracking":
         end_offset = [start_offset[0] - 1.5, start_offset[1], base_distance * 0.85]
-        target_end[0] += 0.25
     elif movement == "push_pull":
         end_offset = [base_distance * 0.9, 1.85, base_distance * 1.5]
     start = [start_center[i] + start_offset[i] for i in range(3)]
