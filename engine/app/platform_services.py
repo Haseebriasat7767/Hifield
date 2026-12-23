@@ -322,17 +322,17 @@ def provider_health(user=Depends(current_user)):
         "text":bool(settings.api_key and routes.get("text",{}).get("configured")),
         "image":bool(settings.api_key and routes.get("image",{}).get("configured")),
         "speech":bool(settings.api_key and routes.get("speech",{}).get("configured")),
-        "video":bool(settings.video_api_key and routes.get("video",{}).get("configured")),
+        "video":bool(settings.video_api_key and routes.get("video",{}).get("configured")),\n        "character_3d":bool(settings.meshy_api_key),
     }
     return {"status":"configuration_check","live_vendor_probe":False,"modalities":{
         task:{"configured":readiness.get(task,False),"route":routes.get(task,{})}
-        for task in ("text","image","speech","video")
+        for task in ("text","image","speech","video","character_3d")
     },"note":"This endpoint checks local configuration only; it does not validate credentials or contact providers."}
 
 @router.get("/providers/catalog")
 def provider_catalog(user=Depends(current_user)):
     routes=describe_routes()
-    return {"configured":{"text":bool(settings.api_key and routes.get("text",{}).get("configured")),"image":bool(settings.api_key and routes.get("image",{}).get("configured")),"video":bool(settings.video_api_key and describe_routes().get("video",{}).get("configured")),"speech":bool(settings.api_key and settings.audio_model)},"routing_config_env":"HIFIELD_MODEL_ROUTES","fallback_config_env":"HIFIELD_MODEL_FALLBACKS","pricing_config_env":"HIFIELD_MODEL_PRICING_USD","note":"Provider credentials are never returned. Existing image/video/audio adapters still require provider-specific request mapping."}
+    return {"configured":{"text":bool(settings.api_key and routes.get("text",{}).get("configured")),"image":bool(settings.api_key and routes.get("image",{}).get("configured")),"video":bool(settings.video_api_key and describe_routes().get("video",{}).get("configured")),"speech":bool(settings.api_key and settings.audio_model),"character_3d":bool(settings.meshy_api_key)},"routing_config_env":"HIFIELD_MODEL_ROUTES","fallback_config_env":"HIFIELD_MODEL_FALLBACKS","pricing_config_env":"HIFIELD_MODEL_PRICING_USD","note":"Provider credentials are never returned. Existing image/video/audio adapters still require provider-specific request mapping."}
 
 @router.post("/usage")
 def record_usage(data:UsageRecord,user=Depends(current_user)):
