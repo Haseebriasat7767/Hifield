@@ -30,7 +30,7 @@ def _shift_items(items: list[dict[str, Any]], fields: tuple[str, ...], offset: f
         for field in fields:
             if field in row:
                 shifted_value = _finite(row[field], field) + offset
-                if field == "time_seconds" and shifted_value > duration:
+                if field == "time_seconds" and not 0.0 <= shifted_value <= duration:
                     row = None
                     break
                 row[field] = round(max(0.0, min(duration, shifted_value)), 5)
