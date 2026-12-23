@@ -7,36 +7,47 @@ from pathlib import Path
 from .config import settings
 from .providers import EngineConfigurationError
 from .platform_services import record_usage_event
+from .provider_gateway import candidates, api_base, retryable_status
 
 class MediaProviderError(RuntimeError):
     pass
 
 def generate_image(prompt: str, size: str, quality: str) -> dict:
-    """Generate one image through the configured Images API and persist it locally."""
+    """Generate an image using the ordered image route and persist the first valid result."""
     if not settings.api_key:
         raise EngineConfigurationError("Image generation needs HIFIELD_API_KEY in engine/.env.")
-    payload = {"model": settings.image_model, "prompt": prompt, "size": size, "quality": quality, "n": 1}
-    request = urllib.request.Request(
-        f"{settings.api_base}/images/generations",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Authorization": f"Bearer {settings.api_key}", "Content-Type": "application/json"},
-        method="POST",
-    )
     try:
-        with urllib.request.urlopen(request, timeout=settings.request_timeout) as response:
-            result = json.loads(response.read().decode("utf-8"))
-        encoded = result["data"][0]["b64_json"]
-        image_bytes = base64.b64decode(encoded, validate=True)
-        root = Path(__file__).resolve().parent.parent / settings.media_dir
-        root.mkdir(parents=True, exist_ok=True)
-        filename = f"{uuid.uuid4().hex}.png"
-        (root / filename).write_bytes(image_bytes)
-        record_usage_event(None, "image_generation", settings.provider, settings.image_model, 1, "images", {"size": size, "quality": quality})
-        return {"id": filename[:-4], "url": f"/media/{filename}", "prompt": prompt, "model": settings.image_model, "size": size, "quality": quality}
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:1200]
-        raise MediaProviderError(f"Image provider returned HTTP {exc.code}: {detail}") from exc
-    except (urllib.error.URLError, TimeoutError) as exc:
-        raise MediaProviderError(f"Could not reach image provider: {exc}") from exc
-    except (KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError) as exc:
-        raise MediaProviderError(f"Image provider returned an invalid image response: {exc}") from exc
+        route = candidates("image", settings.provider, settings.image_model, {"openai_compatible"})
+    except ValueError as exc:
+        raise EngineConfigurationError(str(exc)) from exc
+    last_error = None
+    for candidate in route:
+        model = candidate["model"]
+        payload = {"model": model, "prompt": prompt, "size": size, "quality": quality, "n": 1}
+        request = urllib.request.Request(
+            f"{api_base(candidate, settings.api_base)}/images/generations",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Authorization": f"Bearer {settings.api_key}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=settings.request_timeout) as response:
+                result = json.loads(response.read().decode("utf-8"))
+            encoded = result["data"][0]["b64_json"]
+            image_bytes = base64.b64decode(encoded, validate=True)
+            root = Path(__file__).resolve().parent.parent / settings.media_dir
+            root.mkdir(parents=True, exist_ok=True)
+            filename = f"{uuid.uuid4().hex}.png"
+            (root / filename).write_bytes(image_bytes)
+            record_usage_event(None, "image_generation", candidate["provider"], model, 1, "images", {"size": size, "quality": quality})
+            return {"id": filename[:-4], "url": f"/media/{filename}", "prompt": prompt, "provider": candidate["provider"], "model": model, "size": size, "quality": quality, "route_attempts": route.index(candidate) + 1}
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:1200]
+            last_error = MediaProviderError(f"Image provider {candidate['provider']}/{model} returned HTTP {exc.code}: {detail}")
+            if not retryable_status(exc.code):
+                raise last_error from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            last_error = MediaProviderError(f"Could not reach image provider {candidate['provider']}/{model}: {exc}")
+        except (KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise MediaProviderError(f"Image provider {candidate['provider']}/{model} returned an invalid image response: {exc}") from exc
+    raise last_error or MediaProviderError("No image provider route could complete the request.")
