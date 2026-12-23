@@ -9,6 +9,7 @@ from .config import settings
 from .provider_gateway import describe_routes
 from .orchestrator import build_orchestration_plan, build_shot_job_payloads
 from .film_assembly import inspect_plan_jobs, build_plan_edl
+from .film_director import build_director_report
 from .render import submit_render, get_render_status, RenderError
 from .quality_supervisor import inspect_plan_quality, _source_manifest, QualityReviewError
 from .repair_intelligence import build_repair_tasks
@@ -37,7 +38,9 @@ def init_platform():
         CREATE INDEX IF NOT EXISTS idx_plan_identity_refs ON plan_identity_refs(user_id,plan_id);
         CREATE TABLE IF NOT EXISTS plan_continuity_reviews(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL,updated_at REAL NOT NULL,approved_by TEXT,approval_note TEXT);
         CREATE TABLE IF NOT EXISTS plan_quality_reviews(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL,updated_at REAL NOT NULL,approved_by TEXT,approval_note TEXT);
-        CREATE TABLE IF NOT EXISTS plan_repair_tasks(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,task_json TEXT NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL);\n        CREATE INDEX IF NOT EXISTS idx_plan_repair_tasks ON plan_repair_tasks(user_id,plan_id,created_at);
+        CREATE TABLE IF NOT EXISTS plan_repair_tasks(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,task_json TEXT NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS plan_director_reviews(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL,updated_at REAL NOT NULL,approved_by TEXT,approval_note TEXT);
+        CREATE INDEX IF NOT EXISTS idx_plan_director_reviews ON plan_director_reviews(user_id,plan_id,created_at);\n        CREATE INDEX IF NOT EXISTS idx_plan_repair_tasks ON plan_repair_tasks(user_id,plan_id,created_at);
         """)
 
 def _hash_password(password: str, salt: bytes | None = None) -> str:
@@ -159,6 +162,9 @@ class RepairApproval(BaseModel):
 
 
 class QualityReviewApproval(BaseModel):
+    note: str = Field(min_length=8, max_length=1000)
+
+class DirectorReviewApproval(BaseModel):
     note: str = Field(min_length=8, max_length=1000)
 
 class PlanAssemblyRequest(BaseModel):
@@ -814,11 +820,83 @@ def approve_plan_repair_task(plan_id: str, task_id: str, data: RepairApproval, u
             "next_action": "Run fresh continuity and visual quality reviews, then approve both before assembly."}
 
 
+@router.post("/pipeline/plans/{plan_id}/director-review", status_code=201)
+def run_plan_director_review(plan_id: str, user=Depends(current_user)):
+    jobs = _account_plan_jobs(plan_id, user["id"])
+    if not jobs:
+        raise HTTPException(404, "Production plan not found for this account.")
+    if not inspect_plan_jobs(plan_id, jobs).get("ready"):
+        raise HTTPException(409, "All planned shots must succeed before the director review.")
+    with db() as c:
+        quality_row = c.execute("SELECT report_json FROM plan_quality_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"], plan_id)).fetchone()
+        continuity_row = c.execute("SELECT report_json FROM plan_continuity_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"], plan_id)).fetchone()
+        audio_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? ORDER BY created_at", (user["id"], plan_id)).fetchall()
+    try:
+        report = build_director_report(
+            plan_id, jobs,
+            json.loads(quality_row["report_json"]) if quality_row else None,
+            json.loads(continuity_row["report_json"]) if continuity_row else None,
+            [json.loads(row["asset_json"]) for row in audio_rows],
+        )
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    report["review_id"] = uuid.uuid4().hex
+    report["source_manifest"] = _quality_source_manifest(jobs)
+    now = time.time()
+    with db() as c:
+        c.execute("INSERT INTO plan_director_reviews(id,user_id,plan_id,report_json,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                  (report["review_id"], user["id"], plan_id, json.dumps(report), report["status"], now, now))
+    return report
+
+
+@router.get("/pipeline/plans/{plan_id}/director-review")
+def get_plan_director_review(plan_id: str, user=Depends(current_user)):
+    with db() as c:
+        row = c.execute("SELECT report_json,status FROM plan_director_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                        (user["id"], plan_id)).fetchone()
+    if not row:
+        raise HTTPException(404, "No director review exists for this plan.")
+    report = json.loads(row["report_json"])
+    report["status"] = row["status"]
+    return report
+
+
+@router.post("/pipeline/plans/{plan_id}/director-review/approve")
+def approve_plan_director_review(plan_id: str, data: DirectorReviewApproval, user=Depends(current_user)):
+    jobs = _account_plan_jobs(plan_id, user["id"])
+    if not jobs:
+        raise HTTPException(404, "Production plan not found for this account.")
+    with db() as c:
+        row = c.execute("SELECT id,report_json,status FROM plan_director_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                        (user["id"], plan_id)).fetchone()
+        if not row:
+            raise HTTPException(404, "Run the film-level director review first.")
+        if row["status"] != "awaiting_human_approval":
+            raise HTTPException(409, "The latest director review is not awaiting approval.")
+        report = json.loads(row["report_json"])
+        if report.get("source_manifest") != _quality_source_manifest(jobs):
+            raise HTTPException(409, "The shot media changed after the director review. Run a fresh director review.")
+        report["status"] = "approved"
+        report["approval_note"] = data.note
+        report["approved_at"] = time.time()
+        c.execute("UPDATE plan_director_reviews SET report_json=?,status='approved',updated_at=?,approved_by=?,approval_note=? WHERE id=? AND user_id=?",
+                  (json.dumps(report), time.time(), user["id"], data.note, row["id"], user["id"]))
+    return {"plan_id": plan_id, "review_id": row["id"], "status": "approved"}
+
+
 @router.post("/pipeline/plans/{plan_id}/assemble", status_code=202)
 def assemble_production_plan(plan_id: str, data: PlanAssemblyRequest, user=Depends(current_user)):
     jobs = _account_plan_jobs(plan_id, user["id"])
     if not jobs:
         raise HTTPException(404, "Production plan not found for this account.")
+    with db() as c:
+        director = c.execute("SELECT status,report_json FROM plan_director_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                             (user["id"], plan_id)).fetchone()
+    if not director or director["status"] != "approved":
+        raise HTTPException(409, "A film-level director review and explicit human approval are required before export.")
+    director_report = json.loads(director["report_json"])
+    if director_report.get("source_manifest") != _quality_source_manifest(jobs):
+        raise HTTPException(409, "Director approval is stale or predates a shot change. Run and approve a fresh director review.")
     with db() as c:
         approval = c.execute("SELECT status,report_json FROM plan_continuity_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
                              (user["id"], plan_id)).fetchone()
