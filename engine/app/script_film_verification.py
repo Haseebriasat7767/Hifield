@@ -168,27 +168,31 @@ def build_script_verification_report(
     analyzer = visual_analyzer or _visual_compare
     audio_reader = transcriber or _transcribe_video_audio
     results, findings, replacements = [], [], []
+    timeline_cursor = 0.0
     for shot in shots:
         sid = str(shot.get("shot_id") or "")
         scene_id = str(shot.get("scene_id") or "")
         scene = scene_by_id.get(scene_id, {})
+        shot_req = next((x for x in scene.get("shot_requirements", []) if isinstance(x, dict) and str(x.get("shot_id")) == sid), {})
+        effective_scene = {**scene, **shot_req}
         visual = visual_by_id.get(sid, {})
+        shot_start = float(shot.get("timeline_start_seconds", timeline_cursor) or 0)
+        shot_end = shot_start + max(0.0, float(shot.get("duration_seconds", 0) or 0))
+        timeline_cursor = max(timeline_cursor, shot_end)
         expected_dialogue = []
         for item in assets:
             try:
                 start = float(item.get("start", 0) or 0)
                 duration = float(item.get("duration", 0) or 0)
-                shot_start = float(shot.get("timeline_start_seconds", 0) or 0)
-                shot_end = shot_start + float(shot.get("duration_seconds", 0) or 0)
             except (TypeError, ValueError):
                 continue
             if duration and start < shot_end and start + duration > shot_start and item.get("text"):
                 expected_dialogue.append({"character": item.get("character", ""), "text": item["text"]})
-        for line in scene.get("expected_dialogue", [])[:20]:
+        for line in effective_scene.get("expected_dialogue", [])[:20]:
             if isinstance(line, dict) and line.get("text"):
                 expected_dialogue.append({"character": line.get("character", ""), "text": line["text"]})
         try:
-            visual_result = analyzer(shot, scene, visual.get("frame_urls") or [])
+            visual_result = analyzer(shot, effective_scene, visual.get("frame_urls") or [])
         except Exception as exc:
             visual_result = {"status": "unavailable", "error": str(exc)[:500],
                              "action_status": "uncertain", "character_checks": [],
@@ -227,10 +231,10 @@ def build_script_verification_report(
                 "replacement_direction": replacement, "human_approval_required": True})
         results.append({
             "shot_id": sid, "scene_id": scene_id,
-            "script_requirements": {"scene_description": str(scene.get("description", ""))[:1200],
-                "required_actions": _clean_list(scene.get("required_actions")),
-                "required_characters": _clean_list(scene.get("required_characters")),
-                "character_intentions": scene.get("character_intentions") or {}},
+            "script_requirements": {"scene_description": str(effective_scene.get("description", ""))[:1200],
+                "required_actions": _clean_list(effective_scene.get("required_actions")),
+                "required_characters": _clean_list(effective_scene.get("required_characters")),
+                "character_intentions": effective_scene.get("character_intentions") or {}},
             "visual_verification": visual_result, "dialogue_verification": dialogue_result,
         })
     return {
