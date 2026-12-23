@@ -61,6 +61,13 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - Reorder clips, preview selected source media and export a structured Hifield EDL JSON.
 - The editable timeline submits EDLs to the FFmpeg render API and can retrieve completed MP4 output. Project metadata now syncs through the persistent project API; timeline state and existing character/world/scene archives remain browser-local pending migration into project-scoped asset records.
 
+### Professional Audio Mixing & Mastering (first automated FFmpeg mix)
+- Render EDL audio roles are preserved as dialogue, music, sound effects and ambience; soundtrack assets can opt into dialogue-aware ducking.
+- The renderer groups dialogue separately, applies FFmpeg sidechain compression to duckable music/effects while dialogue is present, then combines the stems.
+- Final audio receives EBU-style loudness normalization targeting -16 LUFS integrated, 11 LU loudness range and -1.5 dBTP true peak, followed by a safety limiter. This is a general web/video delivery preset, not a broadcast-specific mastering certification.
+- Per-clip volume, timeline delay and fade-in/fade-out are applied before mixing. Original source audio from generated video clips is not yet automatically included.
+- Ducking is a fixed sidechain-compression profile, not speech-aware dynamic automation with per-word envelopes. Review the exported mix on headphones and speakers before release.
+
 ### Soundstage (sound-design planning workspace)
 - Soundstage calls the existing `sound_plan` creative workflow using the story brief, available scene breakdown, shot design, character voice profiles and generated voice-take metadata.
 - Produces a scene-linked cue board for music, ambience, foley, sound effects and silence, plus recurring sonic motifs and mix strategy.
