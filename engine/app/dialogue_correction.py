@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 EMOTIONS = {"neutral", "happy", "sad", "angry", "fearful", "surprised"}
-DELIVERIES = {"whisper", "natural", "projected", "shout", "singing"}
+DELIVERIES = {"whisper", "natural", "restrained", "projected", "shout", "singing", "urgent"}
 
 
 def build_delivery_instructions(instructions: str, emotion: str, delivery: str) -> str:
