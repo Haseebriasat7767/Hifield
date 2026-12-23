@@ -3,6 +3,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from app import worker
@@ -80,7 +81,7 @@ class WorkerQueueTests(unittest.TestCase):
                     "canonical_references": [{"name": "Hero", "reference_image_url": "/media/hero.png"}],
                     "repair_prompt": "Correct the coat only."}},
         }
-        with patch.object(worker.settings, "public_base_url", "https://media.example"), \
+        with patch.object(worker, "settings", SimpleNamespace(public_base_url="https://media.example", video_repair_model="kwaivgi/kling-v3-omni-video")), \
              patch.object(worker, "prepare_repair_references", return_value={
                  "reference_video_url": "https://media.example/segment.mp4",
                  "reference_image_urls": ["https://media.example/hero.png"],
