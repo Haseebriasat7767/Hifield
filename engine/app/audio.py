@@ -14,7 +14,7 @@ class AudioProviderError(RuntimeError):
     pass
 
 
-def generate_speech(text: str, voice: str, instructions: str) -> dict:
+def generate_speech(text: str, voice: str, instructions: str, user_id: str | None = None) -> dict:
     """Create an MP3 voice performance using the ordered speech route."""
     if not settings.api_key:
         raise EngineConfigurationError("Speech generation needs HIFIELD_API_KEY in engine/.env.")
@@ -41,7 +41,7 @@ def generate_speech(text: str, voice: str, instructions: str) -> dict:
             root.mkdir(parents=True, exist_ok=True)
             filename = f"{uuid.uuid4().hex}.mp3"
             (root / filename).write_bytes(audio_bytes)
-            record_usage_event(None, "speech_generation", candidate["provider"], model, len(text), "characters", {"voice": voice})
+            record_usage_event(user_id, "speech_generation", candidate["provider"], model, len(text), "characters", {"voice": voice})
             return {"id": filename[:-4], "url": f"/media/audio/{filename}", "voice": voice, "provider": candidate["provider"], "model": model, "format": "mp3", "characters": len(text), "text": text, "route_attempts": index + 1}
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:1200]
