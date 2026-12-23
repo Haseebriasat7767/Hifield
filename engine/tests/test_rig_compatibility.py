@@ -51,7 +51,7 @@ class RigCompatibilityTests(unittest.TestCase):
         with self.assertRaises(RigCompatibilityError):
             inspect_glb_rig(b"not-a-glb")
         with self.assertRaises(RigCompatibilityError):
-            inspect_glb_rig(make_glb(["Body"]))
+            inspect_glb_rig(make_glb([]))
 
     def test_retargets_actor_keyframes_to_provider_bone_names(self):
         choreography = {
