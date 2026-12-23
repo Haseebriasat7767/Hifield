@@ -677,3 +677,9 @@ The 3D Character Lab now supports a staged Meshy API v2 character workflow:
 - Provider calls are never automatic on status refresh. Mesh generation and rigging each require an explicit user action, and each may consume Meshy credits.
 
 Limitations: Multi-view fusion quality depends on consistent images of the same character and supported view angles. Meshy may reject non-humanoid or incorrectly posed models during rigging; its rigging docs recommend a clear A/T pose, correct +Z facing and a mesh below 380,000 triangles. A successful skeleton does not guarantee clean deformation, correct hands, facial blendshapes, lip-sync controls or a production-ready Hifield rig. Hifield currently stores the provider rig and sample locomotion clips but does not yet run automated deformation/retarget validation in Blender. No live Meshy generation or rigging task was submitted during CI; credentials and paid provider credits are required for an end-to-end provider test.
+
+
+### Interactive 3D Character Preview & Motion Playback
+- The 3D Character Lab now loads saved original or rigged GLB assets into an interactive Three.js viewport with orbit, zoom, cinematic preview lighting and a ground grid.
+- When the Meshy rig task returns walking/running GLB assets, the user can switch the viewport between the original mesh, rigged character, walk cycle and run cycle. Embedded animation clips play in the viewer and can be paused without restarting the scene.
+- The preview is client-side and does not alter the source GLB, skin weights, rig or animation data. It is a review viewport, not a Blender-equivalent authoring tool or a guarantee of deformation quality. Browser WebGL support and access to the Hifield media URL are required.
