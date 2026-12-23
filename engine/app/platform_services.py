@@ -1799,7 +1799,7 @@ def verify_visual_lip_sync(plan_id: str, shot_id: str, data: VisualLipSyncReques
             raise HTTPException(409, "The selected dialogue does not overlap the selected shot.")
         report = analyze_lip_sync_video(
             (shot_job.get("result") or {})["video_url"], shot_id, local_words,
-            sample_fps=data.sample_fps, tolerance_seconds=data.tolerance_seconds)
+            sample_fps=data.sample_fps, tolerance_seconds=data.tolerance_seconds,\n            character_name=asset.get("character"))
     except HTTPException:
         raise
     except (RuntimeError, ValueError, OSError) as exc:
