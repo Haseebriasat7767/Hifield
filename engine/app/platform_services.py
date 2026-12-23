@@ -1556,10 +1556,10 @@ def list_plan_audio_assets(plan_id: str, user=Depends(current_user)):
         raise HTTPException(404, "Production plan not found for this account.")
     with db() as c:
         rows = c.execute(
-            "SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? ORDER BY created_at",
+            "SELECT kind,asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? ORDER BY created_at",
             (user["id"], plan_id),
         ).fetchall()
-    return {"plan_id": plan_id, "assets": [json.loads(row["asset_json"]) for row in rows]}
+    return {"plan_id": plan_id, "assets": [{**json.loads(row["asset_json"]), "kind": row["kind"]} for row in rows]}
 
 
 
