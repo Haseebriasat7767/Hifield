@@ -39,13 +39,14 @@ def build_audio_visual_sync_report(plan_id: str, jobs: list[dict[str, Any]], aud
         kind=str(asset.get("kind") or "dialogue")
         if kind not in {"dialogue","dialogue_candidate","dialogue_backup","music","sfx","ambience"} or kind in {"dialogue_candidate","dialogue_backup"}: continue
         aid=str(asset.get("id") or f"{kind}-{index+1}")
-        start=max(0,_number(asset.get("start"),f"{aid} start")); duration=max(.05,min(_number(asset.get("duration"),f"{aid} duration",cursor),3600)); end=start+duration
+        start=max(0,_number(asset.get("start",asset.get("timeline_start_seconds")),f"{aid} start")); duration=max(.05,min(_number(asset.get("duration",asset.get("duration_seconds")),f"{aid} duration",cursor),3600)); end=start+duration
         character=str(asset.get("character") or "")
         overlaps=[s for s in shots if start<s["end_seconds"] and end>s["start_seconds"]]
         covered=sum(max(0,min(end,s["end_seconds"])-max(start,s["start_seconds"])) for s in overlaps); coverage=min(1,covered/duration)
         entry={"asset_id":aid,"kind":kind,"label":str(asset.get("label") or kind),"character":character,"start_seconds":round(start,3),"end_seconds":round(end,3),"duration_seconds":round(duration,3),"picture_coverage":round(coverage,3),"overlapping_shots":[s["shot_id"] for s in overlaps]}
         if kind=="dialogue":
-            intervals.setdefault(character.casefold(),[]).append((start,end,aid)); track=acting_by_asset.get(aid)
+            if character.strip(): intervals.setdefault(character.casefold(),[]).append((start,end,aid))
+            track=acting_by_asset.get(aid)
             if track:
                 acting_duration=_number(track.get("duration_seconds"),f"{aid} acting duration",duration); drift=acting_duration-duration
                 words = track.get("aligned_words") or []
