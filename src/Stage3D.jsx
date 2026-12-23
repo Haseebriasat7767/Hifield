@@ -12,15 +12,16 @@ const CAMERA_PRESETS = {
   over_shoulder: { label: "Over shoulder", distance: 4.8, height: 2.8, fov: 32, targetHeight: 1.2 },
 };
 
-function Stage3D({ choreography, characterAssets = [], facialAnimation }) {
+function Stage3D({ choreography, characterAssets = [], facialAnimation, interactionReport }) {
   const mountRef = useRef(null);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [cameraShot, setCameraShot] = useState("director");
   const [runtime, setRuntime] = useState({});
   const duration = Math.max(0.1, Number(choreography?.duration_seconds)||0, ...characterAssets.map(a=>Number(a.retarget?.duration_seconds)||0), 5);
-  const actors = choreography?.actors?.length ? choreography.actors : characterAssets.map(a=>({character_name:a.characterName,initial_stage_position:{x:0,z:0},keyframes:[]}));
+  const actors = interactionReport?.actors?.length ? interactionReport.actors : choreography?.actors?.length ? choreography.actors : characterAssets.map(a=>({character_name:a.characterName,initial_stage_position:{x:0,z:0},keyframes:[]}));
   const actorKey = useMemo(() => actors.map(a => a.character_name).join("|"), [actors]);
+  const interactionKey = interactionReport?.solve_id || "";
   const assetKey = useMemo(() => JSON.stringify(characterAssets.map(a=>({name:a.characterName,url:a.modelUrl,retargetId:a.retarget?.retarget_id,retargetFrames:a.retarget?.frame_count||a.retarget?.keyframes?.length||0,faceId:a.facialAnimation?.animation_id,faceFrames:a.facialAnimation?.keyframe_count||a.facialAnimation?.keyframes?.length||0}))), [characterAssets]);
 
   useEffect(() => { setTime(0); setPlaying(false); }, [choreography, assetKey]);
@@ -63,7 +64,12 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation }) {
       const canvas=document.createElement("canvas");canvas.width=512;canvas.height=96;const ctx=canvas.getContext("2d");ctx.fillStyle="#f1f4fa";ctx.font="bold 34px sans-serif";ctx.textAlign="center";ctx.fillText(actor.character_name||"Actor",256,58);
       const label=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(canvas),transparent:true,depthTest:false}));label.scale.set(2.4,0.45,1);label.position.y=2.2;group.add(label);scene.add(group);
       const asset=characterAssets.find(a=>(a.characterName||"").toLowerCase()===(actor.character_name||"").toLowerCase());
-      return {group,fallback,actor,index,asset,modelRoot:null,basePosition:new THREE.Vector3(),bones:{},morphMeshes:[],status:asset?"Loading GLB":"Procedural stand-in"};
+      const interactionMarkers={};
+      ["left_arm_elbow","left_arm_wrist","right_arm_elbow","right_arm_wrist","left_foot","right_foot"].forEach((key,markerIndex)=>{
+        const marker=new THREE.Mesh(new THREE.SphereGeometry(0.055,10,8),new THREE.MeshBasicMaterial({color:markerIndex%2?"#ffe39a":"#ff8b6b"}));
+        marker.visible=false;scene.add(marker);interactionMarkers[key]=marker;
+      });
+      return {group,fallback,actor,index,asset,modelRoot:null,basePosition:new THREE.Vector3(),bones:{},morphMeshes:[],interactionMarkers,status:asset?"Loading GLB":"Procedural stand-in"};
     });
     let disposed=false,raf=0;
     actorGroups.forEach(record=>{
@@ -85,16 +91,27 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation }) {
     host.__hifieldActors=actorGroups;host.__hifieldCamera={camera,controls,cameraMarker};
     const animate=()=>{raf=requestAnimationFrame(animate);controls.update();renderer.render(scene,camera);};animate();
     return ()=>{disposed=true;cancelAnimationFrame(raf);observer.disconnect();controls.dispose();scene.traverse(obj=>{if(obj.geometry)obj.geometry.dispose();if(obj.material)(Array.isArray(obj.material)?obj.material:[obj.material]).forEach(m=>{Object.values(m).forEach(v=>{if(v?.isTexture)v.dispose();});m.dispose();});});renderer.dispose();if(renderer.domElement.parentNode===host)host.removeChild(renderer.domElement);delete host.__hifieldActors;delete host.__hifieldCamera;};
-  },[actorKey,assetKey]);
+  },[actorKey,assetKey,interactionKey]);
 
   useEffect(()=>{
     const host=mountRef.current,groups=host?.__hifieldActors||[];
-    groups.forEach(({group,actor,index,asset,modelRoot,basePosition,bones,morphMeshes})=>{
+    groups.forEach(({group,actor,index,asset,modelRoot,basePosition,bones,morphMeshes,interactionMarkers})=>{
       const frames=actor.keyframes||[];let frame=frames[0]||{};
       for(const candidate of frames){if(Number(candidate.time_seconds||0)<=time)frame=candidate;else break;}
       const pos=frame.stage_position||actor.initial_stage_position||{x:index?1.1:-1.1,z:0};group.position.set(Number(pos.x||0),0,Number(pos.z||0));
       const facing=Number(frame.facing_degrees??actor.facing_degrees??(index?-90:90));group.rotation.y=THREE.MathUtils.degToRad(facing);
       const speaking=frame.dialogue_state==="speaking";group.children.forEach(child=>{if(child.isMesh&&child.geometry?.type==="TorusGeometry")child.material.color.set(speaking?"#fff0a6":(index%2?"#9c91ff":"#ff8b6b"));});
+      Object.values(interactionMarkers||{}).forEach(marker=>{marker.visible=false;});
+      Object.entries(frame.interaction_joints||{}).forEach(([arm,solve])=>{
+        ["elbow","wrist"].forEach(point=>{
+          const marker=interactionMarkers?.[arm+"_"+point],value=solve?.[point];
+          if(marker&&Array.isArray(value)){marker.position.set(Number(value[0]),Number(value[1]),Number(value[2]));marker.visible=true;}
+        });
+      });
+      Object.entries(frame.foot_contacts||{}).forEach(([side,contact])=>{
+        const marker=interactionMarkers?.[side+"_foot"];
+        if(marker&&contact?.locked&&Array.isArray(contact.position)){marker.position.set(...contact.position);marker.visible=true;}
+      });
       const motionFrames=asset?.retarget?.keyframes||[];if(modelRoot&&motionFrames.length){let motion=motionFrames[0];for(const candidate of motionFrames){if(Number(candidate.time_seconds||0)<=time)motion=candidate;else break;}
         const move=motion.root_translation_y_up||[0,0,0];modelRoot.position.set(basePosition.x+Number(move[0]||0),basePosition.y+Number(move[1]||0),basePosition.z+Number(move[2]||0));
         const rot=motion.root_rotation_y_up||[0,0,0];modelRoot.rotation.set(Number(rot[0]||0),Number(rot[1]||0),Number(rot[2]||0));
@@ -118,11 +135,11 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation }) {
     if(cameraShot==="over_shoulder"&&positions.length>1){cameraPosition=positions[0].clone().add(new THREE.Vector3(1.1,2.4,2.8));target=positions[1].clone().add(new THREE.Vector3(0,1.2,0));}
     if(cameraShot==="close_up"&&positions.length){target=positions[0].clone().add(new THREE.Vector3(0,1.35,0));}
     director.camera.fov=preset.fov;director.camera.updateProjectionMatrix();director.camera.position.lerp(cameraPosition,0.18);director.controls.target.lerp(target,0.18);director.cameraMarker.position.copy(director.camera.position);director.cameraMarker.lookAt(director.controls.target);
-  },[time,choreography,assetKey,facialAnimation,cameraShot,runtime]);
+  },[time,choreography,assetKey,interactionKey,facialAnimation,cameraShot,runtime]);
 
   return <div className="stage3d-shell">
     <div className="stage3d-canvas" ref={mountRef}/>
-    <div className="stage3d-hud"><span>LIVE DIGITAL ACTOR STAGE</span><span>{actors.length} ACTORS · {characterAssets.length} RIGGED ASSETS</span><span>ORBIT · PAN · ZOOM</span></div>
+    <div className="stage3d-hud"><span>LIVE DIGITAL ACTOR STAGE</span><span>{actors.length} ACTORS · {characterAssets.length} RIGGED ASSETS{interactionReport?" · INTERACTION SOLVED":""}</span><span>ORBIT · PAN · ZOOM</span></div>
     <div className="stage3d-director-controls">
       <label>CAMERA DIRECTOR<select value={cameraShot} onChange={e=>setCameraShot(e.target.value)}>{Object.entries(CAMERA_PRESETS).map(([key,p])=><option key={key} value={key}>{p.label}</option>)}</select></label>
       <button type="button" onClick={()=>setPlaying(v=>!v)}>{playing?"Pause performance":"Play performance"}</button>
@@ -130,7 +147,7 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation }) {
     </div>
     <div className="stage3d-timeline"><label>SCENE TIME <b>{time.toFixed(1)}s</b></label><input aria-label="Scene preview time" type="range" min="0" max={duration} step="0.1" value={Math.min(time,duration)} onChange={e=>{setPlaying(false);setTime(Number(e.target.value));}}/><span>{duration.toFixed(1)}s</span></div>
     <div className="stage3d-legend">{actors.map((actor,i)=><span key={actor.character_name}><i className={i%2?"violet":"coral"}/>{actor.character_name}</span>)}</div>
-    <div className="stage3d-diagnostics"><b>CHARACTER RUNTIME</b>{actors.map((actor,i)=><span key={actor.character_name}>{actor.character_name}: {runtime[actor.character_name]|| (characterAssets.some(a=>a.characterName===actor.character_name)?"Loading GLB…":"Procedural stand-in")}</span>)}<span>Director camera: {CAMERA_PRESETS[cameraShot].label} · framing follows actor positions as timeline moves.</span><span>Retarget and facial tracks are evaluated independently per actor when attached in Character Lab.</span></div>
+    <div className="stage3d-diagnostics"><b>CHARACTER RUNTIME</b>{actors.map((actor,i)=><span key={actor.character_name}>{actor.character_name}: {runtime[actor.character_name]|| (characterAssets.some(a=>a.characterName===actor.character_name)?"Loading GLB…":"Procedural stand-in")}</span>)}<span>Director camera: {CAMERA_PRESETS[cameraShot].label} · framing follows actor positions as timeline moves.</span><span>Retarget and facial tracks are evaluated independently per actor when attached in Character Lab.</span>{interactionReport&&<span>Interaction solve: {interactionReport.diagnostics?.collision_corrections||0} collision corrections · {interactionReport.diagnostics?.hand_reach_solves||0} hand reach samples · contact markers shown.</span>}</div>
     <p className="story-note">Multiple rigged GLBs can now be loaded by matching actor names in choreography. Camera presets provide automated framing guidance, not a full cinematic camera path editor. Bone animation remains name/Euler based; compatible facial morph targets are required.</p>
   </div>;
 }
