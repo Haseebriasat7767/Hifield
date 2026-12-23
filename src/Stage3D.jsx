@@ -21,6 +21,9 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation, interact
   const [manualPathEnabled, setManualPathEnabled] = useState(false);
   const activeCameraPath = cameraPath || (manualPathEnabled ? manualCameraPath : null);
   const [runtime, setRuntime] = useState({});
+  const [reactiveReport, setReactiveReport] = useState(null);
+  const [reactiveJson, setReactiveJson] = useState("");
+  const [reactiveError, setReactiveError] = useState("");
   const duration = Math.max(0.1, Number(cameraPath?.duration_seconds)||0, Number(choreography?.duration_seconds)||0, Number(facialAnimation?.duration_seconds)||0, ...characterAssets.map(a=>Number(a.retarget?.duration_seconds)||0), 5);
   const actors = interactionReport?.actors?.length ? interactionReport.actors : choreography?.actors?.length ? choreography.actors : characterAssets.map(a=>({character_name:a.characterName,initial_stage_position:{x:0,z:0},keyframes:[]}));
   const actorKey = useMemo(() => actors.map(a => a.character_name).join("|"), [actors]);
@@ -72,7 +75,7 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation, interact
         const marker=new THREE.Mesh(new THREE.SphereGeometry(0.055,10,8),new THREE.MeshBasicMaterial({color:markerIndex%2?"#ffe39a":"#ff8b6b"}));
         marker.visible=false;scene.add(marker);interactionMarkers[key]=marker;
       });
-      return {group,fallback,actor,index,asset,modelRoot:null,basePosition:new THREE.Vector3(),bones:{},morphMeshes:[],gazeObjects:{},interactionMarkers,status:asset?"Loading GLB":"Procedural stand-in"};
+      return {group,fallback,fallbackHead:head,actor,index,asset,modelRoot:null,basePosition:new THREE.Vector3(),bones:{},boneBase:{},morphMeshes:[],gazeObjects:{},interactionMarkers,status:asset?"Loading GLB":"Procedural stand-in"};
     });
     let disposed=false,raf=0;
     actorGroups.forEach(record=>{
@@ -89,7 +92,7 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation, interact
             record.gazeObjects[side]={object,basePosition:object.position.clone()};
           }
         });
-        record.modelRoot=root;record.basePosition.copy(root.position);record.fallback.visible=false;record.group.add(root);record.status="Rigged GLB · "+Object.keys(record.bones).length+" bones";
+        record.modelRoot=root;record.basePosition.copy(root.position);Object.entries(record.bones).forEach(([name,bone])=>{record.boneBase[name]=bone.rotation.clone();});record.fallback.visible=false;record.group.add(root);record.status="Rigged GLB · "+Object.keys(record.bones).length+" bones";
         if(!disposed)setRuntime(current=>({...current,[record.actor.character_name]:record.status+" · "+record.morphMeshes.reduce((n,m)=>n+Object.keys(m.morphTargetDictionary||{}).length,0)+" morphs"}));
       },undefined,()=>{record.status="GLB failed · stand-in retained";if(!disposed)setRuntime(current=>({...current,[record.actor.character_name]:record.status}));});
     });
@@ -102,11 +105,32 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation, interact
 
   useEffect(()=>{
     const host=mountRef.current,groups=host?.__hifieldActors||[];
-    groups.forEach(({group,actor,index,asset,modelRoot,basePosition,bones,morphMeshes,gazeObjects,interactionMarkers})=>{
+    groups.forEach(({group,actor,index,asset,modelRoot,basePosition,bones,boneBase,fallbackHead,morphMeshes,gazeObjects,interactionMarkers})=>{
       const frames=actor.keyframes||[];let frame=frames[0]||{};
       for(const candidate of frames){if(Number(candidate.time_seconds||0)<=time)frame=candidate;else break;}
       const pos=frame.stage_position||actor.initial_stage_position||{x:index?1.1:-1.1,z:0};group.position.set(Number(pos.x||0),0,Number(pos.z||0));
-      const facing=Number(frame.facing_degrees??actor.facing_degrees??(index?-90:90));group.rotation.y=THREE.MathUtils.degToRad(facing);
+      const facing=Number(frame.facing_degrees??actor.facing_degrees??(index?-90:90));
+      const directives=reactiveReport?.actor_directives?.[actor.character_name]||[];
+      const active=directives.filter(d=>time>=Number(d.time_seconds||0)&&time<=Number(d.time_seconds||0)+Number(d.duration_seconds||0)).sort((a,b)=>Number(b.intensity||0)-Number(a.intensity||0))[0];
+      let reactionGain=0, targetYaw=0, targetPitch=0;
+      if(active){
+        const elapsed=time-Number(active.time_seconds||0), span=Math.max(0.1,Number(active.duration_seconds||1));
+        const envelope=Math.min(1,Math.max(0.15,1-elapsed/span*0.7));
+        reactionGain=THREE.MathUtils.clamp(Number(active.intensity||0.5)*envelope,0,1);
+        if(active.attention_target){
+          const targetRecord=groups.find(other=>other.actor.character_name===active.attention_target);
+          if(targetRecord){const delta=targetRecord.group.position.clone().sub(group.position);targetYaw=Math.atan2(delta.x,delta.z)-THREE.MathUtils.degToRad(facing);}
+        }
+        if(active.posture==="forward")targetPitch=-0.08*reactionGain;
+        if(active.posture==="withdrawn")targetPitch=0.07*reactionGain;
+        if(active.gesture==="defensive"||active.gesture==="withdraw")targetPitch+=0.04*reactionGain;
+      }
+      group.rotation.y=THREE.MathUtils.degToRad(facing)+THREE.MathUtils.clamp(targetYaw,-0.9,0.9)*reactionGain;
+      if(fallbackHead){fallbackHead.rotation.y=THREE.MathUtils.clamp(targetYaw,-0.65,0.65)*reactionGain;fallbackHead.rotation.x=targetPitch;}
+      Object.entries(bones||{}).forEach(([name,bone])=>{
+        if(!/head|neck/i.test(name))return;
+        const base=boneBase?.[name];if(base){bone.rotation.y=base.y+THREE.MathUtils.clamp(targetYaw,-0.65,0.65)*reactionGain;bone.rotation.x=base.x+targetPitch;}
+      });
       const speaking=frame.dialogue_state==="speaking";group.children.forEach(child=>{if(child.isMesh&&child.geometry?.type==="TorusGeometry")child.material.color.set(speaking?"#fff0a6":(index%2?"#9c91ff":"#ff8b6b"));});
       Object.values(interactionMarkers||{}).forEach(marker=>{marker.visible=false;});
       Object.entries(frame.interaction_joints||{}).forEach(([arm,solve])=>{
@@ -194,11 +218,12 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation, interact
       if(cameraShot==="close_up"&&positions.length){target=positions[0].clone().add(new THREE.Vector3(0,1.35,0));}
       director.camera.fov=preset.fov;director.camera.updateProjectionMatrix();director.camera.position.lerp(cameraPosition,0.18);director.controls.target.lerp(target,0.18);director.cameraMarker.position.copy(director.camera.position);director.cameraMarker.lookAt(director.controls.target);
     }
-  },[time,choreography,assetKey,interactionKey,facialAnimation,cameraShot,runtime,activeCameraPath,duration]);
+  },[time,choreography,assetKey,interactionKey,facialAnimation,cameraShot,runtime,activeCameraPath,duration,reactiveReport]);
 
   return <div className="stage3d-shell">
     <div className="stage3d-canvas" ref={mountRef}/>
-    <div className="stage3d-hud"><span>LIVE DIGITAL ACTOR STAGE</span><span>{actors.length} ACTORS · {characterAssets.length} RIGGED ASSETS{interactionReport?" · INTERACTION SOLVED":""}</span><span>ORBIT · PAN · ZOOM</span></div>
+    <div className="stage3d-hud"><span>LIVE DIGITAL ACTOR STAGE</span><span>{actors.length} ACTORS · {characterAssets.length} RIGGED ASSETS{interactionReport?" · INTERACTION SOLVED":""}{reactiveReport?" · REACTIVE ACTING":""}</span><span>ORBIT · PAN · ZOOM</span></div>
+    <details className="stage3d-reactive-import"><summary>REACTIVE ACTING · {reactiveReport?.summary?.directive_count||0} DIRECTIVES</summary><p className="story-note">Paste a saved reactive choreography report from the Production Console. Active attention cues drive actor facing and head/neck orientation during playback.</p><textarea rows={4} value={reactiveJson} onChange={e=>setReactiveJson(e.target.value)} placeholder="Paste the complete saved reactive choreography JSON report here"/><div className="stage3d-reactive-actions"><button type="button" onClick={()=>{try{const parsed=JSON.parse(reactiveJson);if(parsed.format!=="hifield_reactive_choreography_v1"||!parsed.actor_directives)throw new Error("This is not a Hifield reactive choreography report.");setReactiveReport(parsed);setReactiveError("");}catch(error){setReactiveError(error.message||"Invalid JSON report.");}}}>Load reactive performance</button><button type="button" onClick={()=>{setReactiveReport(null);setReactiveJson("");setReactiveError("");}}>Clear</button></div>{reactiveError&&<p className="stage3d-reactive-error">{reactiveError}</p>}</details>
     <div className="stage3d-director-controls">
       <label>CAMERA DIRECTOR<select value={cameraShot} onChange={e=>{setCameraShot(e.target.value);setManualPathEnabled(false);}}>{Object.entries(CAMERA_PRESETS).map(([key,p])=><option key={key} value={key}>{p.label}</option>)}</select></label>
       <button type="button" onClick={()=>setPlaying(v=>!v)}>{playing?"Pause performance":"Play performance"}</button>
