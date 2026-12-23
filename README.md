@@ -470,12 +470,12 @@ This milestone coordinates separate actor tracks and dialogue timing, but does n
 
 
 ### Autonomous Production Worker
-- Run from the `engine/` directory with `python -m app.worker`. The dedicated worker claims only `orchestrator_shot` jobs; the generic worker-claim endpoint excludes this job kind.
+- Run from the `engine/` directory with `python -m app.worker`. The dedicated worker claims `orchestrator_shot` and `orchestrator_repair` jobs; the generic worker-claim endpoint excludes the autonomous shot/repair job kinds.
 - Each job submits its shot prompt to the configured Replicate video adapter, checkpoints the provider's local job ID, polls for completion, downloads the MP4 and saves the local media URL and provider metadata in the authenticated job result.
 - Heartbeats extend the SQLite lease. Failed attempts are requeued up to `HIFIELD_WORKER_MAX_ATTEMPTS`; terminal failures become `failed`. Worker restarts resume a checkpointed provider prediction instead of submitting a duplicate generation.
 - Monitor account-scoped queue counts at `GET /api/v1/platform/workers/queue`; inspect individual output at `GET /api/v1/platform/jobs/{job_id}`.
 - Configure worker polling, lease duration, retry limit, timeout, idle delay and log level with the `HIFIELD_WORKER_*` variables in `engine/.env.example`.
-- The autonomous worker executes video shots only. Dialogue can be generated separately from explicitly supplied text through the authenticated plan dialogue endpoint; plan-aware EDL assembly and FFmpeg render submission are now connected through the assembly endpoint. Music generation, automatic continuity review, S3 asset upload and a fully unattended dialogue-to-picture synchronization pass are still separate work. Each generated video request is capped at 15 seconds. Run API and worker on the same host with the same SQLite database and generated-media directory; distributed multi-host operation needs shared storage and a distributed queue.
+- The autonomous worker executes original video-shot jobs and queued Kling Omni repair jobs. Dialogue can be generated separately from explicitly supplied text through the authenticated plan dialogue endpoint; plan-aware EDL assembly and FFmpeg render submission are connected through the assembly endpoint. Automatic continuity review, S3 asset upload and a fully unattended dialogue-to-picture synchronization pass remain separate. Original video-shot requests are capped at 15 seconds; repair jobs edit an extracted segment of up to 8 seconds and merge it back into the original full-duration shot. Run API and worker on the same host with the same SQLite database and generated-media directory; distributed multi-host operation needs shared storage and a distributed queue.
 
 
 ### Automatic Film Assembly (plan-to-render)
