@@ -16,7 +16,7 @@ class CharacterReconstructionTests(unittest.TestCase):
         )
         self.assertEqual(report["format"], "hifield_character_reconstruction_v1")
         self.assertEqual(report["status"], "brief_ready_not_reconstructed")
-        self.assertEqual(report["view_coverage"]["confidence"], "higher_reference_coverage")
+        self.assertEqual(report["view_coverage"]["confidence"], "moderate")
         self.assertEqual(report["identity_locks"]["hair"], "short black curls")
         self.assertTrue(report["reconstruction_requirements"]["generate_humanoid_rig"])
 
