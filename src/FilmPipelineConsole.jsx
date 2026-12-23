@@ -24,6 +24,8 @@ export default function FilmPipelineConsole({request,apiBase}){
   const [continuityReview,setContinuityReview]=useState(null);
   const [qualityReview,setQualityReview]=useState(null);
   const [repairTasks,setRepairTasks]=useState([]);
+  const [repairApprovalNote,setRepairApprovalNote]=useState("");
+  const [ackRepairFlags,setAckRepairFlags]=useState(false);
   const [qualityApprovalNote,setQualityApprovalNote]=useState("");
   const [ackFlags,setAckFlags]=useState(false);
   const [result,setResult]=useState(null);
@@ -155,11 +157,26 @@ export default function FilmPipelineConsole({request,apiBase}){
       {qualityReview.status==="awaiting_human_approval"&&<><label className="pcc-pipeline-label">HUMAN REVIEW NOTE<input value={qualityApprovalNote} onChange={e=>setQualityApprovalNote(e.target.value)} placeholder="Describe your review of the picture and warnings (minimum 8 characters)"/></label><button className="primary-button" disabled={busy||qualityApprovalNote.trim().length<8} onClick={()=>run("approveQuality")}>Approve visual quality review</button></>}</>}
     </div>
     <div className="panel pcc-panel">
-      <div className="eyebrow">AUTOMATIC VISUAL REPAIR INTELLIGENCE</div><h3>Turn QA findings into repair briefs</h3>
-      <p className="story-note">Convert technical and semantic warnings into shot-specific repair instructions with target timestamps, canonical character references and previous/next-shot context. Preparing briefs does not call a video provider, spend credits or replace source footage.</p>
-      <div className="pcc-pipeline-actions"><button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("prepareRepairs")}>Prepare repair tasks from latest QA</button><button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("loadRepairs")}>Load saved tasks</button></div>
-      {repairTasks.map(task=><div className="pcc-status" key={task.task_id}><span><b>{task.shot_id}</b> · {task.finding?.severity?.toUpperCase()} · {task.finding?.code||task.finding?.category} · target {task.target_timestamp_seconds}s · {task.status}</span><p className="story-note">{task.finding?.description||task.finding?.message}</p><p className="story-note">Repair prompt</p><textarea rows="5" readOnly value={task.repair_prompt}/><p className="story-note">References: {task.canonical_references?.map(ref=>ref.name).join(", ")||"No canonical references saved"} · Previous: {task.neighbor_context?.previous?.shot_id||"none"} · Next: {task.neighbor_context?.next?.shot_id||"none"}</p></div>)}
-      {repairTasks.length>0&&<p className="story-note">These are reviewed repair instructions only. The existing Kling Omni repair adapter remains a separate generation workflow; plan-level automatic submission, replacement evaluation and timeline swapping are not enabled by this milestone.</p>}
+      <div className="eyebrow">AUTONOMOUS SHOT REPAIR & REPLACEMENT</div><h3>Generate, evaluate and approve a repair</h3>
+      <p className="story-note">Prepare shot-specific briefs from QA findings, then explicitly submit selected repairs to Kling Omni. Generation may incur provider charges. Hifield merges the returned segment into the original shot while retaining its original audio and duration. A replacement cannot enter the film until it is evaluated and you approve it.</p>
+      <div className="pcc-pipeline-actions"><button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("prepareRepairs")}>Prepare tasks from latest QA</button><button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("loadRepairs")}>Load saved tasks</button></div>
+      {repairTasks.map(task=><div className="pcc-status" key={task.task_id}>
+        <span><b>{task.shot_id}</b> · {task.finding?.severity?.toUpperCase()} · {task.finding?.code||task.finding?.category} · target {task.target_timestamp_seconds}s · <b>{task.status}</b></span>
+        <p className="story-note">{task.finding?.description||task.finding?.message}</p>
+        <p className="story-note">References: {task.canonical_references?.map(ref=>ref.name).join(", ")||"No canonical references saved"} · Previous: {task.neighbor_context?.previous?.shot_id||"none"} · Next: {task.neighbor_context?.next?.shot_id||"none"}</p>
+        <textarea rows="4" readOnly value={task.repair_prompt}/>
+        {task.status==="prepared_for_human_review"||task.status==="failed"?<button className="primary-button" disabled={busy} onClick={()=>run("submitRepair",task)}>Submit repair to Kling Omni</button>:null}
+        {task.status==="queued"?<p className="story-note">Queued job: {task.queue_job_id||"worker processing"} · Start the autonomous Hifield worker.</p>:null}
+        {task.status==="replacement_ready_for_review"?<button className="outline-button" disabled={busy} onClick={()=>run("evaluateRepair",task)}>Evaluate replacement</button>:null}
+        {task.evaluation&&<p className="story-note">Evaluation: {task.evaluation.status} · sampled frames {task.evaluation.frames_sampled} · flagged identity checks {task.evaluation.flagged_identity_checks} · flagged boundaries {task.evaluation.flagged_neighbor_boundaries}</p>}
+        {task.status==="awaiting_human_approval"?<>
+          <label className="pcc-pipeline-label">APPROVAL NOTE<textarea rows="2" value={repairApprovalNote} onChange={e=>setRepairApprovalNote(e.target.value)} placeholder="Explain why you accept this replacement…"/></label>
+          {(task.evaluation?.flagged_identity_checks||task.evaluation?.flagged_neighbor_boundaries||task.evaluation?.status!=="screened")&&<label className="pcc-pipeline-label"><input type="checkbox" checked={ackRepairFlags} onChange={e=>setAckRepairFlags(e.target.checked)}/> I reviewed and acknowledge the flagged or uncertain evaluation findings.</label>}
+          <button className="primary-button" disabled={busy||repairApprovalNote.trim().length<8||((task.evaluation?.flagged_identity_checks||task.evaluation?.flagged_neighbor_boundaries||task.evaluation?.status!=="screened")&&!ackRepairFlags)} onClick={()=>run("approveRepair",task)}>Approve replacement & update shot</button>
+        </>:null}
+        {task.status==="approved_replacement"&&<p className="story-note">Replacement installed. Fresh continuity and visual quality reviews are required before film assembly.</p>}
+        {task.last_error&&<p className="story-note">Last worker error: {task.last_error}</p>}
+      </div>)}
     </div>
     <div className="panel pcc-panel">
       <div className="eyebrow">CONTINUITY RELEASE GATE</div><h3>Verify character identity before export</h3>
