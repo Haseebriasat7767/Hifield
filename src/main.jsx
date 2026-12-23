@@ -198,6 +198,14 @@ function App() {
   const [interactionSeparation,setInteractionSeparation]=useState(0.85);
   const [interactionLoading,setInteractionLoading]=useState(false);
   const [interactionError,setInteractionError]=useState("");
+  const [cameraPath,setCameraPath]=useState(null);
+  const [cameraMovement,setCameraMovement]=useState("dolly_in");
+  const [cameraDuration,setCameraDuration]=useState(5);
+  const [cameraStartFov,setCameraStartFov]=useState(42);
+  const [cameraEndFov,setCameraEndFov]=useState(34);
+  const [cameraFocusDistance,setCameraFocusDistance]=useState(6);
+  const [cameraLoading,setCameraLoading]=useState(false);
+  const [cameraError,setCameraError]=useState("");
 
 
   const [repairTarget, setRepairTarget] = useState(null);
@@ -1063,6 +1071,22 @@ function App() {
     finally{setInteractionLoading(false);}
   }
 
+  async function generateCameraPath(){
+    if(!activeProjectId){setCameraError("Select a saved project first.");return;}
+    if(!choreoResult){setCameraError("Generate multi-character choreography first.");return;}
+    setCameraLoading(true);setCameraError("");setCameraPath(null);
+    try{
+      const response=await fetch(apiBase+"/api/v1/projects/"+encodeURIComponent(activeProjectId)+"/camera-path/solve",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({choreography:choreoResult,movement:cameraMovement,duration_seconds:Number(cameraDuration),start_fov:Number(cameraStartFov),end_fov:Number(cameraEndFov),focus_distance:Number(cameraFocusDistance)})
+      });
+      const payload=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(payload.detail||"Camera path generation failed.");
+      setCameraPath(payload);setToast("Cinematic camera path generated.");
+    }catch(error){setCameraError(error.message||"Camera path generation failed.");}
+    finally{setCameraLoading(false);}
+  }
+
   async function generateSoundPlan(e){
     e.preventDefault();setSoundLoading(true);setSoundError("");
     try{
@@ -1590,7 +1614,7 @@ function App() {
           </section> : active === "3D Character Lab" ? <CharacterReconstructionStudio apiBase={apiBase} onStageAsset={publishStageAsset} /> : active === "3D Stage" ? <section className="stage3d-workspace">
             <div className="story-intro"><div><div className="eyebrow">06 / VIRTUAL PRODUCTION</div><h2>Direct the scene in 3D.</h2><p>Preview choreography on a navigable virtual stage. Use the generated actor tracks as the starting point for blocking, framing and performance review.</p></div><div className="story-orb"><Box size={32}/></div></div>
             <div className="stage3d-toolbar"><div><span className="editor-live-dot"/><b>{choreoResult ? "Choreography connected" : "Preview environment"}</b><small>{choreoResult ? (choreoResult.actors||[]).length+" actors · "+(choreoResult.duration_seconds||0)+" sec" : "Sample actors · load a rigged character from Character Lab"}</small></div><button className="outline-button" type="button" onClick={()=>setActive("Scene planner")}>Open scene planner <ArrowUpRight size={13}/></button></div>
-            <Stage3D choreography={choreoResult} characterAssets={stageCharacters} facialAnimation={audioAlignedAnimation} interactionReport={interactionReport} />
+            <Stage3D choreography={choreoResult} characterAssets={stageCharacters} facialAnimation={audioAlignedAnimation} interactionReport={interactionReport} cameraPath={cameraPath} />
             <div className="supervisor-report interaction-workbench">
               <div className="section-kicker">PROFESSIONAL CHARACTER INTERACTION & MOTION</div>
               <p>Resolve actor spacing, prop/point hand contacts and planted-foot constraints from the current choreography. Source choreography remains unchanged.</p>
@@ -1604,6 +1628,21 @@ function App() {
               {interactionError&&<div className="engine-error">{interactionError}</div>}
               {interactionReport&&<><div className="supervisor-summary"><div><span>COLLISION CORRECTIONS</span><b>{interactionReport.diagnostics?.collision_corrections||0}</b></div><div><span>HAND REACH SAMPLES</span><b>{interactionReport.diagnostics?.hand_reach_solves||0}</b></div><div><span>WARNINGS</span><b>{interactionReport.diagnostics?.unresolved_warnings||0}</b></div></div><div className="animation-export-links"><a className="text-button" href={apiBase+interactionReport.report_url} target="_blank" rel="noreferrer">Download interaction solve JSON</a></div><p className="story-note">{(interactionReport.limitations||[]).join(" ")}</p></>}
               {!choreoResult&&<p className="story-note">Create choreography in the Production Control Center before solving interactions.</p>}
+            </div>
+            <div className="supervisor-report interaction-workbench camera-path-workbench">
+              <div className="section-kicker">ADVANCED CAMERA PATH & CINEMATOGRAPHY ENGINE</div>
+              <p>Create an animated virtual camera move synchronized to the scene timeline. Generated paths include three editable-ready position, look-target and lens keyframes.</p>
+              <div className="form-grid">
+                <label>CAMERA MOVEMENT<select value={cameraMovement} onChange={e=>setCameraMovement(e.target.value)}><option value="dolly_in">Dolly in</option><option value="dolly_out">Dolly out</option><option value="truck_left">Truck left</option><option value="truck_right">Truck right</option><option value="crane_up">Crane up</option><option value="crane_down">Crane down</option><option value="orbit">Orbit</option><option value="tracking">Tracking</option><option value="push_pull">Push / pull</option></select></label>
+                <label>MOVE DURATION (SECONDS)<input type="number" min="0.5" max="600" step="0.5" value={cameraDuration} onChange={e=>setCameraDuration(Number(e.target.value))}/></label>
+                <label>START LENS (FOV DEGREES)<input type="number" min="18" max="90" value={cameraStartFov} onChange={e=>setCameraStartFov(Number(e.target.value))}/></label>
+                <label>END LENS (FOV DEGREES)<input type="number" min="18" max="90" value={cameraEndFov} onChange={e=>setCameraEndFov(Number(e.target.value))}/></label>
+                <label>FOCUS DISTANCE (METRES)<input type="number" min="0.5" max="100" step="0.5" value={cameraFocusDistance} onChange={e=>setCameraFocusDistance(Number(e.target.value))}/></label>
+              </div>
+              <button className="primary-button story-submit" type="button" onClick={generateCameraPath} disabled={cameraLoading||!choreoResult}>{cameraLoading?"Planning camera move...":"Generate camera path & preview"} <ArrowUpRight size={14}/></button>
+              {cameraError&&<div className="engine-error">{cameraError}</div>}
+              {cameraPath&&<><div className="supervisor-summary"><div><span>CAMERA MOVE</span><b>{cameraPath.movement?.replaceAll("_"," ")}</b></div><div><span>KEYFRAMES</span><b>{cameraPath.keyframes?.length||0}</b></div><div><span>FOCUS DISTANCE</span><b>{cameraPath.focus_distance_metres}m</b></div></div><div className="animation-export-links"><a className="text-button" href={apiBase+cameraPath.report_url} target="_blank" rel="noreferrer">Download camera path JSON</a><button className="text-button" type="button" onClick={()=>setCameraPath(null)}>Clear generated path</button></div><p className="story-note">{(cameraPath.limitations||[]).join(" ")}</p></>}
+              <p className="story-note">For a custom move, use Capture camera keyframe in the Stage controls at different timeline positions. Captured paths are preview-only until exported or saved.</p>
             </div>
             <div className="stage3d-notes"><div><b>What this stage does</b><p>Renders a real 3D preview with orbit controls, actor markers, stage grid, lighting and camera framing. When choreography is available, actor positions follow its keyframes as you scrub.</p></div><div><b>Next production upgrade</b><p>Multiple rigged actors can now share the stage; choose a director framing preset and preview their coordinated movement with synchronized playback controls.</p></div></div>
           </section> : active === "Scene planner" ? <section className="scene-workspace">
