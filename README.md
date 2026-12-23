@@ -483,3 +483,15 @@ Hifield's Film Pipeline Console can generate plan-scoped original audio:
 - Configure `HIFIELD_STABILITY_API_KEY` and/or `HIFIELD_ELEVENLABS_API_KEY` in the engine environment. Keep credentials server-side. Music requests are limited to 1–180 seconds in this initial UI; SFX to 0.5–30 seconds.
 - The Stability generation endpoint is asynchronous and the current HTTP route polls synchronously with a configurable timeout. For production-scale concurrency, move this work to the durable job queue and expose job status instead of holding an API request open.
 - The adapters are provider integrations, not proprietary Hifield audio foundation models. Live generation requires valid provider credentials and was not exercised by CI.
+
+
+## Intelligent Audio Director
+
+The Film Pipeline Console includes an AI soundtrack director. It reads the ordered shot plan (scene, action, dialogue-sync notes and existing shot audio cues) and returns a validated cue sheet for instrumental score, Foley, sound effects, ambience and transitions. Cue start positions are converted from shot-relative offsets to the assembled film timeline. Each cue includes a provider-ready prompt, duration, mix role, level, fades, loop suggestion and dialogue-ducking recommendation.
+
+- `POST /api/v1/platform/pipeline/plans/{plan_id}/audio-direction` creates and stores a plan-specific cue sheet.
+- `GET /api/v1/platform/pipeline/plans/{plan_id}/audio-direction` retrieves the last saved direction.
+- In the UI, select **Use this cue** to load its prompt, duration and timeline position into the music/SFX generator. Generation remains an explicit user action to avoid unexpected provider charges.
+- Music and SFX roles are preserved as EDL metadata; both are placed on the current audio track with individual start, volume and fade settings.
+
+Current scope: the director plans cues and recommends dialogue ducking; it does not yet perform automatic sidechain ducking, loudness normalization, stem separation, spatial panning or automatic multi-track mixing. Review the cue sheet and final render. Live model and audio-provider calls require configured credentials and were not validated by CI.
