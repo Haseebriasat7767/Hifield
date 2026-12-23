@@ -200,6 +200,49 @@ def prepare_repair_references(video_url, timestamp, profile_id, profile_referenc
         raise VideoContinuityError("Could not extract the source segment and neighboring reference frames.") from exc
 
 
+
+def merge_replacement_segment(source_video_url, replacement_video_url, segment_start_seconds):
+    """Patch a generated segment into its original shot while preserving original duration/audio."""
+    source = _video_path(source_video_url)
+    replacement = _video_path(replacement_video_url)
+    start = max(0.0, float(segment_start_seconds))
+    ffmpeg = shutil.which(settings.ffmpeg_path) or shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        raise VideoContinuityError("FFmpeg and ffprobe are required to merge replacement footage.")
+    try:
+        probe = subprocess.run(
+            [ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
+             "stream=width,height,r_frame_rate", "-of", "json", str(source)],
+            capture_output=True, text=True, timeout=30, check=True,
+        )
+        stream = json.loads(probe.stdout)["streams"][0]
+        width, height = int(stream["width"]), int(stream["height"])
+        fps = str(stream.get("r_frame_rate") or "24/1")
+        merge_id = uuid.uuid4().hex
+        folder = (MEDIA_ROOT / "repair_merged").resolve()
+        folder.mkdir(parents=True, exist_ok=True)
+        output = folder / f"{merge_id}.mp4"
+        filter_complex = (
+            f"[1:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps={fps},setsar=1,"
+            f"setpts=PTS-STARTPTS+{start:.6f}/TB[repair];"
+            "[0:v][repair]overlay=eof_action=pass:shortest=0[outv]"
+        )
+        subprocess.run(
+            [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(source),
+             "-i", str(replacement), "-filter_complex", filter_complex,
+             "-map", "[outv]", "-map", "0:a?", "-c:v", "libx264", "-preset", "veryfast",
+             "-crf", "20", "-c:a", "copy", "-movflags", "+faststart", str(output)],
+            capture_output=True, text=True, timeout=300, check=True,
+        )
+        return "/media/repair_merged/" + output.name
+    except subprocess.TimeoutExpired as exc:
+        raise VideoContinuityError("Merging the replacement segment into the original shot timed out.") from exc
+    except (subprocess.CalledProcessError, KeyError, IndexError, ValueError) as exc:
+        raise VideoContinuityError("Could not merge the replacement segment with the original shot.") from exc
+
+
 def evaluate_replacement_video(video_url, profiles, neighbor_reference_urls=None, threshold=65):
     """Screen replacement frames against canonical identities and original neighboring context."""
     path = _video_path(video_url)
