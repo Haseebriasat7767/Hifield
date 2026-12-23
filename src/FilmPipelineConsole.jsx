@@ -98,10 +98,10 @@ export default function FilmPipelineConsole({request,apiBase}){
         setDirectorReview({...directorReview,status:data.status});setDirectorApprovalNote("");setNotice("Director review approved. Export is unlocked if the other release gates are current.");
       }else if(action==="semanticReview"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/semantic-review",{method:"POST"});
-        setSemanticReview(data);setNotice("Sampled visual understanding completed. Review shot findings against the footage.");
+        setSemanticReview(data);setNotice("Multi-frame cinematic analysis completed. Review the evidence and best-shot shortlist before editing.");
       }else if(action==="loadSemanticReview"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/semantic-review");
-        setSemanticReview(data);setNotice("Saved semantic film review loaded.");
+        setSemanticReview(data);setNotice("Saved cinematic intelligence report loaded.");
       }else if(action==="finalCut"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/final-cut-review",{method:"POST"});
         setFinalCutReport(data);setNotice("Dialogue-aware final-cut recommendations are ready. Review them before changing the timeline.");
@@ -236,18 +236,20 @@ export default function FilmPipelineConsole({request,apiBase}){
     <div className="panel pcc-panel">
       <div className="panel pcc-panel">
       <div className="eyebrow">SEMANTIC FILM UNDERSTANDING</div><h3>Visual story intelligence</h3>
-      <p className="story-note">Inspect one representative midpoint frame per shot. The configured vision model describes visible subjects, action, composition, visual tone and alignment with the planned shot.</p>
-      <div className="pcc-pipeline-actions"><button className="primary-button" disabled={busy||!planId.trim()} onClick={()=>run("semanticReview")}>Analyze actual footage</button><button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("loadSemanticReview")}>Load latest analysis</button></div>
+      <p className="story-note">Analyze five chronological frames per shot to inspect action progression, subject/object persistence, composition and story alignment. Hifield ranks candidate shots using transparent advisory scores; no footage or timeline is changed.</p>
+      <div className="pcc-pipeline-actions"><button className="primary-button" disabled={busy||!planId.trim()} onClick={()=>run("semanticReview")}>Run cinematic analysis</button><button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("loadSemanticReview")}>Load latest analysis</button></div>
       {semanticReview&&<>
-        <p className="story-note">Status: {semanticReview.status} · {semanticReview.shots_analyzed}/{semanticReview.shots_requested} shots analyzed · {semanticReview.scenes_analyzed} scenes · {semanticReview.film_concerns?.length||0} concerns</p>
+        <p className="story-note">Status: {semanticReview.status} · {semanticReview.shots_analyzed}/{semanticReview.shots_requested} shots analyzed · {semanticReview.frames_per_shot||5} frames/shot · {semanticReview.scenes_analyzed} scenes · {semanticReview.film_concerns?.length||0} concerns</p>
+        {semanticReview.best_shot_rankings?.length>0&&<div className="pcc-status"><b>BEST-SHOT SHORTLIST</b><p className="story-note">Advisory ranking only. Compare the score components and watch the original footage before choosing a take.</p>{semanticReview.best_shot_rankings.map(item=><p className="story-note" key={"rank-"+item.shot_id}>#{item.rank} · <b>{item.shot_id}</b> · {item.cinematic_score}/100 · {item.selection} — alignment {item.score_components.metadata_alignment}, readability {item.score_components.readability}, composition {item.score_components.composition_clarity}, temporal coherence {item.score_components.temporal_coherence}</p>)}</div>}
         {semanticReview.shot_analyses?.map((item,i)=><div className="pcc-status" key={item.shot_id||i}>
           <b>{item.shot_id||"Shot"} · {item.scene_id||"Scene"} · {item.status}</b>
-          {item.frame_url&&<img alt={"Representative frame "+item.shot_id} loading="lazy" style={{width:"100%",maxHeight:220,objectFit:"contain",borderRadius:10,marginTop:8}} src={apiBase+item.frame_url}/>}
+          {item.frame_urls?.length>0&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(110px,1fr))",gap:8,marginTop:8}}>{item.frame_urls.map((url,j)=><img key={url} alt={"Frame "+(j+1)+" of "+item.shot_id} loading="lazy" style={{width:"100%",maxHeight:150,objectFit:"contain",borderRadius:8,background:"#08090c"}} src={apiBase+url}/>)}</div>}
           {item.error?<p className="story-note">{item.error}</p>:<>
-            <p className="story-note">Visible action: {item.visible_action}</p><p className="story-note">Subjects: {(item.visible_subjects||[]).join(", ")||"Not confidently identified"}</p>
-            <p className="story-note">Tone: {item.visual_tone} · Story function: {item.possible_story_function}</p>
-            <p className="story-note">Metadata alignment: {item.metadata_alignment}/100 · Readability: {item.readability}/100</p>
+            <p className="story-note">Visible action: {item.visible_action}</p><p className="story-note">Movement progression: {item.movement_progression}</p><p className="story-note">Subjects: {(item.visible_subjects||[]).join(", ")||"Not confidently identified"}</p>
+            <p className="story-note">Subject/object persistence: {item.character_object_persistence}</p><p className="story-note">Tone: {item.visual_tone} · Story function: {item.possible_story_function}</p>
+            <p className="story-note">Alignment: {item.metadata_alignment}/100 · Readability: {item.readability}/100 · Composition: {item.composition_clarity}/100 · Temporal coherence: {item.temporal_coherence}/100</p>
             <p className="story-note">Composition: {item.composition}</p>
+            {(item.continuity_observations||[]).map((x,j)=><p className="story-note" key={"continuity-"+j}>Sequence observation: {x}</p>)}
             {(item.concerns||[]).map((x,j)=><p className="story-note" key={j}>Concern: {x}</p>)}
             <p className="story-note">Uncertainty: {item.uncertainty}</p>
           </>}
