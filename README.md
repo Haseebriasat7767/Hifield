@@ -869,3 +869,18 @@ This is a preview adapter, not full facial/body retargeting. It does not yet map
 - Each actor package includes configurable bone aliases and facial morph aliases. The Blender importer targets the selected armature, applies available body channels and morph targets, and reports unmapped controls rather than silently claiming complete rig coverage.
 - API: authenticated `POST /api/v1/platform/pipeline/plans/{plan_id}/actor-animation-export` accepts the latest reactive report plus actor performance tracks and optional rig profiles. `GET .../actor-animation-export` retrieves the latest saved package.
 - Export is a deterministic procedural animation handoff, not motion capture. Validate bone axes, rest pose, morph deformation and timing on each actual character asset. IK, foot locking, balance, collision and physical contact remain separate work.
+
+
+## Phase 9 — Physical Interaction & Motion Solver
+- Multi-actor interaction planning solves synchronized stage-space actor separation, analytic two-bone arm reach targets, static prop contact targets and planted-foot anchors from choreography.
+- Reach-limited contacts now include per-frame balance guidance, support-foot metadata and a bounded recommended pelvis/root shift. The recommendation is advisory and is not applied automatically.
+- The Live Digital Actor Stage visualizes elbow/wrist and foot-contact markers and reports collision corrections and reach/balance warnings.
+- The solver preserves source choreography and writes a project-scoped JSON report for inspection.
+- Limitations: actor collision is a 2D stage-footprint approximation; arm IK outputs world-space joint targets rather than calibrated rig-space bone rotations; foot locks do not solve ankle orientation or terrain; props are static contact points without grasp physics, mass, attachment or dynamics; balance shifts are advisory; review the solved motion on the actual character rig.
+
+## Phase 10 — Advanced Camera & Stage Intelligence
+- Camera paths can be generated from interpolated actor blocking with dolly, truck, crane, orbit, tracking and push/pull moves, including position, look-target and FOV keyframes.
+- Camera safety supervision evaluates actor silhouette proxies against a configurable safe frame and checks camera-to-subject sightlines against supplied spherical obstruction proxies.
+- Optional automatic safe framing iteratively widens the camera path and records the number of adjustments; the API returns safety warnings with the saved camera path.
+- The Stage workbench exposes the safe-framing option and displays camera safety warning counts and details.
+- Limitations: safe framing uses actor position/height proxies, not actual mesh bounds; obstruction tests require manually supplied proxies and do not ray-trace the scene graph; no lens distortion, depth-of-field, focus pulling, camera rig collision or semantic shot selection is implemented. Human review remains required.
