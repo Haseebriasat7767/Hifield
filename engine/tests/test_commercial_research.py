@@ -2,6 +2,7 @@ import sqlite3
 from contextlib import contextmanager
 
 import pytest
+from fastapi import HTTPException
 
 from app import commercial_research as billing
 
@@ -40,16 +41,16 @@ def test_free_subscription_and_account_wallet(isolated_db):
 
 
 def test_paid_subscription_is_not_falsely_activated(isolated_db):
-    with pytest.raises(Exception) as exc:
+    with pytest.raises(HTTPException) as exc:
         billing.select_plan(billing.PlanSelection(plan_id="creator"), {"id": "user-2"})
-    assert "Checkout is not enabled" in str(exc.value)
+    assert "Checkout is not enabled" in exc.value.detail
 
 
 def test_insufficient_credits_cannot_reserve(isolated_db):
     request = billing.CreditReservation(amount=5, idempotency_key="reserve-test-0001")
     with pytest.raises(Exception) as exc:
         billing.reserve_credits(request, {"id": "user-3"})
-    assert "Insufficient Hifield credits" in str(exc.value)
+    assert "Insufficient Hifield credits" in exc.value.detail
 
 
 def test_research_experiment_is_draft_not_claimed_as_training(isolated_db):
