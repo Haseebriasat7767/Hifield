@@ -26,6 +26,23 @@ def _clean_list(value, limit=30):
     return [str(item).strip()[:500] for item in value[:limit] if str(item).strip()]
 
 
+def _safe_intentions(value):
+    if not isinstance(value, dict):
+        return {}
+    return {str(key)[:120]: str(item)[:500] for key, item in list(value.items())[:20]}
+
+
+def _safe_dialogue(value):
+    if not isinstance(value, list):
+        return []
+    clean = []
+    for item in value[:20]:
+        if isinstance(item, dict) and str(item.get("text", "")).strip():
+            clean.append({"character": str(item.get("character", ""))[:120],
+                          "text": str(item.get("text", "")).strip()[:1000]})
+    return clean
+
+
 def _normal(value):
     return " ".join(str(value or "").lower().split())
 
@@ -71,7 +88,7 @@ def _visual_compare(shot: dict, scene: dict, frame_urls: list[str]) -> dict:
         "scene_description": scene.get("description", ""),
         "required_actions": _clean_list(scene.get("required_actions")),
         "required_characters": _clean_list(scene.get("required_characters")),
-        "character_intentions": scene.get("character_intentions") or {},
+        "character_intentions": _safe_intentions(scene.get("character_intentions")),
         "shot_action": shot.get("action", ""),
         "shot_dialogue_direction": shot.get("dialogue_sync", ""),
     }
@@ -213,9 +230,8 @@ def build_script_verification_report(
                 continue
             if duration and start < shot_end and start + duration > shot_start and item.get("text"):
                 expected_dialogue.append({"character": item.get("character", ""), "text": item["text"], "audio_url": item.get("url")})
-        for line in effective_scene.get("expected_dialogue", [])[:20]:
-            if isinstance(line, dict) and line.get("text"):
-                expected_dialogue.append({"character": line.get("character", ""), "text": line["text"]})
+        for line in _safe_dialogue(effective_scene.get("expected_dialogue")):
+            expected_dialogue.append(line)
         try:
             visual_result = analyzer(shot, effective_scene, visual.get("frame_urls") or [])
         except Exception as exc:
@@ -272,7 +288,7 @@ def build_script_verification_report(
             "script_requirements": {"scene_description": str(effective_scene.get("description", ""))[:1200],
                 "required_actions": _clean_list(effective_scene.get("required_actions")),
                 "required_characters": _clean_list(effective_scene.get("required_characters")),
-                "character_intentions": effective_scene.get("character_intentions") or {}},
+                "character_intentions": _safe_intentions(effective_scene.get("character_intentions"))},
             "visual_verification": visual_result, "dialogue_verification": dialogue_result,
         })
     return {
