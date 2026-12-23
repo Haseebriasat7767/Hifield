@@ -2,6 +2,7 @@
 from __future__ import annotations
 import hashlib, hmac, json, os, secrets, sqlite3, time, uuid, base64
 from pathlib import Path
+from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 from .config import settings
@@ -107,9 +108,9 @@ class PlanAssemblyRequest(BaseModel):
     title: str = Field(default="Hifield Film", min_length=1, max_length=160)
     voice_assets: list[dict] = Field(default_factory=list, max_length=80)
     music_assets: list[dict] = Field(default_factory=list, max_length=40)
-    width: int = Field(default=1920, ge=1280, le=1920)
-    height: int = Field(default=1080, ge=720, le=1080)
-    fps: int = Field(default=24, ge=24, le=30)
+    width: Literal[1280, 1920] = 1920
+    height: Literal[720, 1080] = 1080
+    fps: Literal[24, 25, 30] = 24
     render: bool = True
 
 class PipelineBuildRequest(BaseModel):
