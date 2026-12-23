@@ -1,11 +1,12 @@
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.meshy_adapter import MeshyError, submit_image_to_3d, get_image_to_3d_task, download_generated_glb
 
 
 class MeshyAdapterTests(unittest.TestCase):
-    @patch("app.meshy_adapter.settings.meshy_api_key", "test-key")
+    @patch("app.meshy_adapter.settings", SimpleNamespace(meshy_api_key="test-key"))
     @patch("app.meshy_adapter._request")
     def test_submit_uses_v2_character_and_pbr_settings(self, request):
         request.return_value = ({"id": "task-123", "status": "PENDING", "progress": 0, "consumed_credits": 30}, {"Retry-After": "7"})
