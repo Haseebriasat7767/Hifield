@@ -24,6 +24,7 @@ from .performance_director import build_character_performance_director, Performa
 from .action_blocking import generate_action_blocking
 from .multi_choreography import build_choreography
 from .interaction_engine import solve_interactions, InteractionEngineError
+from .camera_director import build_camera_path, validate_camera_path, CameraDirectorError
 from .project_schemas import ProjectCreate, ProjectUpdate, ProjectAssetCreate, ContinuityFactCreate, ContinuityFactUpdate, VisualCompareRequest, VisualIdentityProfileCreate, VisualIdentityProfileUpdate, VisualIdentityCheckRequest, VideoContinuityScanRequest, ShotRepairRequest, ShotRepairEvaluationRequest, TemporalContinuityRequest, MotionTrackingRequest, CharacterPerformanceRequest, MotionRetargetRequest, Rig3DCreateRequest, CharacterMeshCreateRequest, CharacterConceptRequest, FacialAnimationRequest, AudioAlignedFacialAnimationRequest, CharacterPerformanceDirectorRequest, ActionBlockingRequest, MultiCharacterChoreographyRequest
 from .visual_consistency import compare_visuals, VisualComparisonError
 from .video_continuity import scan_video, VideoContinuityError, prepare_repair_references, evaluate_replacement_video
@@ -697,6 +698,40 @@ def solve_project_character_interactions(project_id: str, request: dict):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=422, detail="Invalid interaction solve request.") from exc
+
+
+@app.post("/api/v1/projects/{project_id}/camera-path/solve", status_code=201)
+def solve_project_camera_path(project_id: str, request: dict):
+    """Create a cinematic camera path from the project's current choreography."""
+    try:
+        get_project(project_id)
+        choreography = request.get("choreography")
+        if not isinstance(choreography, dict):
+            raise CameraDirectorError("A choreography JSON object is required.")
+        if str(choreography.get("project_id", "")) != str(project_id):
+            raise CameraDirectorError("Choreography project_id must match the route project.")
+        if request.get("camera_path"):
+            report = validate_camera_path(request["camera_path"])
+        else:
+            report = build_camera_path(
+                choreography,
+                movement=request.get("movement", "dolly_in"),
+                duration_seconds=request.get("duration_seconds"),
+                start_fov=request.get("start_fov", 42),
+                end_fov=request.get("end_fov"),
+                focus_distance=request.get("focus_distance", 6.0),
+            )
+        output_dir = MEDIA_PATH / "camera_paths" / project_id
+        output_dir.mkdir(parents=True, exist_ok=True)
+        report["report_url"] = "/media/camera_paths/" + project_id + "/" + report["path_id"] + ".json"
+        (output_dir / (report["path_id"] + ".json")).write_text(json.dumps(report, indent=2), encoding="utf-8")
+        return report
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+    except CameraDirectorError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="Invalid camera path request.") from exc
 
 
 @app.post("/api/v1/projects/{project_id}/character-creator/generate", status_code=201)
