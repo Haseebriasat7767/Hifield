@@ -7,14 +7,38 @@ from typing import Any
 
 def _reflow(edl: dict) -> dict:
     result = deepcopy(edl)
+    video = sorted((x for x in result["clips"] if x.get("track", "V1") == "V1"),
+                   key=lambda x: (x.get("start", 0), x.get("order", 0)))
     cursor = 0.0
-    for clip in sorted((x for x in result["clips"] if x.get("track", "V1") == "V1"), key=lambda x: (x.get("start", 0), x.get("order", 0))):
-        clip["start"] = round(cursor, 3)
-        duration = max(0.1, float(clip.get("duration", 5)) - float(clip.get("trimIn", 0)) - float(clip.get("trimOut", 0)))
-        cursor += duration
+    timeline = []
+    for clip in video:
+        old_start = float(clip.get("start", 0))
+        old_duration = max(0.1, float(clip.get("duration", 5)) -
+                           float(clip.get("trimIn", 0)) - float(clip.get("trimOut", 0)))
+        new_start = cursor
+        new_duration = old_duration
+        clip["start"] = round(new_start, 3)
+        cursor += new_duration
+        timeline.append((old_start, old_start + old_duration, new_start, new_duration, old_duration))
+    # Shift audio that occurs after a shortened shot by the removed time. If an
+    # audio cue starts in the removed tail, pin it to the new shot end.
+    for clip in result["clips"]:
+        if clip.get("track", "V1") != "A1":
+            continue
+        original_start = max(0.0, float(clip.get("start", 0)))
+        removed_before = 0.0
+        mapped_start = original_start
+        for old_start, old_end, new_start, new_duration, old_duration in timeline:
+            new_end = new_start + new_duration
+            if original_start >= old_end:
+                removed_before += old_duration - new_duration
+            elif old_start <= original_start < old_end and original_start > old_start + new_duration:
+                mapped_start = new_end
+                break
+        else:
+            mapped_start = max(0.0, original_start - removed_before)
+        clip["start"] = round(mapped_start, 3)
     result["duration_seconds"] = round(cursor, 3)
-    # Audio remains at its original timeline position; the tighter cut intentionally
-    # shortens picture only, avoiding silent, destructive shifts to dialogue/music.
     return result
 
 
