@@ -1,6 +1,6 @@
 import unittest
 
-from app.camera_director import CameraDirectorError, MOVES, build_camera_path, validate_camera_path
+from app.camera_director import CameraDirectorError, MOVES, build_camera_path, validate_camera_path, evaluate_camera_safety, build_safe_camera_path
 
 
 def choreography():
@@ -91,6 +91,27 @@ class CameraDirectorTests(unittest.TestCase):
             build_camera_path(choreography(), "zoom")
         with self.assertRaises(CameraDirectorError):
             build_camera_path({"format": "hifield_multi_character_choreography_v1", "actors": []})
+
+
+    def test_camera_safety_reports_actor_frame_and_obstruction(self):
+        data = choreography()
+        path = build_camera_path(data, movement="tracking")
+        report = evaluate_camera_safety(data, path, obstacles=[{"id": "pillar", "position": path["keyframes"][0]["target"], "radius": 0.5}])
+        self.assertEqual(report["format"], "hifield_camera_safety_v1")
+        self.assertEqual(report["sample_count"], 3)
+        self.assertGreaterEqual(report["summary"]["obstruction_count"], 1)
+
+    def test_safe_camera_path_widens_when_actor_is_out_of_frame(self):
+        data = choreography()
+        data["actors"] = [{"character_name": "A", "initial_stage_position": {"x": -8, "z": 0}, "keyframes": []}, {"character_name": "B", "initial_stage_position": {"x": 8, "z": 0}, "keyframes": []}]
+        path = build_safe_camera_path(data, movement="tracking", start_fov=24, end_fov=24)
+        self.assertIn("safety_report", path)
+        self.assertLessEqual(path["safety_report"]["summary"]["out_of_frame_count"], 6)
+
+    def test_camera_safety_rejects_bad_obstacles(self):
+        path = build_camera_path(choreography())
+        with self.assertRaises(CameraDirectorError):
+            evaluate_camera_safety(choreography(), path, obstacles=[{"position": [1, 2]}])
 
 
 if __name__ == "__main__":
