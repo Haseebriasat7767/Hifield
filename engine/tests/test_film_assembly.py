@@ -40,6 +40,17 @@ class FilmAssemblyTests(unittest.TestCase):
         self.assertEqual(audio[0]["start"], 1)
         self.assertEqual(audio[1]["volume"], 35)
 
+
+    def test_sound_effects_keep_their_audio_role(self):
+        edl = build_plan_edl("p1", self.rows, music_assets=[
+            {"id":"fx1","url":"/media/door.mp3","start":2,"duration":3,"kind":"sfx","volume":80},
+            {"id":"bed1","url":"/media/score.mp3","start":0,"duration":9,"kind":"music","volume":30},
+        ])
+        audio = [clip for clip in edl["clips"] if clip["track"] == "A1"]
+        self.assertEqual([clip["audio_role"] for clip in audio], ["sfx","music"])
+        self.assertTrue(edl["assembly_report"]["sfx_generated"])
+        self.assertTrue(edl["assembly_report"]["music_generated"])
+
     def test_external_media_url_is_rejected(self):
         rows = [dict(self.rows[0], result={"shot_id": "s1", "video_url": "https://example.com/a.mp4"}), self.rows[1]]
         with self.assertRaisesRegex(ValueError, "local /media/"):
