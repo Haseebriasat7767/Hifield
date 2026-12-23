@@ -22,6 +22,7 @@ export default function FilmPipelineConsole({request,apiBase}){
   const [audioDirection,setAudioDirection]=useState(null);
   const [referencesJson,setReferencesJson]=useState("[]");
   const [continuityReview,setContinuityReview]=useState(null);
+  const [qualityReview,setQualityReview]=useState(null);
   const [ackFlags,setAckFlags]=useState(false);
   const [result,setResult]=useState(null);
   const [renderStatus,setRenderStatus]=useState(null);
@@ -77,6 +78,12 @@ export default function FilmPipelineConsole({request,apiBase}){
         setAudioPrompt(cue.prompt);setAudioKind(cue.kind==="music"?"music":"sfx");
         setAudioDuration(cue.kind==="music"?Math.max(1,Math.round(cue.duration_seconds)):cue.duration_seconds);setAudioStart(cue.timeline_start_seconds||0);
         setNotice("Cue loaded into the audio generator. Review the prompt and generate when ready.");
+      }else if(action==="quality"){
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/quality-review",{method:"POST"});
+        setQualityReview(data);setNotice("Visual quality preflight completed. Review all findings before approval.");
+      }else if(action==="approveQuality"){
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/quality-review/approve",{method:"POST",body:JSON.stringify({note:"Reviewed sampled-frame quality findings and accepted the visual release decision."})});
+        setQualityReview({...qualityReview,status:data.status});setNotice("Visual quality review approved. Film assembly can proceed if continuity is also approved.");
       }else if(action==="continuity"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/continuity-review",{method:"POST"});
         setContinuityReview(data);setAckFlags(false);setNotice("Continuity scan completed. Human approval is required before assembly.");
@@ -129,6 +136,15 @@ export default function FilmPipelineConsole({request,apiBase}){
       <label className="pcc-pipeline-label">DIALOGUE TEXT<textarea rows="4" value={dialogue} onChange={e=>setDialogue(e.target.value)} placeholder="Enter the exact line to be spoken…"/></label>
       <button className="primary-button" disabled={busy||!dialogue.trim()} onClick={()=>run("dialogue")}>Generate & save voice take</button>
       <p className="story-note">Speech is generated from the text you enter. Start and duration are editable estimates; review timing and lip-sync before export.</p>
+    </div>
+    <div className="panel pcc-panel">
+      <div className="eyebrow">AI VISUAL QUALITY SUPERVISOR</div><h3>Inspect picture quality before export</h3>
+      <p className="story-note">Samples three frames per completed shot, checks black-frame risk, blur, source resolution and large brightness changes between adjacent shots. Critical black-frame findings block approval.</p>
+      <button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("quality")}>Run visual quality review</button>
+      {qualityReview&&<><div className="pcc-status"><span>Status <b>{qualityReview.status}</b></span><span>Shots checked <b>{qualityReview.shots_reviewed}</b></span><span>Critical <b>{qualityReview.critical_findings}</b></span><span>Warnings <b>{qualityReview.warnings}</b></span></div>
+      {qualityReview.shots?.map(shot=><div className="pcc-status" key={shot.shot_id}><span><b>{shot.shot_id}</b> · {shot.status} · {shot.metadata?.width}×{shot.metadata?.height}</span>{shot.findings?.map((finding,i)=><p className="story-note" key={shot.shot_id+"-"+i}><b>{finding.severity.toUpperCase()} · {finding.code}</b>: {finding.message} {finding.recommendation}</p>)}</div>)}
+      {qualityReview.limitations?.map((item,i)=><p className="story-note" key={"quality-limit-"+i}>{item}</p>)}
+      {qualityReview.status==="awaiting_human_approval"&&<button className="primary-button" disabled={busy} onClick={()=>run("approveQuality")}>Approve visual quality review</button>}</>}
     </div>
     <div className="panel pcc-panel">
       <div className="eyebrow">CONTINUITY RELEASE GATE</div><h3>Verify character identity before export</h3>
