@@ -218,7 +218,7 @@ def prepare_repair_references(video_url, timestamp, profile_id, profile_referenc
 
 
 
-def merge_replacement_segment(source_video_url, replacement_video_url, segment_start_seconds):
+def merge_replacement_segment(source_video_url, replacement_video_url, segment_start_seconds, segment_duration_seconds=None):
     """Patch a generated segment into its original shot while preserving original duration/audio."""
     source = _video_path(source_video_url)
     replacement = _video_path(replacement_video_url)
@@ -243,7 +243,7 @@ def merge_replacement_segment(source_video_url, replacement_video_url, segment_s
         filter_complex = (
             f"[1:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps={fps},setsar=1,"
-            f"setpts=PTS-STARTPTS+{start:.6f}/TB[repair];"
+            f"trim=duration={segment_duration:.6f},setpts=PTS-STARTPTS+{start:.6f}/TB[repair];"
             "[0:v][repair]overlay=eof_action=pass:shortest=0[outv]"
         )
         subprocess.run(
