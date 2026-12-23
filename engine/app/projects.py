@@ -34,6 +34,7 @@ def initialize_projects():
         db.execute("""
             CREATE TABLE IF NOT EXISTS projects (
                 project_id TEXT PRIMARY KEY,
+                owner_id TEXT,
                 title TEXT NOT NULL,
                 description TEXT NOT NULL DEFAULT '',
                 genre TEXT NOT NULL DEFAULT 'Drama',
@@ -56,8 +57,22 @@ def initialize_projects():
                 FOREIGN KEY(project_id) REFERENCES projects(project_id) ON DELETE CASCADE
             )
         """)
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(projects)").fetchall()}
+        if "owner_id" not in columns:
+            db.execute("ALTER TABLE projects ADD COLUMN owner_id TEXT")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_projects_owner_updated ON projects(owner_id, updated_at DESC)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_projects_updated ON projects(updated_at DESC)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_assets_project ON project_assets(project_id, created_at)")
+
+
+
+def project_owned_by(project_id: str, user_id: str) -> bool:
+    """Return true only for projects explicitly owned by the authenticated account."""
+    with _db() as db:
+        return db.execute(
+            "SELECT 1 FROM projects WHERE project_id=? AND owner_id=?",
+            (project_id, user_id),
+        ).fetchone() is not None
 
 
 def _project(row):
@@ -66,15 +81,15 @@ def _project(row):
     return item
 
 
-def create_project(payload: dict):
+def create_project(payload: dict, user_id: str):
     now = time.time()
     project_id = uuid.uuid4().hex
     with _db() as db:
         db.execute("""
-            INSERT INTO projects(project_id,title,description,genre,format,status,data,created_at,updated_at)
-            VALUES(?,?,?,?,?,'development',?,?,?)
+            INSERT INTO projects(project_id,owner_id,title,description,genre,format,status,data,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,'development',?,?,?)
         """, (
-            project_id, payload["title"], payload.get("description", ""),
+            project_id, user_id, payload["title"], payload.get("description", ""),
             payload.get("genre", "Drama"), payload.get("format", "Feature film"),
             json.dumps(payload.get("data", {})), now, now,
         ))
@@ -82,9 +97,9 @@ def create_project(payload: dict):
     return _project(row)
 
 
-def list_projects():
+def list_projects(user_id: str):
     with _db() as db:
-        rows = db.execute("SELECT * FROM projects ORDER BY updated_at DESC").fetchall()
+        rows = db.execute("SELECT * FROM projects WHERE owner_id=? ORDER BY updated_at DESC", (user_id,)).fetchall()
     return [_project(row) for row in rows]
 
 
