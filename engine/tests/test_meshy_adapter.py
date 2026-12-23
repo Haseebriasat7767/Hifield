@@ -6,7 +6,7 @@ from app.meshy_adapter import MeshyError, submit_image_to_3d, get_image_to_3d_ta
 
 
 class MeshyAdapterTests(unittest.TestCase):
-    @patch("app.meshy_adapter.settings", SimpleNamespace(meshy_api_key="test-key"))
+    @patch("app.meshy_adapter.settings", SimpleNamespace(meshy_api_key="test-key", meshy_model="meshy-t3-preview", meshy_texture_model="meshy-7"))
     @patch("app.meshy_adapter._request")
     def test_submit_uses_v2_character_and_pbr_settings(self, request):
         request.return_value = ({"id": "task-123", "status": "PENDING", "progress": 0, "consumed_credits": 30}, {"Retry-After": "7"})
@@ -20,17 +20,17 @@ class MeshyAdapterTests(unittest.TestCase):
         self.assertEqual(result["provider_task_id"], "task-123")
         self.assertEqual(result["retry_after"], 7)
 
-    @patch("app.meshy_adapter.settings", SimpleNamespace(meshy_api_key="test-key"))
+    @patch("app.meshy_adapter.settings", SimpleNamespace(meshy_api_key="test-key", meshy_model="meshy-t3-preview", meshy_texture_model="meshy-7"))
     def test_rejects_local_image_without_public_origin(self):
         with self.assertRaises(MeshyError):
             submit_image_to_3d("/media/character.png")
 
-    @patch("app.meshy_adapter.settings", SimpleNamespace(meshy_api_key="test-key"))
+    @patch("app.meshy_adapter.settings", SimpleNamespace(meshy_api_key="test-key", meshy_model="meshy-t3-preview", meshy_texture_model="meshy-7"))
     def test_rejects_unsupported_model(self):
         with self.assertRaises(MeshyError):
             submit_image_to_3d("https://cdn.example/a.png", ai_model="unknown")
 
-    @patch("app.meshy_adapter.settings", SimpleNamespace(meshy_api_key="test-key"))
+    @patch("app.meshy_adapter.settings", SimpleNamespace(meshy_api_key="test-key", meshy_model="meshy-t3-preview", meshy_texture_model="meshy-7"))
     @patch("app.meshy_adapter._request")
     def test_get_normalizes_task_output(self, request):
         request.return_value = ({
