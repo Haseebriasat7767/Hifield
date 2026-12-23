@@ -83,7 +83,7 @@ def _visual_compare(shot: dict, scene: dict, frame_urls: list[str]) -> dict:
         "intention_alignment (aligned|partly_aligned|conflict|uncertain), intention_evidence (short string), "
         "story_deviation (none|possible|clear|uncertain), deviation_detail (short string), "
         "targeted_replacement (short actionable shot direction or empty), confidence (0-100), uncertainty (short string). "
-        "Absence in sparse frames is not proof of absence; use uncertain when occluded, off-screen or unsampled. "
+        "Absence in sparse frames is not proof of absence; use uncertain when occluded, off-screen or unsampled. Do not label a scene-cast character absent unless the shot-level direction requires them to be visible. "
         "Do not infer dialogue from images. Requirements: " + json.dumps(required, ensure_ascii=False) +
         ". Chronological frames follow."
     )
@@ -166,6 +166,10 @@ def build_script_verification_report(
     scene_by_id = {str(x.get("scene_id")): x for x in scene_requirements if x.get("scene_id")}
     visual_by_id = {str(x.get("shot_id")): x for x in semantic_report.get("shot_analyses", [])}
     assets = [x for x in (dialogue_assets or []) if x.get("kind") in (None, "dialogue") or x.get("role") == "dialogue"]
+    scene_shot_counts = {}
+    for item in shots:
+        key = str(item.get("scene_id") or "")
+        scene_shot_counts[key] = scene_shot_counts.get(key, 0) + 1
     analyzer = visual_analyzer or _visual_compare
     audio_reader = transcriber or _transcribe_video_audio
     results, findings, replacements = [], [], []
@@ -176,7 +180,9 @@ def build_script_verification_report(
         scene = scene_by_id.get(scene_id, {})
         if screenplay_text and not scene.get("screenplay_context"):
             scene = {**scene, "screenplay_context": screenplay_text[:1600]}
-        shot_req = next((x for x in scene.get("shot_requirements", []) if isinstance(x, dict) and str(x.get("shot_id")) == sid), {})
+        shot_req = next((x for x in (scene.get("shot_requirements") or []) if isinstance(x, dict) and str(x.get("shot_id")) == sid), {})
+        if not shot_req and scene_shot_counts.get(scene_id) == 1 and scene.get("expected_dialogue"):
+            shot_req = {"expected_dialogue": scene.get("expected_dialogue")}
         effective_scene = {**scene, **shot_req}
         visual = visual_by_id.get(sid, {})
         shot_start = float(shot.get("timeline_start_seconds", timeline_cursor) or 0)
@@ -250,7 +256,7 @@ def build_script_verification_report(
         "summary": f"Compared screenplay requirements against {len(results)} generated shots; {len(findings)} items need human review and {len(replacements)} targeted replacement briefs were suggested.",
         "limitations": [
             "Visual verification uses sparse frames and model interpretation; a character or action not seen in samples is not proof it is absent.",
-            "Scene-level requirements apply to every shot in that scene unless the model determines otherwise; write shot-specific action in the scene/shot description for precise checks.",
+            "Use shot_requirements for per-shot actions, required visible characters, intentions and dialogue. Scene cast lists alone do not imply that every character appears in every shot.",
             "Dialogue ASR compares transcript text, not speaker identity. Speech recognition can mishear words, and overlapping dialogue/music can reduce accuracy.",
             "If dialogue audio transcription is unavailable, dialogue is marked unverified rather than assumed correct.",
             "Character intention alignment is an interpretation of visible behavior, not a reliable measurement of internal mental state.",
