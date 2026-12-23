@@ -2,6 +2,13 @@
 
 Hifield is being built as an independent creative-production platform. Hifield owns the project workflow, creative orchestration, structured story data, continuity rules, production state and media pipeline. Model providers are adapters behind the engine rather than the product itself.
 
+## AI Cinematic Intelligence & Best-Shot Selection
+- The plan-level semantic review now samples five ordered frames (10%, 30%, 50%, 70%, 90%) from each completed shot, up to 20 shots per review, and asks the configured vision model to assess visible action progression, subject/object persistence, composition, lighting, story function and alignment with the shot plan.
+- Produces a deterministic advisory shortlist ranked from metadata alignment (40%), readability (30%), composition clarity (15%) and sampled temporal coherence (15%). Each component and rationale is shown so editors can challenge the ranking.
+- Scene summaries include visual-tone and movement-progression sequences. The report remains tied to the plan's source-media manifest and is marked stale if footage changes.
+- This is sparse multi-frame reasoning, not dense action recognition, biometric identity tracking, objective emotion detection or automatic best-take truth. Use the separate motion tracking/re-identification tools for track evidence; review original footage before selecting shots. No EDL or source clip is changed.
+- Requires FFmpeg/ffprobe, Pillow, a configured `HIFIELD_API_KEY` and vision-capable `HIFIELD_VISION_MODEL`. One vision request is made per shot, up to 20 requests per review.
+
 ## Semantic Film Understanding
 - New authenticated `POST /api/v1/platform/pipeline/plans/{plan_id}/semantic-review` and `GET .../semantic-review` endpoints analyze completed shots using the configured vision-language model.
 - Extracts one representative midpoint frame per shot (maximum 20 shots per review) and reports visible subjects/action, composition, lighting/color, visual tone, possible story function, planned-metadata alignment, readability and concerns.
