@@ -47,6 +47,13 @@ export default function FilmPipelineConsole({request,apiBase}){
         if(!Array.isArray(references)||!references.length)throw new Error("Add at least one canonical reference.");
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/identity-references",{method:"POST",body:JSON.stringify({references})});
         setContinuityReview(null);setNotice(data.references_saved+" canonical identity references saved. Previous approvals were reset.");
+      }else if(action==="saveMusic"){
+        const assets=JSON.parse(musicJson||"[]");
+        if(!Array.isArray(assets)||!assets.length)throw new Error("Add at least one music asset.");
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/music-assets",{method:"POST",body:JSON.stringify({assets})});
+        setNotice(data.saved+" music assets saved to this plan.");
+        const current=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/readiness");
+        setReadiness(current);
       }else if(action==="continuity"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/continuity-review",{method:"POST"});
         setContinuityReview(data);setAckFlags(false);setNotice("Continuity scan completed. Human approval is required before assembly.");
@@ -56,7 +63,7 @@ export default function FilmPipelineConsole({request,apiBase}){
       }else if(action==="assemble"){
         const music=JSON.parse(musicJson||"[]");
         if(!Array.isArray(music))throw new Error("Music assets must be a JSON array.");
-        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/assemble",{method:"POST",body:JSON.stringify({title:"Hifield Film",music_assets:music,render:true})});
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/assemble",{method:"POST",body:JSON.stringify({title:filmTitle,music_assets:[],render:true})});
         setResult(data);setRenderStatus(data.render||null);setNotice("Film assembly created and render queued.");
       }else if(action==="poll"){
         if(!result?.render?.job_id)throw new Error("No render job is attached to this session yet.");
@@ -111,7 +118,7 @@ export default function FilmPipelineConsole({request,apiBase}){
     <div className="panel pcc-panel">
       <div className="eyebrow">MUSIC & SOUND</div><h3>Attach music assets</h3>
       <label className="pcc-pipeline-label">MUSIC ASSETS JSON<textarea rows="4" value={musicJson} onChange={e=>setMusicJson(e.target.value)} /></label>
-      <p className="story-note">Provide an array of existing local /media/ assets with start, duration, volume, fade_in and fade_out fields. Hifield does not claim to generate music yet.</p>
+      <p className="story-note">Provide an array of existing local /media/ assets with start, duration, volume, fade_in and fade_out fields. Hifield stores and mixes them; it does not yet compose new music.</p><button className="outline-button" disabled={busy} onClick={()=>run("saveMusic")}>Save music assets to plan</button>
     </div>
     {(result||renderStatus)&&<div className="panel pcc-panel"><div className="eyebrow">ASSEMBLY RESULT</div><h3>{renderStatus?.status||result?.execution_state||"Ready"}</h3>{result?.render?.job_id&&<><p className="story-note">Render job: {result.render.job_id}</p><button className="outline-button" disabled={busy} onClick={()=>run("poll")}>Refresh render status</button></>}{renderStatus?.output_url&&<p><a href={apiBase+renderStatus.output_url} target="_blank" rel="noreferrer">Open rendered film</a></p>}</div>}
     {error&&<div className="engine-error">{error}</div>}{notice&&<div className="pcc-result">{notice}</div>}
