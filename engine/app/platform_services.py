@@ -127,6 +127,7 @@ def estimate_cost(provider:str,model:str,units:float,unit_type:str):
 
 @router.post("/auth/register",status_code=201)
 def register(data:Register):
+    if len(TOKEN_SECRET)<32: raise HTTPException(503,"Set HIFIELD_AUTH_SECRET before enabling account registration.")
     email=data.email.strip().lower()
     if "@" not in email or "." not in email.split("@")[-1]:raise HTTPException(422,"Enter a valid email address.")
     try:hashed=_hash_password(data.password)
