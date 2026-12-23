@@ -25,13 +25,23 @@ def _finite(value: Any, label: str, low: float, high: float) -> float:
 
 def _actor_position_at(actor: dict[str, Any], seconds: float) -> tuple[float, float]:
     fallback = actor.get("initial_stage_position") or {}
-    frames = sorted(
-        (frame for frame in (actor.get("keyframes") or [])
-         if isinstance(frame, dict) and isinstance(frame.get("stage_position"), dict)),
-        key=lambda frame: float(frame.get("time_seconds", 0)),
-    )
+    fallback_x = _finite(fallback.get("x", 0), "actor x", -100, 100)
+    fallback_z = _finite(fallback.get("z", 0), "actor z", -100, 100)
+    frames = []
+    for frame in actor.get("keyframes") or []:
+        if not isinstance(frame, dict) or not isinstance(frame.get("stage_position"), dict):
+            continue
+        position = frame["stage_position"]
+        frames.append({
+            "time_seconds": _finite(frame.get("time_seconds", 0), "actor keyframe time", 0, 600),
+            "stage_position": {
+                "x": _finite(position.get("x", fallback_x), "actor x", -100, 100),
+                "z": _finite(position.get("z", fallback_z), "actor z", -100, 100),
+            },
+        })
+    frames.sort(key=lambda frame: frame["time_seconds"])
     if not frames:
-        return (float(fallback.get("x", 0)), float(fallback.get("z", 0)))
+        return (fallback_x, fallback_z)
     before, after = frames[0], frames[-1]
     for frame in frames:
         if float(frame.get("time_seconds", 0)) <= seconds:
@@ -75,6 +85,9 @@ def build_camera_path(
         raise CameraDirectorError(f"Unsupported camera movement. Choose: {', '.join(sorted(MOVES))}.")
     scene_duration = _finite(duration_seconds if duration_seconds is not None else choreography.get("duration_seconds", 5),
                               "duration_seconds", 0.5, 600)
+    fps = choreography.get("fps", 24)
+    if isinstance(fps, bool) or not isinstance(fps, int) or fps not in (12, 24, 30, 60):
+        raise CameraDirectorError("Choreography FPS must be 12, 24, 30 or 60.")
     start_fov = _finite(start_fov, "start_fov", 18, 90)
     end_fov = _finite(end_fov if end_fov is not None else (start_fov - 5 if movement in {"dolly_in", "push_pull"} else start_fov),
                        "end_fov", 18, 90)
@@ -132,7 +145,7 @@ def build_camera_path(
         "format": "hifield_camera_path_v1",
         "path_id": uuid.uuid4().hex,
         "movement": movement,
-        "fps": int(choreography.get("fps", 24)),
+        "fps": fps,
         "duration_seconds": scene_duration,
         "focus_distance_metres": focus_distance,
         "focus_mode": "fixed_distance_advisory",
