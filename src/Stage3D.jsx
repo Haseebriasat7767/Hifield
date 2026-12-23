@@ -12,7 +12,7 @@ const CAMERA_PRESETS = {
   over_shoulder: { label: "Over shoulder", distance: 4.8, height: 2.8, fov: 32, targetHeight: 1.2 },
 };
 
-function Stage3D({ choreography, characterAssets = [], facialAnimation, interactionReport, cameraPath }) {
+function Stage3D({ choreography, characterAssets = [], facialAnimation, interactionReport, cameraPath, onSaveCameraPath }) {
   const mountRef = useRef(null);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -21,7 +21,7 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation, interact
   const [manualPathEnabled, setManualPathEnabled] = useState(false);
   const activeCameraPath = cameraPath || (manualPathEnabled ? manualCameraPath : null);
   const [runtime, setRuntime] = useState({});
-  const duration = Math.max(0.1, Number(cameraPath?.duration_seconds)||0, Number(choreography?.duration_seconds)||0, ...characterAssets.map(a=>Number(a.retarget?.duration_seconds)||0), 5);
+  const duration = Math.max(0.1, Number(cameraPath?.duration_seconds)||0, Number(choreography?.duration_seconds)||0, Number(facialAnimation?.duration_seconds)||0, ...characterAssets.map(a=>Number(a.retarget?.duration_seconds)||0), 5);
   const actors = interactionReport?.actors?.length ? interactionReport.actors : choreography?.actors?.length ? choreography.actors : characterAssets.map(a=>({character_name:a.characterName,initial_stage_position:{x:0,z:0},keyframes:[]}));
   const actorKey = useMemo(() => actors.map(a => a.character_name).join("|"), [actors]);
   const interactionKey = interactionReport?.solve_id || "";
@@ -181,6 +181,7 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation, interact
       <button type="button" onClick={()=>setPlaying(v=>!v)}>{playing?"Pause performance":"Play performance"}</button>
       <button type="button" onClick={()=>{setTime(0);setPlaying(false);}}>Reset</button>
       <button type="button" onClick={()=>{const view=mountRef.current?.__hifieldCamera;if(!view)return;const frame={time_seconds:Number(time.toFixed(3)),position:view.camera.position.toArray().map(v=>Number(v.toFixed(4))),target:view.controls.target.toArray().map(v=>Number(v.toFixed(4))),fov:Number(view.camera.fov.toFixed(2))};setManualCameraPath(current=>{const frames=current?.keyframes?.filter(k=>Math.abs(k.time_seconds-frame.time_seconds)>0.02)||[];return {format:"hifield_camera_path_v1",path_id:"manual-stage-path",movement:"manual",duration_seconds:duration,keyframes:[...frames,frame].sort((a,b)=>a.time_seconds-b.time_seconds)};});setManualPathEnabled(true);}}>Capture camera keyframe</button>
+      <button type="button" disabled={(manualCameraPath?.keyframes?.length||0)<2} onClick={()=>onSaveCameraPath?.(manualCameraPath)}>Save captured camera path</button>
       <button type="button" onClick={()=>{setManualCameraPath(null);setManualPathEnabled(false);}}>Clear manual path</button>
     </div>
     <div className="stage3d-timeline"><label>SCENE TIME <b>{time.toFixed(1)}s</b></label><input aria-label="Scene preview time" type="range" min="0" max={duration} step="0.1" value={Math.min(time,duration)} onChange={e=>{setPlaying(false);setTime(Number(e.target.value));}}/><span>{duration.toFixed(1)}s</span></div>
