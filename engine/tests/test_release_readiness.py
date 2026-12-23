@@ -56,5 +56,11 @@ class ReleaseReadinessTests(unittest.TestCase):
         self.assertIn("identity_references_missing", [x["code"] for x in report["blockers"]])
 
 
+    def test_approval_is_not_current_when_manifest_cannot_be_checked(self):
+        report = build_release_readiness("p1", self.production, self.reviews, None)
+        self.assertFalse(report["ready_for_export"])
+        self.assertEqual(report["gates"]["continuity"]["status"], "stale")
+
+
 if __name__ == "__main__":
     unittest.main()
