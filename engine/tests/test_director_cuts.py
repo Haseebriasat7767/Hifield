@@ -14,6 +14,7 @@ class DirectorCutTests(unittest.TestCase):
                 {"id": "s2", "kind": "video", "track": "V1", "start": 4, "duration": 20, "trimIn": 0, "trimOut": 0, "transition": "cut", "url": "/media/2.mp4", "order": 1},
                 {"id": "s3", "kind": "video", "track": "V1", "start": 24, "duration": 1, "trimIn": 0, "trimOut": 0, "transition": "cut", "url": "/media/3.mp4", "order": 2},
                 {"id": "music", "kind": "voice", "track": "A1", "start": 0, "duration": 25, "trimIn": 0, "trimOut": 0, "url": "/media/music.mp3", "order": 3},
+                {"id": "dialogue", "kind": "voice", "track": "A1", "start": 24, "duration": 1, "trimIn": 0, "trimOut": 0, "url": "/media/dialogue.mp3", "order": 4},
             ],
         }
         original = deepcopy(base)
@@ -37,6 +38,7 @@ class DirectorCutTests(unittest.TestCase):
         self.assertEqual(next(x for x in cinematic if x["id"] == "s2")["transition"], "cross-dissolve")
         self.assertEqual(next(x for x in cinematic if x["id"] == "s3")["transition"], "cut")
         self.assertEqual(next(x for x in tight_clips if x["id"] == "music")["start"], 0)
+        self.assertEqual(next(x for x in tight_clips if x["id"] == "dialogue")["start"], 20)
 
     def test_no_long_shot_is_changed_without_director_finding(self):
         edl = {"title": "Film", "duration_seconds": 5, "clips": [
