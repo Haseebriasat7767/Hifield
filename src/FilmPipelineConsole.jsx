@@ -1,6 +1,6 @@
 import React,{useState} from "react";
 
-export default function FilmPipelineConsole({request,apiBase}){
+export default function FilmPipelineConsole({request,apiBase,onActingTrack}){
   const [planId,setPlanId]=useState("");
   const [filmTitle,setFilmTitle]=useState("Untitled Hifield Film");
   const [sceneId,setSceneId]=useState("scene-01");
@@ -24,6 +24,7 @@ export default function FilmPipelineConsole({request,apiBase}){
   const [actingAssetId,setActingAssetId]=useState("");
   const [actingStyle,setActingStyle]=useState("");
   const [actingIntensity,setActingIntensity]=useState(0.7);
+  const [actingEmotionBeatsJson,setActingEmotionBeatsJson]=useState("[]");
   const [dialogueApprovalNote,setDialogueApprovalNote]=useState("");
   const [ackUnsyncedDialogue,setAckUnsyncedDialogue]=useState(false);
   const [start,setStart]=useState(0);
@@ -91,7 +92,9 @@ export default function FilmPipelineConsole({request,apiBase}){
       }else if(action==="generateDialogueActing"){
         const assetId=actingAssetId||dialogueCandidate?.id;
         if(!assetId)throw new Error("Load dialogue takes or generate a new take first.");
-        const body={fps:24,acting_intensity:Number(actingIntensity)};
+        const emotionBeats=JSON.parse(actingEmotionBeatsJson||"[]");
+        if(!Array.isArray(emotionBeats)||emotionBeats.length>40)throw new Error("Emotion beats must be a JSON array with no more than 40 entries.");
+        const body={fps:24,acting_intensity:Number(actingIntensity),emotion_beats:emotionBeats};
         if(dialogueCandidate?.id===assetId){body.emotion=dialogueCandidate.emotion||correctionEmotion;body.delivery=dialogueCandidate.delivery||correctionDelivery;}
         if(actingStyle)body.performance_style=actingStyle;
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/dialogue-corrections/"+encodeURIComponent(assetId)+"/acting",{method:"POST",body:JSON.stringify(body)});
@@ -101,7 +104,7 @@ export default function FilmPipelineConsole({request,apiBase}){
         const assetId=dialogueActingSummary?.asset_id||actingAssetId||dialogueCandidate?.id;
         if(!assetId)throw new Error("Select a dialogue take first.");
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/dialogue-corrections/"+encodeURIComponent(assetId)+"/acting");
-        setDialogueActing(data);setNotice("Unified acting timeline loaded. Review the face, gaze and body channels before Blender import.");
+        setDialogueActing(data);onActingTrack?.(data);setNotice("Unified acting timeline loaded and connected to the Live Digital Actor Stage. Review the face, gaze and body channels before Blender import.");
       }else if(action==="loadDialogueLipSync"){
         if(!dialogueCandidate)throw new Error("Generate a dialogue correction candidate first.");
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/dialogue-corrections/"+encodeURIComponent(dialogueCandidate.id)+"/lip-sync");
@@ -328,8 +331,12 @@ export default function FilmPipelineConsole({request,apiBase}){
             <input type="number" min="0.25" max="1.5" step="0.05" value={actingIntensity} onChange={e=>setActingIntensity(e.target.value)}/>
           </label>
         </div>
+        <label className="pcc-pipeline-label">DIRECTOR-AUTHORED EMOTION / GAZE BEATS · JSON
+          <textarea rows="4" value={actingEmotionBeatsJson} onChange={e=>setActingEmotionBeatsJson(e.target.value)} placeholder={'[{"start_seconds":0.5,"end_seconds":2.2,"emotion":"fearful","intensity":0.85,"gaze_x":-0.4,"gaze_y":0.1,"direction":"Notices danger off screen"}]'}/>
+        </label>
+        <p className="story-note">Use up to 40 timed beats. Supported labels: neutral, happy, sad, angry, fearful, surprised, disgusted and contempt. These are authored acting directions, not AI emotion detection.</p>
         <div className="pcc-pipeline-actions"><button className="primary-button" disabled={busy||!(actingAssetId||dialogueCandidate?.id)} onClick={()=>run("generateDialogueActing")}>Generate full audio-driven acting</button>{dialogueActingSummary&&<button className="outline-button" disabled={busy} onClick={()=>run("loadDialogueActing")}>Load full acting timeline</button>}</div>
-        {dialogueActingSummary&&<p className="story-note">Acting track {dialogueActingSummary.acting_id} · {dialogueActingSummary.keyframe_count} frames · {dialogueActingSummary.aligned_word_count} timed words · {dialogueActingSummary.phoneme_count||0} phones ({dialogueActingSummary.phoneme_method||"pending"}) · {dialogueActingSummary.facial_channels} facial channels · {dialogueActingSummary.body_gaze_channels} body/gaze channels · {dialogueActingSummary.performance_style} delivery direction.</p>}
+        {dialogueActingSummary&&<p className="story-note">Acting track {dialogueActingSummary.acting_id} · {dialogueActingSummary.keyframe_count} frames · {dialogueActingSummary.aligned_word_count} timed words · {dialogueActingSummary.phoneme_count||0} phones ({dialogueActingSummary.phoneme_method||"pending"}) · {dialogueActingSummary.facial_channels} facial channels · {dialogueActingSummary.body_gaze_channels} body/gaze channels · {dialogueActingSummary.performance_style} delivery direction · {dialogueActingSummary.emotion_beats||0} authored emotion beats.</p>}
         {dialogueActing&&<div className="pcc-status"><span>Unified acting <b>{dialogueActing.acting_id}</b></span><span>Duration <b>{dialogueActing.duration_seconds}s</b></span><span>Peak vocal energy <b>{dialogueActing.vocal_features?.peak_energy}</b></span><span>Mean pitch <b>{dialogueActing.vocal_features?.median_pitch_hz||"Unvoiced"} Hz</b></span><span>Phoneme articulation <b>{dialogueActing.phoneme_timeline?.phoneme_count||0} phones · {dialogueActing.phoneme_timeline?.method||"not supplied"}</b></span><span>Body/gaze channels <b>{dialogueActing.channel_groups?.body_and_gaze?.join(", ")}</b></span><span>Facial channels <b>{dialogueActing.channel_groups?.facial?.join(", ")}</b></span><p className="story-note">Blender importer: engine/tools/hifield_blender_audio_acting.py · JSON endpoint: /api/v1/platform/pipeline/plans/{planId}/dialogue-corrections/{dialogueCandidate.id}/acting</p><p className="story-note">One shared transcription drives audio word timing, vocal energy, pitch, head movement, gaze and gesture intensity. Phoneme sequence is estimated inside word timestamps; this is not acoustic forced alignment. Face and eye controls depend on a compatible Hifield character rig.</p></div>}
         {dialogueAnimation&&<><p className="story-note">Audio timing: {dialogueAnimation.timing_method} · {dialogueAnimation.aligned_words.length} words · {dialogueAnimation.keyframe_count} frames at {dialogueAnimation.fps} fps.</p><p className="story-note">Timed words: {dialogueAnimation.aligned_words.slice(0,40).map(item=>item.word+" ("+item.start.toFixed(2)+"–"+item.end.toFixed(2)+"s)").join(" · ")}</p><p className="story-note">Animation endpoint: /api/v1/platform/pipeline/plans/{planId}/dialogue-corrections/{dialogueCandidate.id}/lip-sync</p></>}
         {dialogueCandidate.status==="pending_approval"&&<>
