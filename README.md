@@ -745,3 +745,17 @@ Limitations: actor avoidance is a 2D stage-footprint approximation, not full-bod
 - Tests: `engine/tests/test_camera_director.py` covers all movement types, timing, lens metadata, vector/time validation and invalid requests.
 
 Limitations: paths are deterministic blocking templates based on initial actor positions, not semantic AI cinematography. Interpolation is smoothstep between position/target/FOV keys. Focus distance is metadata only: no depth-of-field renderer or focus pulling is active. No camera collision avoidance, subject occlusion analysis, lens distortion, physical camera rig, motion blur or cinematic path optimization is implemented. Review camera framing in the Stage before production use.
+
+
+## Advanced Camera Path & Cinematography — trajectory follow-up
+- Camera paths now sample the choreography's interpolated actor positions at the beginning, midpoint and end of the move. The look target follows the cast rather than remaining fixed at the initial stage center.
+- Path validation requires ordered keyframes spanning the full duration, supported frame rates (12/24/30/60), finite bounded camera vectors, non-degenerate camera-to-target distance and bounded focus metadata.
+- Manually captured Stage camera paths can be saved to the active project's media library through the camera-path endpoint. Capture the first keyframe at 0 seconds and the final keyframe at the full scene duration before saving.
+- Remaining limitations: only three generated blocking samples are produced; camera collision/occlusion, depth-of-field, lens breathing, focus pulling and physical camera constraints are not simulated. Manual keyframes are previewed in the browser and saved as JSON, not baked into a native 3D camera rig.
+
+## Advanced Facial Acting & Emotion Performance Engine
+- Dialogue acting now accepts up to 40 director-authored emotion/gaze beats with start/end seconds, an emotion label, intensity and normalized gaze direction. Supported labels: neutral, happy, sad, angry, fearful, surprised, disgusted and contempt.
+- Produces a time-varying facial expression track with softened beat boundaries, brows, cheeks, eye aperture/squint, jaw tension, smile/frown, blink and gaze channels. Phoneme/viseme mouth articulation remains a separate channel group so expression cues do not replace speech shapes.
+- The Production Control Center exposes an emotion-beat JSON editor. Generated acting is automatically loaded into the Live Digital Actor Stage for the matching character. The Blender importer recognizes additional facial shape-key names; the Stage recognizes common ARKit-style aliases.
+- API: add `emotion_beats` to `POST /api/v1/platform/pipeline/plans/{plan_id}/dialogue-corrections/{candidate_id}/acting`. Retrieve the combined acting and facial performance document from the existing `GET .../acting` endpoint.
+- This is authored acting direction, not emotion detection from voice, text or facial biometrics. Generic channels only produce visible changes when the selected GLB/Blender rig contains corresponding morph targets or shape keys. Gaze requires compatible eye controls; no learned facial motion capture, muscle simulation, phoneme-level forced alignment or automatic psychological inference is claimed.
