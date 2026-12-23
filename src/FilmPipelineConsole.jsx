@@ -2,6 +2,11 @@ import React,{useState} from "react";
 
 export default function FilmPipelineConsole({request,apiBase}){
   const [planId,setPlanId]=useState("");
+  const [filmTitle,setFilmTitle]=useState("Untitled Hifield Film");
+  const [sceneId,setSceneId]=useState("scene-01");
+  const [sceneText,setSceneText]=useState("");
+  const [visualStyle,setVisualStyle]=useState("cinematic naturalism");
+  const [runtime,setRuntime]=useState(120);
   const [readiness,setReadiness]=useState(null);
   const [character,setCharacter]=useState("Narrator");
   const [voice,setVoice]=useState("alloy");
@@ -16,10 +21,14 @@ export default function FilmPipelineConsole({request,apiBase}){
   const [notice,setNotice]=useState("");
 
   async function run(action){
-    if(!planId.trim()){setError("Enter a production plan ID.");return;}
+    if(action!=="create"&&!planId.trim()){setError("Enter a production plan ID.");return;}
     setBusy(true);setError("");setNotice("");
     try{
-      if(action==="readiness"){
+      if(action==="create"){
+        if(sceneText.trim().length<20)throw new Error("Describe the scene in at least 20 characters.");
+        const data=await request("/pipeline/orchestrate",{method:"POST",body:JSON.stringify({title:filmTitle,visual_style:visualStyle,target_runtime_seconds:Number(runtime)||120,scenes:[{scene_id:sceneId,scene_text:sceneText}]})});
+        setPlanId(data.plan_id);setResult(data);setReadiness(null);setNotice("Production plan created and shot jobs queued. Start the Hifield worker to generate footage.");
+      }else if(action==="readiness"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/readiness");
         setReadiness(data);setNotice("Production readiness refreshed.");
       }else if(action==="dialogue"){
@@ -45,6 +54,18 @@ export default function FilmPipelineConsole({request,apiBase}){
   }
 
   return <div className="pcc-pipeline">
+    <div className="panel pcc-panel">
+      <div className="eyebrow">INTELLIGENT PRODUCTION ORCHESTRATOR</div><h3>Create a film plan</h3>
+      <label className="pcc-pipeline-label">FILM TITLE<input value={filmTitle} onChange={e=>setFilmTitle(e.target.value)}/></label>
+      <div className="pcc-pipeline-grid">
+        <label className="pcc-pipeline-label">SCENE ID<input value={sceneId} onChange={e=>setSceneId(e.target.value)}/></label>
+        <label className="pcc-pipeline-label">VISUAL STYLE<input value={visualStyle} onChange={e=>setVisualStyle(e.target.value)}/></label>
+        <label className="pcc-pipeline-label">TARGET RUNTIME (SECONDS)<input type="number" min="10" max="14400" value={runtime} onChange={e=>setRuntime(e.target.value)}/></label>
+      </div>
+      <label className="pcc-pipeline-label">SCENE DESCRIPTION<textarea rows="5" value={sceneText} onChange={e=>setSceneText(e.target.value)} placeholder="Describe the scene, characters, action, location and dramatic purpose…"/></label>
+      <button className="primary-button" disabled={busy||sceneText.trim().length<20} onClick={()=>run("create")}>Create plan & queue shots</button>
+      <p className="story-note">The planner creates shot prompts and queues video jobs. It does not generate footage until the autonomous worker is running.</p>
+    </div>
     <div className="panel pcc-panel">
       <div className="eyebrow">PLAN-TO-FILM PIPELINE</div><h3>Complete a production plan</h3>
       <p>Enter the plan ID returned by the Intelligent Production Orchestrator. Hifield will inspect generated shots, add dialogue you provide, and assemble a renderable film.</p>
