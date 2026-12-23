@@ -12,6 +12,8 @@ class Settings:
     model: str = os.getenv("HIFIELD_MODEL", "")
     image_model: str = os.getenv("HIFIELD_IMAGE_MODEL", "gpt-image-1")
     vision_model: str = os.getenv("HIFIELD_VISION_MODEL", "gpt-4o-mini")
+    quality_vision_enabled: bool = os.getenv("HIFIELD_QUALITY_VISION_ENABLED", "false").lower() in ("1", "true", "yes")
+    quality_vision_max_shots: int = max(0, min(40, int(os.getenv("HIFIELD_QUALITY_VISION_MAX_SHOTS", "20"))))
     media_dir: str = os.getenv("HIFIELD_MEDIA_DIR", "generated")
     video_api_base: str = os.getenv("HIFIELD_VIDEO_API_BASE", "https://api.replicate.com").rstrip("/")
     video_api_key: str = os.getenv("HIFIELD_VIDEO_API_KEY", "")
