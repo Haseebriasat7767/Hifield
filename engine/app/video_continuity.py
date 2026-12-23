@@ -223,6 +223,7 @@ def merge_replacement_segment(source_video_url, replacement_video_url, segment_s
     source = _video_path(source_video_url)
     replacement = _video_path(replacement_video_url)
     start = max(0.0, float(segment_start_seconds))
+    segment_duration = max(0.1, float(segment_duration_seconds or 8.0))
     ffmpeg = shutil.which(settings.ffmpeg_path) or shutil.which("ffmpeg")
     ffprobe = shutil.which("ffprobe")
     if not ffmpeg or not ffprobe:
