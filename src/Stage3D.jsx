@@ -12,13 +12,16 @@ const CAMERA_PRESETS = {
   over_shoulder: { label: "Over shoulder", distance: 4.8, height: 2.8, fov: 32, targetHeight: 1.2 },
 };
 
-function Stage3D({ choreography, characterAssets = [], facialAnimation, interactionReport }) {
+function Stage3D({ choreography, characterAssets = [], facialAnimation, interactionReport, cameraPath }) {
   const mountRef = useRef(null);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [cameraShot, setCameraShot] = useState("director");
+  const [manualCameraPath, setManualCameraPath] = useState(null);
+  const [manualPathEnabled, setManualPathEnabled] = useState(false);
+  const activeCameraPath = cameraPath || (manualPathEnabled ? manualCameraPath : null);
   const [runtime, setRuntime] = useState({});
-  const duration = Math.max(0.1, Number(choreography?.duration_seconds)||0, ...characterAssets.map(a=>Number(a.retarget?.duration_seconds)||0), 5);
+  const duration = Math.max(0.1, Number(cameraPath?.duration_seconds)||0, Number(choreography?.duration_seconds)||0, ...characterAssets.map(a=>Number(a.retarget?.duration_seconds)||0), 5);
   const actors = interactionReport?.actors?.length ? interactionReport.actors : choreography?.actors?.length ? choreography.actors : characterAssets.map(a=>({character_name:a.characterName,initial_stage_position:{x:0,z:0},keyframes:[]}));
   const actorKey = useMemo(() => actors.map(a => a.character_name).join("|"), [actors]);
   const interactionKey = interactionReport?.solve_id || "";
@@ -125,30 +128,48 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation, interact
       }
     });
     const director=host?.__hifieldCamera;if(!director)return;
-    const preset=CAMERA_PRESETS[cameraShot]||CAMERA_PRESETS.director;
-    const positions=groups.map(g=>g.group.position.clone());
-    const center=positions.length?positions.reduce((v,p)=>v.add(p),new THREE.Vector3()).multiplyScalar(1/positions.length):new THREE.Vector3();
-    const spread=positions.length>1?Math.max(...positions.map(p=>p.distanceTo(center))):0;
-    const distance=preset.distance+(cameraShot==="director"?spread*1.4:0);
-    let target=center.clone();target.y=preset.targetHeight;
-    let cameraPosition=new THREE.Vector3(center.x+distance*0.55,preset.height,center.z+distance);
-    if(cameraShot==="over_shoulder"&&positions.length>1){cameraPosition=positions[0].clone().add(new THREE.Vector3(1.1,2.4,2.8));target=positions[1].clone().add(new THREE.Vector3(0,1.2,0));}
-    if(cameraShot==="close_up"&&positions.length){target=positions[0].clone().add(new THREE.Vector3(0,1.35,0));}
-    director.camera.fov=preset.fov;director.camera.updateProjectionMatrix();director.camera.position.lerp(cameraPosition,0.18);director.controls.target.lerp(target,0.18);director.cameraMarker.position.copy(director.camera.position);director.cameraMarker.lookAt(director.controls.target);
-  },[time,choreography,assetKey,interactionKey,facialAnimation,cameraShot,runtime]);
+    if(activeCameraPath?.keyframes?.length>=2){
+      const frames=activeCameraPath.keyframes;
+      const pathTime=Math.min(Number(activeCameraPath.duration_seconds)||duration,Math.max(0,time));
+      let left=frames[0],right=frames[frames.length-1];
+      for(let i=0;i<frames.length-1;i++){if(pathTime>=Number(frames[i].time_seconds)&&pathTime<=Number(frames[i+1].time_seconds)){left=frames[i];right=frames[i+1];break;}}
+      const span=Math.max(0.0001,Number(right.time_seconds)-Number(left.time_seconds));
+      const raw=Math.max(0,Math.min(1,(pathTime-Number(left.time_seconds))/span));
+      const t=raw*raw*(3-2*raw);
+      const blend=(a,b)=>a.map((v,i)=>Number(v)+(Number(b[i])-Number(v))*t);
+      const position=blend(left.position,right.position),target=blend(left.target,right.target);
+      director.camera.position.set(...position);director.controls.target.set(...target);
+      director.camera.fov=THREE.MathUtils.clamp(Number(left.fov)+(Number(right.fov)-Number(left.fov))*t,18,90);
+      director.camera.updateProjectionMatrix();director.camera.lookAt(director.controls.target);
+      director.cameraMarker.position.copy(director.camera.position);director.cameraMarker.lookAt(director.controls.target);
+    }else{
+      const preset=CAMERA_PRESETS[cameraShot]||CAMERA_PRESETS.director;
+      const positions=groups.map(g=>g.group.position.clone());
+      const center=positions.length?positions.reduce((v,p)=>v.add(p),new THREE.Vector3()).multiplyScalar(1/positions.length):new THREE.Vector3();
+      const spread=positions.length>1?Math.max(...positions.map(p=>p.distanceTo(center))):0;
+      const distance=preset.distance+(cameraShot==="director"?spread*1.4:0);
+      let target=center.clone();target.y=preset.targetHeight;
+      let cameraPosition=new THREE.Vector3(center.x+distance*0.55,preset.height,center.z+distance);
+      if(cameraShot==="over_shoulder"&&positions.length>1){cameraPosition=positions[0].clone().add(new THREE.Vector3(1.1,2.4,2.8));target=positions[1].clone().add(new THREE.Vector3(0,1.2,0));}
+      if(cameraShot==="close_up"&&positions.length){target=positions[0].clone().add(new THREE.Vector3(0,1.35,0));}
+      director.camera.fov=preset.fov;director.camera.updateProjectionMatrix();director.camera.position.lerp(cameraPosition,0.18);director.controls.target.lerp(target,0.18);director.cameraMarker.position.copy(director.camera.position);director.cameraMarker.lookAt(director.controls.target);
+    }
+  },[time,choreography,assetKey,interactionKey,facialAnimation,cameraShot,runtime,activeCameraPath,duration]);
 
   return <div className="stage3d-shell">
     <div className="stage3d-canvas" ref={mountRef}/>
     <div className="stage3d-hud"><span>LIVE DIGITAL ACTOR STAGE</span><span>{actors.length} ACTORS · {characterAssets.length} RIGGED ASSETS{interactionReport?" · INTERACTION SOLVED":""}</span><span>ORBIT · PAN · ZOOM</span></div>
     <div className="stage3d-director-controls">
-      <label>CAMERA DIRECTOR<select value={cameraShot} onChange={e=>setCameraShot(e.target.value)}>{Object.entries(CAMERA_PRESETS).map(([key,p])=><option key={key} value={key}>{p.label}</option>)}</select></label>
+      <label>CAMERA DIRECTOR<select value={cameraShot} onChange={e=>{setCameraShot(e.target.value);setManualPathEnabled(false);}}>{Object.entries(CAMERA_PRESETS).map(([key,p])=><option key={key} value={key}>{p.label}</option>)}</select></label>
       <button type="button" onClick={()=>setPlaying(v=>!v)}>{playing?"Pause performance":"Play performance"}</button>
       <button type="button" onClick={()=>{setTime(0);setPlaying(false);}}>Reset</button>
+      <button type="button" onClick={()=>{const view=mountRef.current?.__hifieldCamera;if(!view)return;const frame={time_seconds:Number(time.toFixed(3)),position:view.camera.position.toArray().map(v=>Number(v.toFixed(4))),target:view.controls.target.toArray().map(v=>Number(v.toFixed(4))),fov:Number(view.camera.fov.toFixed(2))};setManualCameraPath(current=>{const frames=current?.keyframes?.filter(k=>Math.abs(k.time_seconds-frame.time_seconds)>0.02)||[];return {format:"hifield_camera_path_v1",path_id:"manual-stage-path",movement:"manual",duration_seconds:duration,keyframes:[...frames,frame].sort((a,b)=>a.time_seconds-b.time_seconds)};});setManualPathEnabled(true);}}>Capture camera keyframe</button>
+      <button type="button" onClick={()=>{setManualCameraPath(null);setManualPathEnabled(false);}}>Clear manual path</button>
     </div>
     <div className="stage3d-timeline"><label>SCENE TIME <b>{time.toFixed(1)}s</b></label><input aria-label="Scene preview time" type="range" min="0" max={duration} step="0.1" value={Math.min(time,duration)} onChange={e=>{setPlaying(false);setTime(Number(e.target.value));}}/><span>{duration.toFixed(1)}s</span></div>
     <div className="stage3d-legend">{actors.map((actor,i)=><span key={actor.character_name}><i className={i%2?"violet":"coral"}/>{actor.character_name}</span>)}</div>
-    <div className="stage3d-diagnostics"><b>CHARACTER RUNTIME</b>{actors.map((actor,i)=><span key={actor.character_name}>{actor.character_name}: {runtime[actor.character_name]|| (characterAssets.some(a=>a.characterName===actor.character_name)?"Loading GLB…":"Procedural stand-in")}</span>)}<span>Director camera: {CAMERA_PRESETS[cameraShot].label} · framing follows actor positions as timeline moves.</span><span>Retarget and facial tracks are evaluated independently per actor when attached in Character Lab.</span>{interactionReport&&<span>Interaction solve: {interactionReport.diagnostics?.collision_corrections||0} collision corrections · {interactionReport.diagnostics?.hand_reach_solves||0} hand reach samples · contact markers shown.</span>}</div>
-    <p className="story-note">Multiple rigged GLBs can now be loaded by matching actor names in choreography. Camera presets provide automated framing guidance, not a full cinematic camera path editor. Bone animation remains name/Euler based; compatible facial morph targets are required.</p>
+    <div className="stage3d-diagnostics"><b>CHARACTER RUNTIME</b>{actors.map((actor,i)=><span key={actor.character_name}>{actor.character_name}: {runtime[actor.character_name]|| (characterAssets.some(a=>a.characterName===actor.character_name)?"Loading GLB…":"Procedural stand-in")}</span>)}<span>Director camera: {activeCameraPath?"Animated camera path · "+(activeCameraPath.movement||"manual") : CAMERA_PRESETS[cameraShot].label} · {activeCameraPath?.keyframes?.length||0} path keyframes.</span><span>Retarget and facial tracks are evaluated independently per actor when attached in Character Lab.</span>{interactionReport&&<span>Interaction solve: {interactionReport.diagnostics?.collision_corrections||0} collision corrections · {interactionReport.diagnostics?.hand_reach_solves||0} hand reach samples · contact markers shown.</span>}</div>
+    <p className="story-note">Multiple rigged GLBs can be loaded by matching actor names. Camera paths interpolate position, look target and field of view. Focus distance is advisory metadata only; depth-of-field and collision-aware camera solving are not enabled.</p>
   </div>;
 }
 export default Stage3D;
