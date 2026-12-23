@@ -397,3 +397,15 @@ This milestone coordinates separate actor tracks and dialogue timing, but does n
 - When a multi-character choreography report is present in the current workspace, actor stage positions and facing direction follow its keyframes as the timeline is scrubbed.
 - Install frontend dependencies with `npm install` (Three.js is included), then run `npm run dev`.
 - This is an interactive 3D blocking preview, not a final character renderer: actors are procedural stand-ins, animation is currently driven by sparse choreography keyframes, and imported Hifield character meshes, detailed skeletal skinning, IK, collision avoidance, real-time camera animation and rendered lighting are future work.
+
+
+## Platform foundations (new initial implementation)
+- Authenticated account registration/login/current-user endpoints under /api/v1/platform/auth. Passwords use salted scrypt hashes; access tokens are HMAC-signed and expire after 24 hours. Set HIFIELD_AUTH_SECRET to a unique random secret of at least 32 characters. This is a starter auth layer; add verified email, password reset, MFA, refresh-token rotation and managed identity before public launch.
+- Provider route catalogue and ordered fallback configuration via HIFIELD_MODEL_ROUTES / HIFIELD_MODEL_FALLBACKS. This milestone exposes route plans and candidate metadata; it does not yet transparently retry every existing image/video/audio provider adapter.
+- Per-user SQLite usage ledger, configurable internal unit pricing and cost/credit summaries. Costs are estimates unless reconciled with provider invoices; credits are Hifield units, not vendor credits. Existing generation adapters still need usage hooks to meter every live request automatically.
+- Scene-to-shot breakdown endpoint creates a structured shot-plan draft. Pipeline assembly endpoint creates a HIFIELD_EDL_V1 edit decision list with sequential video clips and time-aligned voice/music audio tracks. Existing FFmpeg renderer handles transitions, subtitles, audio mixing and MP4 export from valid local media URLs.
+- Persistent SQLite background job queue with leases, worker authentication, claim and completion endpoints. This is a queue foundation, not yet a distributed production worker fleet or fully wired generation job executor.
+- Optional S3 presigned upload intent endpoint. Configure HIFIELD_S3_BUCKET, AWS_REGION and AWS credentials; bucket policy, encryption, lifecycle, download authorization and malware scanning remain deployment responsibilities.
+- Model research/training plan in docs/MODEL_RESEARCH_ROADMAP.md. No proprietary foundation model training is implemented or claimed.
+- New platform APIs require Bearer authentication, except worker endpoints which require HIFIELD_WORKER_SECRET. Existing legacy project/generation/render routes have not yet been migrated to per-user authorization; do not expose this development API publicly until that work is complete.
+- New platform foundation tests are in engine/tests/test_platform_foundations.py. Execute from engine with python -m unittest discover -s tests. A live integration/build test has not yet been run in this environment.
