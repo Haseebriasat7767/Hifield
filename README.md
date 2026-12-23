@@ -437,7 +437,7 @@ This milestone coordinates separate actor tracks and dialogue timing, but does n
 - Heartbeats extend the SQLite lease. Failed attempts are requeued up to `HIFIELD_WORKER_MAX_ATTEMPTS`; terminal failures become `failed`. Worker restarts resume a checkpointed provider prediction instead of submitting a duplicate generation.
 - Monitor account-scoped queue counts at `GET /api/v1/platform/workers/queue`; inspect individual output at `GET /api/v1/platform/jobs/{job_id}`.
 - Configure worker polling, lease duration, retry limit, timeout, idle delay and log level with the `HIFIELD_WORKER_*` variables in `engine/.env.example`.
-- This first worker executes video shots only. Dialogue/music generation, automatic EDL assembly, continuity review, final film rendering and S3 asset upload are not yet automatically chained. Each generated video request is capped at 15 seconds. Run API and worker on the same host with the same SQLite database and generated-media directory; distributed multi-host operation needs shared storage and a distributed queue.
+- The autonomous worker executes video shots only. Dialogue can be generated separately from explicitly supplied text through the authenticated plan dialogue endpoint; plan-aware EDL assembly and FFmpeg render submission are now connected through the assembly endpoint. Music generation, automatic continuity review, S3 asset upload and a fully unattended dialogue-to-picture synchronization pass are still separate work. Each generated video request is capped at 15 seconds. Run API and worker on the same host with the same SQLite database and generated-media directory; distributed multi-host operation needs shared storage and a distributed queue.
 
 
 ### Automatic Film Assembly (plan-to-render)
@@ -447,7 +447,7 @@ This milestone coordinates separate actor tracks and dialogue timing, but does n
 - Request fields: `title`, optional `voice_assets` and `music_assets` arrays (each must reference a local `/media/` URL and may include `start`, `duration`, `volume`, `fade_in`, `fade_out`), output `width`/`height`/`fps`, and `render` (default true). Supported profiles are 720p/1080p at 24/25/30 fps.
 - Assembly is account-scoped and refuses to proceed while any expected shot is not successfully generated. It follows the model-authored assembly sequence, falling back to shot-plan order only if an entry is absent.
 - The response returns the EDL plus render job ID/status endpoint. Poll `GET /api/v1/render/{job_id}` for completion; successful output is available at the returned `output_url`.
-- Audio is never fabricated: dialogue and music are included only when generated or uploaded local assets are supplied. The assembly engine does not yet synthesize dialogue/music automatically from the plan. It also does not automatically run the continuity supervisor or grant final-release approval; keep those as review gates.
+- Audio is never fabricated: saved dialogue generated through the plan dialogue endpoint and supplied local music assets are included only when available. The assembly engine does not extract final dialogue from the planner's dialogue-sync notes or generate music automatically. It does not automatically run the continuity supervisor or grant final-release approval; keep those as review gates.
 - Tests for ordering, readiness, missing-shot blocking, audio timing and local-media validation are in `engine/tests/test_film_assembly.py`. Execute from `engine/` with `python -m unittest discover -s tests`.
 
 
