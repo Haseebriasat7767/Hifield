@@ -125,14 +125,18 @@ def build_plan_edl(
                 raise ValueError(f"{kind.title()} asset {index + 1} must use a local /media/ URL.")
             start = max(0.0, float(asset.get("start", 0)))
             duration = max(0.1, min(float(asset.get("duration", cursor)), 3600))
+            audio_role = kind if kind == "dialogue" else str(asset.get("kind") or "music")
+            if audio_role not in {"dialogue", "music", "sfx", "ambience"}:
+                audio_role = kind
             clips.append({
                 "id": str(asset.get("id") or f"{kind}-{index + 1}"),
-                "order": len(clips), "label": str(asset.get("label") or kind.title()),
-                "kind": "voice", "url": url, "track": "A1",
+                "order": len(clips), "label": str(asset.get("label") or audio_role.title()),
+                "kind": "voice", "audio_role": audio_role, "url": url, "track": "A1",
                 "start": start, "duration": duration, "trimIn": 0, "trimOut": 0,
                 "volume": max(0, min(150, float(asset.get("volume", 100)))),
                 "fadeIn": max(0, min(30, float(asset.get("fade_in", 0)))),
                 "fadeOut": max(0, min(30, float(asset.get("fade_out", 0)))),
+                "dialogue_ducking": bool(asset.get("dialogue_ducking", False)),
             })
             audio_count += 1
     return {
@@ -145,7 +149,8 @@ def build_plan_edl(
             "shots": len(report["ordered_shot_ids"]),
             "audio_assets": audio_count,
             "dialogue_generated": bool(voice_assets),
-            "music_generated": bool(music_assets),
+            "music_generated": any(str(asset.get("kind") or "music") == "music" for asset in (music_assets or [])),
+            "sfx_generated": any(str(asset.get("kind")) in {"sfx","ambience"} for asset in (music_assets or [])),
             "continuity_review": "not_run",
         },
     }
