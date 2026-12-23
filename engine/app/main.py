@@ -3,6 +3,9 @@ from fastapi.staticfiles import StaticFiles
 from pathlib import Path
 import json
 import uuid
+import time
+from collections import defaultdict, deque
+from threading import Lock
 from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from .platform_services import router as platform_router, init_platform, record_usage_event, current_user
@@ -50,24 +53,73 @@ app.include_router(platform_router)
 app.include_router(commercial_router)
 
 
+_RATE_BUCKETS = defaultdict(deque)
+_RATE_LOCK = Lock()
+_PUBLIC_API_PATHS = {
+    "/api/v1/platform/auth/register",
+    "/api/v1/platform/auth/login",
+    "/api/v1/platform/billing/plans",
+}
+_WORKER_PATH_PREFIXES = (
+    "/api/v1/platform/workers/claim",
+)
+_WORKER_PATH_MARKERS = ("/api/v1/platform/workers/",)
+_WEBHOOK_PREFIX = "/api/v1/platform/billing/webhooks/"
+
+
 @app.middleware("http")
-async def enforce_project_tenant_boundary(request: Request, call_next):
-    """Require an authenticated owner for every legacy project-scoped API route."""
+async def enforce_security_boundaries(request: Request, call_next):
+    """Apply API authentication, conservative rate limits and baseline headers."""
     path = request.url.path
-    if path.startswith("/api/v1/projects"):
-        try:
-            user = current_user(request.headers.get("authorization"))
-        except HTTPException as exc:
-            from starlette.responses import JSONResponse
-            return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
-        parts = [part for part in path.split("/") if part]
-        if len(parts) >= 4:
-            project_id = parts[3]
-            if not project_owned_by(project_id, user["id"]):
+    protected = path.startswith("/api/v1/") or path == "/media" or path.startswith("/media/")
+    user = None
+
+    if protected:
+        worker_endpoint = path in _WORKER_PATH_PREFIXES or (
+            path.startswith("/api/v1/platform/workers/") and path.endswith("/complete")
+        )
+        signed_webhook = path.startswith(_WEBHOOK_PREFIX)
+        if path not in _PUBLIC_API_PATHS and not worker_endpoint and not signed_webhook:
+            try:
+                user = current_user(request.headers.get("authorization"))
+            except HTTPException as exc:
                 from starlette.responses import JSONResponse
-                return JSONResponse(status_code=404, content={"detail": "Project not found."})
-        request.state.hifield_user = user
-    return await call_next(request)
+                return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+        # The per-process limiter is a safety net, not a substitute for a
+        # shared Redis/API-gateway limiter in a multi-worker deployment.
+        identity = (user["id"] if user else request.client.host if request.client else "unknown")
+        limit = 10 if path.startswith(("/api/v1/media/", "/api/v1/render", "/api/v1/studio/")) else 120
+        bucket_key = (identity, path.split("/")[3] if len(path.split("/")) > 3 else path)
+        now = time.monotonic()
+        with _RATE_LOCK:
+            bucket = _RATE_BUCKETS[bucket_key]
+            while bucket and now - bucket[0] > 60:
+                bucket.popleft()
+            if len(bucket) >= limit:
+                from starlette.responses import JSONResponse
+                response = JSONResponse(status_code=429, content={"detail": "Rate limit exceeded. Try again shortly."})
+                response.headers["Retry-After"] = "60"
+                return response
+            bucket.append(now)
+
+        if user and path.startswith("/api/v1/projects/"):
+            parts = [part for part in path.split("/") if part]
+            if len(parts) >= 4:
+                project_id = parts[3]
+                if not project_owned_by(project_id, user["id"]):
+                    from starlette.responses import JSONResponse
+                    return JSONResponse(status_code=404, content={"detail": "Project not found."})
+        if user:
+            request.state.hifield_user = user
+
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault("Cache-Control", "no-store" if protected else "public, max-age=60")
+    return response
 
 @app.on_event("startup")
 def start_background_workers():
