@@ -224,9 +224,15 @@ def execute_repair_job(job: dict) -> dict:
     canonical = next((item for item in refs if item.get("reference_image_url", "").startswith("/media/")), None)
     if not canonical:
         raise ValueError("The repair task needs at least one local canonical image reference.")
+    neighbor_context = task.get("neighbor_context") or {}
+    neighbor_video_urls = {
+        "previous": (neighbor_context.get("previous") or {}).get("video_url"),
+        "next": (neighbor_context.get("next") or {}).get("video_url"),
+    }
     prepared = prepare_repair_references(
         task["source_video_url"], float(task.get("target_timestamp_seconds", 0)),
         task_id, canonical["reference_image_url"], settings.public_base_url,
+        neighbor_video_urls=neighbor_video_urls,
     )
     prompt = str(task.get("repair_prompt") or "").strip()
     if not prompt:
