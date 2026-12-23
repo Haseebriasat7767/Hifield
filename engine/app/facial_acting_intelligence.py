@@ -111,7 +111,7 @@ def direct_facial_acting(facial_track: dict[str, Any],
                         channels[name] = max(float(channels.get(name, 0)), value * pulse)
         for key, value in list(channels.items()):
             if isinstance(value, (int, float)) and math.isfinite(float(value)):
-                channels[key] = round(max(0.0, min(1.0, float(value))), 4)
+                channels[key] = round(max(-1.0 if key in {"gaze_x", "gaze_y"} else 0.0, min(1.0, float(value))), 4)
         output.append({**source, "facial_channels": channels})
     available = sorted({key for frame in output for key in frame.get("facial_channels", {})})
     return {
