@@ -56,8 +56,19 @@ class AudioDrivenActingApiTests(unittest.TestCase):
         self.assertEqual(build.call_args.args[:3], ("plan-1", "Maya", "/media/audio/" + "a" * 32 + ".mp3"))
         self.assertEqual(build.call_args.kwargs["emotion"], "fearful")
         self.assertEqual(build.call_args.kwargs["delivery"], "urgent")
+        self.assertEqual(build.call_args.kwargs["emotion_beats"], [])
         loaded = get_plan_dialogue_acting("plan-1", "acting-1", self.user)
         self.assertEqual(loaded["format"], "hifield_audio_driven_acting_v1")
+
+
+    def test_acting_request_accepts_bounded_authored_emotion_beats(self):
+        request = ActingPerformanceRequest(emotion_beats=[
+            {"start_seconds": 0.2, "end_seconds": 1.0, "emotion": "disgusted",
+             "intensity": 0.8, "gaze_x": -0.2}
+        ])
+        self.assertEqual(len(request.emotion_beats), 1)
+        with self.assertRaises(Exception):
+            ActingPerformanceRequest(emotion_beats=[{}] * 41)
 
     def test_rejects_another_users_dialogue_asset(self):
         with self.assertRaises(platform_services.HTTPException) as error:
