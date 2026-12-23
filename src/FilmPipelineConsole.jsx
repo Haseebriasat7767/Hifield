@@ -255,7 +255,7 @@ export default function FilmPipelineConsole({request,apiBase,onActingTrack}){
       }else if(action==="visualLipSync"){
         if(!lipSyncShotId.trim()||!lipSyncAssetId)throw new Error("Select a completed shot and active dialogue asset.");
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/shots/"+encodeURIComponent(lipSyncShotId)+"/visual-lip-sync",{method:"POST",body:JSON.stringify({dialogue_asset_id:lipSyncAssetId,sample_fps:2,tolerance_seconds:0.22})});
-        setVisualLipSync(data);setNotice("Visual lip-sync analysis completed. Review the frame evidence and confidence limitations.");
+        setVisualLipSync(data);setLipSyncCorrection(null);setNotice("Visual lip-sync analysis completed. Review the frame evidence and confidence limitations.");
       }else if(action==="createLipSyncCorrection"){
         if(!visualLipSync?.report_id||!lipSyncAssetId)throw new Error("Run visual lip-sync verification first.");
         const offset=lipSyncOffset.trim()===""?null:Number(lipSyncOffset);
