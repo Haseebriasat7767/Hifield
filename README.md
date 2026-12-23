@@ -2,6 +2,12 @@
 
 Hifield is being built as an independent creative-production platform. Hifield owns the project workflow, creative orchestration, structured story data, continuity rules, production state and media pipeline. Model providers are adapters behind the engine rather than the product itself.
 
+## Film-Level Story Intelligence
+- New authenticated plan endpoint `POST /api/v1/platform/pipeline/plans/{plan_id}/story-intelligence` combines the latest director shot sequence, five-frame semantic shot analyses and saved dialogue timing into a persistent film-level story-flow report. `GET .../story-intelligence` retrieves the latest report and marks it stale if source footage changes.
+- Maps shot-level advisory beat labels (orientation, goal/disruption, escalation, payoff/confrontation, resolution, reaction, dialogue or unclassified), ordered scene flow, visual-tone evidence, runtime and dialogue overlap.
+- Flags possible repeated scene functions, beat variety concerns, unobserved escalation/resolution/orientation cues and missing visual evidence. Every finding includes affected scenes/shots and a recommendation for human review.
+- Beat labels are keyword-driven, not causal screenplay comprehension. A missing label does not prove a story beat is absent; model descriptions are not objective emotional or narrative truth. No footage, EDL, shot order or cut is modified.
+
 ## AI Cinematic Intelligence & Best-Shot Selection
 - The plan-level semantic review now samples five ordered frames (10%, 30%, 50%, 70%, 90%) from each completed shot, up to 20 shots per review, and asks the configured vision model to assess visible action progression, subject/object persistence, composition, lighting, story function and alignment with the shot plan.
 - Produces a deterministic advisory shortlist ranked from metadata alignment (40%), readability (30%), composition clarity (15%) and sampled temporal coherence (15%). Each component and rationale is shown so editors can challenge the ranking.
