@@ -524,3 +524,13 @@ The Film Pipeline Console includes an AI soundtrack director. It reads the order
 - Music and SFX roles are preserved as EDL metadata; both are placed on the current audio track with individual start, volume and fade settings.
 
 Current scope: the director plans cues and recommends dialogue ducking; it does not yet perform automatic sidechain ducking, loudness normalization, stem separation, spatial panning or automatic multi-track mixing. Review the cue sheet and final render. Live model and audio-provider calls require configured credentials and were not validated by CI.
+
+## Automatic Visual Repair Intelligence
+
+The Film Pipeline Console can convert the latest plan-level visual quality review into saved, shot-specific repair briefs:
+- POST /api/v1/platform/pipeline/plans/{plan_id}/repair-tasks creates briefs from technical critical/warning findings and semantic warning findings; GET /api/v1/platform/pipeline/plans/{plan_id}/repair-tasks retrieves them.
+- Each brief identifies the source shot and media, target timestamp/window, finding and recommended correction, canonical identity references, neighboring shot context, and a constrained repair prompt designed to preserve unaffected composition, camera, performance, lighting and scene details.
+- Semantic frame indices are mapped to the representative 20/50/80-percent positions. Shot-wide technical findings use the midpoint unless a timestamp is available.
+- The endpoint verifies that the source media manifest still matches the reviewed assets before preparing tasks. Results are account-scoped and persisted.
+- Cost boundary: preparing tasks makes no provider call, spends no generation credits, and never replaces a timeline clip. Plan-level automatic Kling submission, replacement-video evaluation, and approved timeline swapping are not yet connected; the existing project-level Kling Omni repair workflow remains separate.
+- Tests: engine/tests/test_repair_intelligence.py. Run from engine/ with python -m unittest discover -s tests.
