@@ -731,3 +731,17 @@ Limitations: Multi-view fusion quality depends on consistent images of the same 
 - Tests: `engine/tests/test_interaction_engine.py` covers two-bone reach, unreachable targets, collision correction, prop contact, foot locking, validation and keyframe limits.
 
 Limitations: actor avoidance is a 2D stage-footprint approximation, not full-body collision detection or physics. Hand targets are calculated in world space but are not yet converted to provider-specific bone rotations or applied as mesh deformation in the live Stage. Foot locks do not solve ankle orientation, balance or uneven terrain. Props do not have grasp/release dynamics. Human review is required before production use.
+
+
+## Advanced Camera Path & Cinematography Engine
+
+- New planner: `engine/app/camera_director.py`. It generates a separate `hifield_camera_path_v1` document from the current project choreography and initial actor staging.
+- Supported deterministic camera moves: dolly in/out, truck left/right, crane up/down, orbit, tracking and push/pull. Each generated path contains three time-ordered keyframes with camera world position, look target and field of view.
+- Lens control: start/end field-of-view values are bounded to 18–90 degrees and converted into approximate 35mm-equivalent focal-length metadata. Focus distance is stored as advisory metadata.
+- Authenticated-by-project-existence API pattern used by current project routes: `POST /api/v1/projects/{project_id}/camera-path/solve`. Send `choreography`, `movement`, `duration_seconds`, `start_fov`, `end_fov` and `focus_distance`. The report is saved under `/media/camera_paths/{project_id}/`.
+- The 3D Stage consumes the path on the scene timeline and smoothly interpolates camera position, look target and FOV. The camera marker follows the animated camera. Existing manual camera presets remain available.
+- Manual camera blocking: pause/scrub the Stage, orbit/pan/zoom to a desired view and press **Capture camera keyframe**. Capture at additional timeline positions to create a preview-only manual path; use **Clear manual path** to return to preset framing. Generated paths can be downloaded as JSON.
+- The Stage workbench exposes movement type, duration, start/end FOV and focus distance, with a generated path preview and downloadable JSON.
+- Tests: `engine/tests/test_camera_director.py` covers all movement types, timing, lens metadata, vector/time validation and invalid requests.
+
+Limitations: paths are deterministic blocking templates based on initial actor positions, not semantic AI cinematography. Interpolation is smoothstep between position/target/FOV keys. Focus distance is metadata only: no depth-of-field renderer or focus pulling is active. No camera collision avoidance, subject occlusion analysis, lens distortion, physical camera rig, motion blur or cinematic path optimization is implemented. Review camera framing in the Stage before production use.
