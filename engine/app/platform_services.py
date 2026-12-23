@@ -30,6 +30,9 @@ def init_platform():
         CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status,created_at);
         CREATE TABLE IF NOT EXISTS plan_audio_assets(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,kind TEXT NOT NULL,asset_json TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_plan_audio ON plan_audio_assets(user_id,plan_id,kind);
+        CREATE TABLE IF NOT EXISTS plan_identity_refs(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,profile_json TEXT NOT NULL,created_at REAL NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_plan_identity_refs ON plan_identity_refs(user_id,plan_id);
+        CREATE TABLE IF NOT EXISTS plan_continuity_reviews(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL,updated_at REAL NOT NULL,approved_by TEXT,approval_note TEXT);
         """)
 
 def _hash_password(password: str, salt: bytes | None = None) -> str:
@@ -116,6 +119,20 @@ class DialogueLine(BaseModel):
 
 class DialogueBatchRequest(BaseModel):
     lines: list[DialogueLine] = Field(min_length=1, max_length=40)
+
+class PlanIdentityReference(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    entity_type: str = Field(default="character", max_length=40)
+    reference_image_url: str = Field(min_length=8, max_length=500)
+    description: str = Field(default="", max_length=1200)
+    visual_attributes: dict = Field(default_factory=dict)
+
+class PlanIdentityReferenceBatch(BaseModel):
+    references: list[PlanIdentityReference] = Field(min_length=1, max_length=12)
+
+class ContinuityApproval(BaseModel):
+    acknowledge_flags: bool = False
+    note: str = Field(min_length=8, max_length=1000)
 
 class PlanAssemblyRequest(BaseModel):
     title: str = Field(default="Hifield Film", min_length=1, max_length=160)
@@ -401,11 +418,120 @@ def production_plan_readiness(plan_id: str, user=Depends(current_user)):
     report["note"] = "Readiness confirms shot-job completion only. Run continuity review and attach approved dialogue/music assets before final release."
     return report
 
+@router.post("/pipeline/plans/{plan_id}/identity-references", status_code=201)
+def save_plan_identity_references(plan_id: str, data: PlanIdentityReferenceBatch, user=Depends(current_user)):
+    if not _account_plan_jobs(plan_id, user["id"]):
+        raise HTTPException(404, "Production plan not found for this account.")
+    profiles = []
+    for item in data.references:
+        if not item.reference_image_url.startswith("/media/"):
+            raise HTTPException(422, "Identity reference images must be local /media/ assets.")
+        profiles.append({"profile_id": uuid.uuid4().hex, "entity_type": item.entity_type,
+            "name": item.name, "reference_image_url": item.reference_image_url,
+            "description": item.description, "visual_attributes": item.visual_attributes, "status": "active"})
+    with db() as c:
+        c.execute("DELETE FROM plan_identity_refs WHERE user_id=? AND plan_id=?", (user["id"], plan_id))
+        for profile in profiles:
+            c.execute("INSERT INTO plan_identity_refs(id,user_id,plan_id,profile_json,created_at) VALUES(?,?,?,?,?)",
+                      (profile["profile_id"], user["id"], plan_id, json.dumps(profile), time.time()))
+        c.execute("DELETE FROM plan_continuity_reviews WHERE user_id=? AND plan_id=?", (user["id"], plan_id))
+    return {"plan_id": plan_id, "references_saved": len(profiles), "references": profiles,
+            "note": "Changing canonical references resets previous continuity approval."}
+
+
+@router.get("/pipeline/plans/{plan_id}/identity-references")
+def list_plan_identity_references(plan_id: str, user=Depends(current_user)):
+    if not _account_plan_jobs(plan_id, user["id"]):
+        raise HTTPException(404, "Production plan not found for this account.")
+    with db() as c:
+        rows = c.execute("SELECT profile_json FROM plan_identity_refs WHERE user_id=? AND plan_id=? ORDER BY created_at",
+                         (user["id"], plan_id)).fetchall()
+    return {"plan_id": plan_id, "references": [json.loads(row["profile_json"]) for row in rows]}
+
+
+@router.post("/pipeline/plans/{plan_id}/continuity-review", status_code=201)
+def run_plan_continuity_review(plan_id: str, user=Depends(current_user)):
+    jobs = _account_plan_jobs(plan_id, user["id"])
+    if not jobs:
+        raise HTTPException(404, "Production plan not found for this account.")
+    if not inspect_plan_jobs(plan_id, jobs).get("ready"):
+        raise HTTPException(409, "All planned shots must finish successfully before continuity review.")
+    with db() as c:
+        rows = c.execute("SELECT profile_json FROM plan_identity_refs WHERE user_id=? AND plan_id=? ORDER BY created_at",
+                         (user["id"], plan_id)).fetchall()
+    profiles = [json.loads(row["profile_json"]) for row in rows]
+    if not profiles:
+        raise HTTPException(409, "Add at least one canonical identity reference before continuity review.")
+    from .video_continuity import scan_video, VideoContinuityError
+    shot_reports = []
+    try:
+        ordered = sorted(jobs, key=lambda row: int((row["payload"].get("shot") or {}).get("order", 0)))
+        for row in ordered:
+            video_url = (row.get("result") or {}).get("video_url")
+            if not video_url:
+                raise HTTPException(409, "A completed shot is missing its local video URL.")
+            report = scan_video(video_url, profiles, sample_interval=2, threshold=65)
+            shot_reports.append({"shot_id": (row["payload"].get("shot") or {}).get("shot_id"),
+                                 "video_url": video_url, "scan": report})
+    except VideoContinuityError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    flags = sum(item["scan"].get("flagged_comparisons", 0) for item in shot_reports)
+    review_id = uuid.uuid4().hex
+    report = {"review_id": review_id, "plan_id": plan_id, "shots_reviewed": len(shot_reports),
+        "references_checked": len(profiles), "flagged_comparisons": flags,
+        "status": "awaiting_human_approval", "shots": shot_reports,
+        "limitations": ["Sampled frames only; unsampled changes may be missed.",
+                        "A clean scan does not prove identity continuity.",
+                        "Human review is required before final assembly."]}
+    now = time.time()
+    with db() as c:
+        c.execute("INSERT INTO plan_continuity_reviews(id,user_id,plan_id,report_json,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                  (review_id, user["id"], plan_id, json.dumps(report), report["status"], now, now))
+    return report
+
+
+@router.get("/pipeline/plans/{plan_id}/continuity-review")
+def get_plan_continuity_review(plan_id: str, user=Depends(current_user)):
+    with db() as c:
+        row = c.execute("SELECT report_json,status FROM plan_continuity_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                        (user["id"], plan_id)).fetchone()
+    if not row:
+        raise HTTPException(404, "No continuity review exists for this plan.")
+    report = json.loads(row["report_json"])
+    report["status"] = row["status"]
+    return report
+
+
+@router.post("/pipeline/plans/{plan_id}/continuity-review/approve")
+def approve_plan_continuity_review(plan_id: str, data: ContinuityApproval, user=Depends(current_user)):
+    with db() as c:
+        row = c.execute("SELECT id,report_json,status FROM plan_continuity_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                        (user["id"], plan_id)).fetchone()
+        if not row:
+            raise HTTPException(404, "No continuity review exists for this plan.")
+        if row["status"] != "awaiting_human_approval":
+            raise HTTPException(409, "The latest continuity review is not awaiting approval.")
+        report = json.loads(row["report_json"])
+        if report.get("flagged_comparisons", 0) and not data.acknowledge_flags:
+            raise HTTPException(409, "Acknowledge flagged comparisons after reviewing them.")
+        report["status"] = "approved"
+        report["approval_note"] = data.note
+        report["approved_at"] = time.time()
+        c.execute("UPDATE plan_continuity_reviews SET report_json=?,status='approved',updated_at=?,approved_by=?,approval_note=? WHERE id=? AND user_id=?",
+                  (json.dumps(report), time.time(), user["id"], data.note, row["id"], user["id"]))
+    return {"plan_id": plan_id, "review_id": row["id"], "status": "approved"}
+
+
 @router.post("/pipeline/plans/{plan_id}/assemble", status_code=202)
 def assemble_production_plan(plan_id: str, data: PlanAssemblyRequest, user=Depends(current_user)):
     jobs = _account_plan_jobs(plan_id, user["id"])
     if not jobs:
         raise HTTPException(404, "Production plan not found for this account.")
+    with db() as c:
+        approval = c.execute("SELECT status FROM plan_continuity_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                             (user["id"], plan_id)).fetchone()
+    if not approval or approval["status"] != "approved":
+        raise HTTPException(409, "A completed continuity scan and explicit human approval are required before film assembly.")
     try:
         with db() as c:
             saved_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='dialogue' ORDER BY created_at", (user["id"], plan_id)).fetchall()
