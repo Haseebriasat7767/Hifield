@@ -21,6 +21,9 @@ export default function FilmPipelineConsole({request,apiBase}){
   const [dialogueAnimation,setDialogueAnimation]=useState(null);
   const [dialogueActing,setDialogueActing]=useState(null);
   const [dialogueActingSummary,setDialogueActingSummary]=useState(null);
+  const [actingAssetId,setActingAssetId]=useState("");
+  const [actingStyle,setActingStyle]=useState("");
+  const [actingIntensity,setActingIntensity]=useState(0.7);
   const [dialogueApprovalNote,setDialogueApprovalNote]=useState("");
   const [ackUnsyncedDialogue,setAckUnsyncedDialogue]=useState(false);
   const [start,setStart]=useState(0);
@@ -83,16 +86,21 @@ export default function FilmPipelineConsole({request,apiBase}){
         const body={text:correctionText,character,voice,instructions:correctionInstructions,emotion:correctionEmotion,delivery:correctionDelivery};
         if(replaceDialogueId)body.replaces_asset_id=replaceDialogueId;
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/dialogue-corrections",{method:"POST",body:JSON.stringify(body)});
-        setDialogueCandidate(data.candidate);setDialogueAnimation(null);setDialogueApprovalNote("");setAckUnsyncedDialogue(false);
+        setDialogueCandidate(data.candidate);setActingAssetId(data.candidate.id);setDialogueAnimation(null);setDialogueApprovalNote("");setAckUnsyncedDialogue(false);
         setNotice("Corrected voice take generated. "+(data.lip_sync.status==="aligned"?"Audio word timing and facial keyframes created.":"Lip-sync alignment unavailable; manual sync review is required.")+" Original dialogue remains active until approval.");
       }else if(action==="generateDialogueActing"){
-        if(!dialogueCandidate)throw new Error("Generate a dialogue take first.");
-        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/dialogue-corrections/"+encodeURIComponent(dialogueCandidate.id)+"/acting",{method:"POST",body:JSON.stringify({emotion:dialogueCandidate.emotion||correctionEmotion,delivery:dialogueCandidate.delivery||correctionDelivery,fps:24})});
-        setDialogueActingSummary(data);setDialogueActing(null);
+        const assetId=actingAssetId||dialogueCandidate?.id;
+        if(!assetId)throw new Error("Load dialogue takes or generate a new take first.");
+        const body={fps:24,acting_intensity:Number(actingIntensity)};
+        if(dialogueCandidate?.id===assetId){body.emotion=dialogueCandidate.emotion||correctionEmotion;body.delivery=dialogueCandidate.delivery||correctionDelivery;}
+        if(actingStyle)body.performance_style=actingStyle;
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/dialogue-corrections/"+encodeURIComponent(assetId)+"/acting",{method:"POST",body:JSON.stringify(body)});
+        setDialogueActingSummary({...data,asset_id:assetId});setDialogueActing(null);
         setNotice("Unified audio-driven acting created: "+data.keyframe_count+" frames, "+data.facial_channels+" facial channels and "+data.body_gaze_channels+" body/gaze channels.");
       }else if(action==="loadDialogueActing"){
-        if(!dialogueCandidate)throw new Error("Generate a dialogue take first.");
-        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/dialogue-corrections/"+encodeURIComponent(dialogueCandidate.id)+"/acting");
+        const assetId=dialogueActingSummary?.asset_id||actingAssetId||dialogueCandidate?.id;
+        if(!assetId)throw new Error("Select a dialogue take first.");
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/dialogue-corrections/"+encodeURIComponent(assetId)+"/acting");
         setDialogueActing(data);setNotice("Unified acting timeline loaded. Review the face, gaze and body channels before Blender import.");
       }else if(action==="loadDialogueLipSync"){
         if(!dialogueCandidate)throw new Error("Generate a dialogue correction candidate first.");
@@ -302,7 +310,25 @@ export default function FilmPipelineConsole({request,apiBase}){
         <span>Delivery <b>{dialogueCandidate.delivery} · {dialogueCandidate.emotion}</b></span>
         <audio controls preload="metadata" style={{width:"100%"}} src={apiBase+dialogueCandidate.url}/>
         {dialogueCandidate.lip_sync?.status==="aligned"&&<button className="outline-button" disabled={busy} onClick={()=>run("loadDialogueLipSync")}>Load facial animation timeline</button>}
-        <div className="pcc-pipeline-actions"><button className="primary-button" disabled={busy} onClick={()=>run("generateDialogueActing")}>Generate full audio-driven acting</button>{dialogueActingSummary&&<button className="outline-button" disabled={busy} onClick={()=>run("loadDialogueActing")}>Load full acting timeline</button>}</div>
+        <label className="pcc-pipeline-label">DIALOGUE TAKE FOR ACTING
+          <select value={actingAssetId||dialogueCandidate?.id||""} onChange={e=>{setActingAssetId(e.target.value);setDialogueActingSummary(null);setDialogueActing(null);}}>
+            <option value="">Select a dialogue take</option>
+            {dialogueAssets.map(asset=><option key={asset.id} value={asset.id}>{asset.character||"Narrator"} · {asset.text?.slice(0,70)||asset.label} · {asset.id}</option>)}
+            {dialogueCandidate&&<option value={dialogueCandidate.id}>{dialogueCandidate.character||"Narrator"} · New candidate · {dialogueCandidate.id}</option>}
+          </select>
+        </label>
+        <div className="pcc-pipeline-grid">
+          <label className="pcc-pipeline-label">ACTING STYLE
+            <select value={actingStyle} onChange={e=>setActingStyle(e.target.value)}>
+              <option value="">Automatic from delivery</option>
+              {["conversational","confident","restrained","emphatic","storytelling"].map(value=><option key={value} value={value}>{value}</option>)}
+            </select>
+          </label>
+          <label className="pcc-pipeline-label">ACTING INTENSITY (0.25–1.5)
+            <input type="number" min="0.25" max="1.5" step="0.05" value={actingIntensity} onChange={e=>setActingIntensity(e.target.value)}/>
+          </label>
+        </div>
+        <div className="pcc-pipeline-actions"><button className="primary-button" disabled={busy||!(actingAssetId||dialogueCandidate?.id)} onClick={()=>run("generateDialogueActing")}>Generate full audio-driven acting</button>{dialogueActingSummary&&<button className="outline-button" disabled={busy} onClick={()=>run("loadDialogueActing")}>Load full acting timeline</button>}</div>
         {dialogueActingSummary&&<p className="story-note">Acting track {dialogueActingSummary.acting_id} · {dialogueActingSummary.keyframe_count} frames · {dialogueActingSummary.aligned_word_count} timed words · {dialogueActingSummary.facial_channels} facial channels · {dialogueActingSummary.body_gaze_channels} body/gaze channels · {dialogueActingSummary.performance_style} delivery direction.</p>}
         {dialogueActing&&<div className="pcc-status"><span>Unified acting <b>{dialogueActing.acting_id}</b></span><span>Duration <b>{dialogueActing.duration_seconds}s</b></span><span>Peak vocal energy <b>{dialogueActing.vocal_features?.peak_energy}</b></span><span>Mean pitch <b>{dialogueActing.vocal_features?.median_pitch_hz||"Unvoiced"} Hz</b></span><span>Body/gaze channels <b>{dialogueActing.channel_groups?.body_and_gaze?.join(", ")}</b></span><span>Facial channels <b>{dialogueActing.channel_groups?.facial?.join(", ")}</b></span><p className="story-note">Blender importer: engine/tools/hifield_blender_audio_acting.py · JSON endpoint: /api/v1/platform/pipeline/plans/{planId}/dialogue-corrections/{dialogueCandidate.id}/acting</p><p className="story-note">One shared transcription drives audio word timing, vocal energy, pitch, head movement, gaze and gesture intensity. Viseme shapes within words remain estimated.</p></div>}
         {dialogueAnimation&&<><p className="story-note">Audio timing: {dialogueAnimation.timing_method} · {dialogueAnimation.aligned_words.length} words · {dialogueAnimation.keyframe_count} frames at {dialogueAnimation.fps} fps.</p><p className="story-note">Timed words: {dialogueAnimation.aligned_words.slice(0,40).map(item=>item.word+" ("+item.start.toFixed(2)+"–"+item.end.toFixed(2)+"s)").join(" · ")}</p><p className="story-note">Animation endpoint: /api/v1/platform/pipeline/plans/{planId}/dialogue-corrections/{dialogueCandidate.id}/lip-sync</p></>}
