@@ -219,13 +219,22 @@ def job_status(job_id:str,user=Depends(current_user)):
     out=dict(row);out["payload"]=json.loads(out["payload"]);out["result"]=json.loads(out["result"]) if out["result"] else None
     return out
 
+@router.get("/workers/queue")
+def worker_queue_status(user=Depends(current_user)):
+    with db() as c:
+        rows = c.execute(
+            "SELECT kind,status,COUNT(*) AS count FROM jobs WHERE user_id=? GROUP BY kind,status ORDER BY kind,status",
+            (user["id"],),
+        ).fetchall()
+    return {"jobs": [dict(row) for row in rows], "worker_kind": "orchestrator_shot", "note": "Queue counts are scoped to the authenticated account. Shot jobs are executed by the dedicated local Hifield worker."}
+
 @router.post("/workers/claim")
 def claim_job(x_hifield_worker_secret:str|None=Header(default=None)):
     if not WORKER_SECRET or not hmac.compare_digest(x_hifield_worker_secret or "",WORKER_SECRET):raise HTTPException(403,"Worker authentication failed.")
     now=time.time()
     with db() as c:
         c.execute("UPDATE jobs SET status='queued',lease_until=NULL,updated_at=? WHERE status='running' AND lease_until<?",(now,now))
-        row=c.execute("SELECT * FROM jobs WHERE status='queued' ORDER BY created_at LIMIT 1").fetchone()
+        row=c.execute("SELECT * FROM jobs WHERE status='queued' AND kind!='orchestrator_shot' ORDER BY created_at LIMIT 1").fetchone()
         if not row:return {"job":None}
         c.execute("UPDATE jobs SET status='running',attempts=attempts+1,lease_until=?,updated_at=? WHERE id=?",(now+300,now,row["id"]))
         return {"job":{"id":row["id"],"user_id":row["user_id"],"kind":row["kind"],"payload":json.loads(row["payload"]),"lease_until":now+300}}
