@@ -231,7 +231,7 @@ def security_posture(user=Depends(current_user)):
         "password_hashing": "scrypt",
         "signed_access_tokens": "HMAC with configured secret; 24-hour lifetime",
         "account_scoped_platform_jobs": "implemented for platform job endpoints",
-        "tenant_isolation_all_legacy_routes": "partial; project APIs check ownership, remaining media/render ownership audit required",
+        "tenant_isolation_all_legacy_routes": "partial; project and render jobs check ownership, remaining media and platform-resource audit required",
         "api_authentication": "required on API routes except registration, login, public plan catalog and signed/internal callbacks",
         "rate_limiting": "per-process in-memory limits; shared distributed limiter required",
         "security_response_headers": "baseline headers enabled",
@@ -243,7 +243,7 @@ def security_posture(user=Depends(current_user)):
         "backup_restore_drills": "deployment_required",
         "observability_and_alerting": "deployment_required"
     }, "public_launch_allowed": False,
-    "blockers": ["complete tenant ownership for media objects, render jobs, and every project-linked platform resource",
+    "blockers": ["complete tenant ownership for every media object and project-linked platform resource",
                  "replace per-process rate limits with a shared gateway/Redis limiter; add MFA, recovery and token rotation/revocation",
                  "deploy managed secrets, private object storage and malware scanning",
                  "use a distributed queue, monitoring, backups and tested recovery",
