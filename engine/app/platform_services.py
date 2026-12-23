@@ -1522,6 +1522,8 @@ def create_plan_dialogue_acting(plan_id: str, candidate_id: str, data: ActingPer
             "character_name": acting["character_name"], "duration_seconds": acting["duration_seconds"],
             "fps": acting["fps"], "keyframe_count": acting["keyframe_count"],
             "aligned_word_count": len(acting["aligned_words"]),
+            "phoneme_count": acting.get("phoneme_timeline", {}).get("phoneme_count", 0),
+            "phoneme_method": acting.get("phoneme_timeline", {}).get("method", "unavailable"),
             "facial_channels": len(acting["channel_groups"]["facial"]),
             "body_gaze_channels": len(acting["channel_groups"]["body_and_gaze"]),
             "vocal_features": acting["vocal_features"], "performance_style": acting["performance_style"],
