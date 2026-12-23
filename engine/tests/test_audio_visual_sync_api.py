@@ -1,0 +1,53 @@
+import json
+import sqlite3
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi import HTTPException
+from app import platform_services as services
+
+
+class AudioVisualSyncApiTests(unittest.TestCase):
+    def test_review_requires_acknowledged_human_approval_and_becomes_stale(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "platform.sqlite3"
+            with patch.object(services, "DB", database):
+                services.init_platform()
+                now = time.time()
+                payload = {"plan_id": "plan-1", "shot": {"shot_id": "shot-1", "duration_seconds": 4},
+                           "assembly_sequence": [{"shot_id": "shot-1"}]}
+                result = {"shot_id": "shot-1", "video_url": "/media/shot.mp4", "duration_seconds": 4}
+                with services.db() as conn:
+                    conn.execute(
+                        "INSERT INTO jobs(id,user_id,kind,payload,status,attempts,created_at,updated_at,lease_until,result,error) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                        ("job-1", "user-1", "orchestrator_shot", json.dumps(payload), "succeeded", 1, now, now, None, json.dumps(result), None),
+                    )
+                    asset = {"id": "dialogue-1", "url": "/media/dialogue.mp3", "character": "Maya", "start": 1, "duration": 2}
+                    conn.execute("INSERT INTO plan_audio_assets(id,user_id,plan_id,kind,asset_json,created_at) VALUES(?,?,?,?,?,?)",
+                                 ("dialogue-1", "user-1", "plan-1", "dialogue", json.dumps(asset), now))
+                    acting = {"acting_id": "acting-1", "dialogue_asset_id": "dialogue-1", "duration_seconds": 2, "keyframe_count": 48, "aligned_words": [], "phoneme_timeline": {"phoneme_count": 8}}
+                    conn.execute("INSERT INTO plan_dialogue_acting(id,user_id,plan_id,acting_json,created_at) VALUES(?,?,?,?,?)",
+                                 ("acting-1", "user-1", "plan-1", json.dumps(acting), now))
+                user = {"id": "user-1"}
+                report = services.create_audio_visual_sync_review("plan-1", services.AudioVisualSyncRequest(), user)
+                self.assertEqual(report["review_status"], "awaiting_human_approval")
+                with self.assertRaises(HTTPException) as error:
+                    services.approve_audio_visual_sync_review("plan-1", services.AudioVisualSyncApproval(note="Reviewed the report"), user)
+                self.assertEqual(error.exception.status_code, 409)
+                approved = services.approve_audio_visual_sync_review(
+                    "plan-1", services.AudioVisualSyncApproval(note="Reviewed the report", acknowledge_flags=True), user
+                )
+                self.assertEqual(approved["status"], "approved")
+                with services.db() as conn:
+                    asset["start"] = 1.5
+                    conn.execute("UPDATE plan_audio_assets SET asset_json=? WHERE id='dialogue-1'", (json.dumps(asset),))
+                saved = services.get_audio_visual_sync_review("plan-1", user)
+                self.assertTrue(saved["stale"])
+                self.assertEqual(saved["review_status"], "stale")
+
+
+if __name__ == "__main__":
+    unittest.main()
