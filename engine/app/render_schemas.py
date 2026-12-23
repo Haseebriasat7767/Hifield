@@ -15,6 +15,11 @@ class RenderClip(BaseModel):
     volume: float = Field(default=100, ge=0, le=150)
     audio_role: Literal["dialogue", "music", "sfx", "ambience"] = "dialogue"
     dialogue_ducking: bool = False
+    color_brightness: float = Field(default=0, ge=-0.2, le=0.2)
+    color_contrast: float = Field(default=1, ge=0.5, le=2)
+    color_saturation: float = Field(default=1, ge=0, le=2)
+    color_gamma: float = Field(default=1, ge=0.5, le=2)
+    sharpen: float = Field(default=0, ge=0, le=1)
     subtitle: str = Field(default="", max_length=2000)
     transition: Literal["cut", "cross-dissolve", "fade-through-black", "dip-to-white"] = "cut"
     fadeIn: float = Field(default=0, ge=0, le=30)
