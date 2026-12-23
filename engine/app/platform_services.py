@@ -39,6 +39,8 @@ def init_platform():
         CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status,created_at);
         CREATE TABLE IF NOT EXISTS plan_audio_assets(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,kind TEXT NOT NULL,asset_json TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_plan_audio ON plan_audio_assets(user_id,plan_id,kind);
+        CREATE TABLE IF NOT EXISTS plan_dialogue_animations(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,animation_json TEXT NOT NULL,created_at REAL NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_plan_dialogue_animations ON plan_dialogue_animations(user_id,plan_id,created_at);
         CREATE TABLE IF NOT EXISTS plan_identity_refs(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,profile_json TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_plan_identity_refs ON plan_identity_refs(user_id,plan_id);
         CREATE TABLE IF NOT EXISTS plan_continuity_reviews(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL,updated_at REAL NOT NULL,approved_by TEXT,approval_note TEXT);
@@ -141,6 +143,22 @@ class DialogueLine(BaseModel):
 
 class DialogueBatchRequest(BaseModel):
     lines: list[DialogueLine] = Field(min_length=1, max_length=40)
+
+class DialogueCorrectionRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+    character: str = Field(default="Narrator", min_length=1, max_length=120)
+    voice: str = Field(default="alloy", min_length=1, max_length=80)
+    instructions: str = Field(default="Natural cinematic dialogue delivery.", max_length=1000)
+    emotion: Literal["neutral", "happy", "sad", "angry", "fearful", "surprised"] = "neutral"
+    delivery: Literal["whisper", "natural", "restrained", "projected", "shout", "singing", "urgent"] = "natural"
+    start: float | None = Field(default=None, ge=0, le=36000)
+    replaces_asset_id: str | None = Field(default=None, max_length=100)
+
+
+class DialogueCorrectionApproval(BaseModel):
+    note: str = Field(min_length=8, max_length=1000)
+    acknowledge_unsynced: bool = False
+
 
 class ScriptFilmVerificationRequest(BaseModel):
     screenplay_text: str = Field(default="", max_length=40000)
@@ -1376,6 +1394,139 @@ def generate_plan_dialogue(plan_id: str, data: DialogueBatchRequest, user=Depend
     return {
         "plan_id": plan_id, "generated": len(generated), "assets": generated,
         "note": "Speech is generated from the dialogue text supplied in this request. Timing uses measured MP3 duration when FFprobe is available, otherwise an estimate; review sync and lip movement.",
+    }
+
+
+
+@router.post("/pipeline/plans/{plan_id}/dialogue-corrections", status_code=201)
+def create_plan_dialogue_correction(plan_id: str, data: DialogueCorrectionRequest, user=Depends(current_user)):
+    """Generate a replacement voice take and audio-timed facial performance without mutating the active take."""
+    if not _account_plan_jobs(plan_id, user["id"]):
+        raise HTTPException(404, "Production plan not found for this account.")
+    original = None
+    if data.replaces_asset_id:
+        with db() as c:
+            row = c.execute(
+                "SELECT asset_json FROM plan_audio_assets WHERE id=? AND user_id=? AND plan_id=? AND kind='dialogue'",
+                (data.replaces_asset_id, user["id"], plan_id),
+            ).fetchone()
+        if not row:
+            raise HTTPException(404, "The dialogue take to replace was not found or is no longer active.")
+        original = json.loads(row["asset_json"])
+        if original.get("character") and original["character"].casefold() != data.character.casefold():
+            raise HTTPException(409, "The replacement character must match the original dialogue take.")
+    from .audio import generate_speech, AudioProviderError
+    from .providers import EngineConfigurationError
+    from .dialogue_correction import build_delivery_instructions, build_candidate_asset
+    from .audio_alignment import build_audio_aligned_animation, AudioAlignmentError
+    try:
+        instructions = build_delivery_instructions(data.instructions, data.emotion, data.delivery)
+        generated = generate_speech(data.text, data.voice, instructions, user["id"])
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except EngineConfigurationError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except AudioProviderError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    alignment = None
+    alignment_error = None
+    try:
+        alignment = build_audio_aligned_animation(
+            plan_id, data.character, generated["url"], fps=24,
+            emotion=data.emotion, delivery=data.delivery,
+        )
+    except (AudioAlignmentError, FileNotFoundError, ValueError) as exc:
+        alignment_error = str(exc)[:600]
+    measured_duration = (
+        alignment.get("duration_seconds") if alignment else generated.get("duration_seconds")
+    ) or (original or {}).get("duration") or max(0.8, len(data.text.split()) / 2.5)
+    lip_sync = {
+        "status": "aligned" if alignment else "unavailable",
+        "animation_id": alignment.get("animation_id") if alignment else None,
+        "duration_seconds": measured_duration,
+        "fps": alignment.get("fps") if alignment else 24,
+        "keyframe_count": alignment.get("keyframe_count", 0) if alignment else 0,
+        "aligned_word_count": len(alignment.get("aligned_words", [])) if alignment else 0,
+        "timing_method": alignment.get("timing_method") if alignment else None,
+        "error": alignment_error,
+    }
+    candidate = build_candidate_asset(
+        generated, character=data.character, text=data.text, voice=data.voice,
+        start=data.start if data.start is not None else (original or {}).get("start", 0),
+        duration=measured_duration, replaces_asset_id=data.replaces_asset_id,
+        emotion=data.emotion, delivery=data.delivery, lip_sync=lip_sync,
+    )
+    with db() as c:
+        c.execute(
+            "INSERT INTO plan_audio_assets(id,user_id,plan_id,kind,asset_json,created_at) VALUES(?,?,?,?,?,?)",
+            (candidate["id"], user["id"], plan_id, "dialogue_candidate", json.dumps(candidate), time.time()),
+        )
+        if alignment:
+            c.execute(
+                "INSERT INTO plan_dialogue_animations(id,user_id,plan_id,animation_json,created_at) VALUES(?,?,?,?,?)",
+                (candidate["id"], user["id"], plan_id, json.dumps(alignment), time.time()),
+            )
+    return {
+        "plan_id": plan_id, "candidate": candidate,
+        "lip_sync": lip_sync,
+        "original_take_retained": bool(original),
+        "approval_required": True,
+        "note": "The new voice take is saved as a pending candidate. The active dialogue is unchanged until explicit approval. Word boundaries are audio-timed; intra-word visemes remain estimated.",
+    }
+
+
+@router.get("/pipeline/plans/{plan_id}/dialogue-corrections/{candidate_id}/lip-sync")
+def get_plan_dialogue_lip_sync(plan_id: str, candidate_id: str, user=Depends(current_user)):
+    if not _account_plan_jobs(plan_id, user["id"]):
+        raise HTTPException(404, "Production plan not found for this account.")
+    with db() as c:
+        row = c.execute(
+            "SELECT animation_json FROM plan_dialogue_animations WHERE id=? AND user_id=? AND plan_id=?",
+            (candidate_id, user["id"], plan_id),
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, "No audio-aligned facial animation is available for this take.")
+    return json.loads(row["animation_json"])
+
+
+@router.post("/pipeline/plans/{plan_id}/dialogue-corrections/{candidate_id}/approve")
+def approve_plan_dialogue_correction(plan_id: str, candidate_id: str,
+                                     data: DialogueCorrectionApproval, user=Depends(current_user)):
+    if not _account_plan_jobs(plan_id, user["id"]):
+        raise HTTPException(404, "Production plan not found for this account.")
+    with db() as c:
+        candidate_row = c.execute(
+            "SELECT asset_json FROM plan_audio_assets WHERE id=? AND user_id=? AND plan_id=? AND kind='dialogue_candidate'",
+            (candidate_id, user["id"], plan_id),
+        ).fetchone()
+        if not candidate_row:
+            raise HTTPException(404, "Pending dialogue correction candidate was not found.")
+        candidate = json.loads(candidate_row["asset_json"])
+        if candidate.get("lip_sync", {}).get("status") != "aligned" and not data.acknowledge_unsynced:
+            raise HTTPException(409, "Lip-sync alignment is unavailable. Review the audio manually and explicitly acknowledge the unsynced take.")
+        old_id = candidate.get("replaces_asset_id")
+        if old_id:
+            old_row = c.execute(
+                "SELECT id FROM plan_audio_assets WHERE id=? AND user_id=? AND plan_id=? AND kind='dialogue'",
+                (old_id, user["id"], plan_id),
+            ).fetchone()
+            if not old_row:
+                raise HTTPException(409, "The original dialogue take is no longer active; refresh assets before approval.")
+            c.execute(
+                "UPDATE plan_audio_assets SET kind='dialogue_backup' WHERE id=? AND user_id=? AND plan_id=? AND kind='dialogue'",
+                (old_id, user["id"], plan_id),
+            )
+        candidate["status"] = "approved"
+        candidate["approval_note"] = data.note
+        candidate["approved_at"] = time.time()
+        c.execute(
+            "UPDATE plan_audio_assets SET kind='dialogue',asset_json=? WHERE id=? AND user_id=? AND plan_id=? AND kind='dialogue_candidate'",
+            (json.dumps(candidate), candidate_id, user["id"], plan_id),
+        )
+    return {
+        "plan_id": plan_id, "asset": candidate, "status": "approved",
+        "original_backup_id": old_id,
+        "note": "Approved dialogue is now active for the next film assembly. The original take remains stored as a backup. Reassemble the film to use the new voice take.",
     }
 
 
