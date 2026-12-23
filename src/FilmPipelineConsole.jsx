@@ -25,6 +25,7 @@ export default function FilmPipelineConsole({request,apiBase}){
   const [qualityReview,setQualityReview]=useState(null);
   const [directorReview,setDirectorReview]=useState(null);
   const [directorApprovalNote,setDirectorApprovalNote]=useState("");
+  const [directorCuts,setDirectorCuts]=useState([]);
   const [repairTasks,setRepairTasks]=useState([]);
   const [repairApprovalNote,setRepairApprovalNote]=useState("");
   const [ackRepairFlags,setAckRepairFlags]=useState(false);
@@ -93,6 +94,23 @@ export default function FilmPipelineConsole({request,apiBase}){
       }else if(action==="approveDirector"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/director-review/approve",{method:"POST",body:JSON.stringify({note:directorApprovalNote})});
         setDirectorReview({...directorReview,status:data.status});setDirectorApprovalNote("");setNotice("Director review approved. Export is unlocked if the other release gates are current.");
+      }else if(action==="createCuts"){
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/director-cuts",{method:"POST",body:JSON.stringify({title:filmTitle})});
+        setDirectorCuts(data.versions||[]);setNotice("Three editable director-cut versions created. Render any version to preview it.");
+      }else if(action==="loadCuts"){
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/director-cuts");
+        setDirectorCuts(data.versions||[]);setNotice("Saved director-cut versions loaded.");
+      }else if(action==="renderCut"){
+        const version=actionCue;
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/director-cuts/"+encodeURIComponent(version.version_id)+"/render",{method:"POST"});
+        setDirectorCuts(items=>items.map(item=>item.version_id===version.version_id?{...item,render:data.render,render_status_endpoint:data.render_status_endpoint}:item));
+        setNotice(version.name+" preview render queued.");
+      }else if(action==="checkCutRender"){
+        const version=actionCue;
+        if(!version.render?.job_id)throw new Error("Render this cut first.");
+        const data=await request("/pipeline/renders/"+encodeURIComponent(version.render.job_id));
+        setDirectorCuts(items=>items.map(item=>item.version_id===version.version_id?{...item,render:data}:item));
+        setNotice(data.status==="succeeded"?"Director-cut preview is ready.":("Render status: "+data.status));
       }else if(action==="prepareRepairs"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/repair-tasks",{method:"POST"});
         setRepairTasks(data.tasks||[]);setNotice(data.tasks_created+" repair briefs prepared. No generation credits were used.");
@@ -190,6 +208,19 @@ export default function FilmPipelineConsole({request,apiBase}){
         {directorReview.limitations?.map((item,i)=><p className="story-note" key={"director-limit-"+i}>{item}</p>)}
         {directorReview.status==="awaiting_human_approval"&&<><label className="pcc-pipeline-label">DIRECTOR REVIEW NOTE<input value={directorApprovalNote} onChange={e=>setDirectorApprovalNote(e.target.value)} placeholder="Confirm you reviewed the cut and revision priorities (minimum 8 characters)"/></label><button className="primary-button" disabled={busy||directorApprovalNote.trim().length<8} onClick={()=>run("approveDirector")}>Approve director review for export</button></>}
       </>}
+    </div>
+    <div className="panel pcc-panel">
+      <div className="eyebrow">DIRECTOR'S CUT WORKBENCH</div><h3>Compare alternative edits</h3>
+      <p className="story-note">Create three separate editable EDL versions from the approved source: the unchanged master, a tighter pacing cut based on flagged overlong shots, and a cinematic transition cut with restrained dissolves at scene changes. Your approved master and source shots remain untouched.</p>
+      <div className="pcc-pipeline-actions"><button className="primary-button" disabled={busy||!directorReview||directorReview.status!=="approved"} onClick={()=>run("createCuts")}>Create alternative cuts</button><button className="outline-button" disabled={busy} onClick={()=>run("loadCuts")}>Load saved cuts</button></div>
+      {directorCuts.map(version=><div className="pcc-status" key={version.version_id}>
+        <span><b>{version.name}</b> · {version.duration_seconds}s {version.stale?<b> · STALE SOURCE</b>:null}</span>
+        <p className="story-note">{version.description}</p>
+        <p className="story-note">Changes: {version.changes?.length||0} · {version.changes?.map(change=>change.shot_id+(change.to_seconds?" ("+change.from_seconds+"s → "+change.to_seconds+"s)": " ("+change.transition+")")).join(", ")||"No changes"}</p>
+        <div className="pcc-pipeline-actions"><button className="outline-button" disabled={busy||version.stale} onClick={()=>run("renderCut",version)}>Render preview</button>{version.render?.job_id&&<button className="outline-button" disabled={busy} onClick={()=>run("checkCutRender",version)}>Refresh preview status</button>}</div>
+        {version.render&&<p className="story-note">Preview status: {version.render.status} · {version.render.message||""}</p>}
+        {version.render?.output_url&&<video controls preload="metadata" style={{width:"100%",maxHeight:360,borderRadius:12,background:"#08090c"}} src={apiBase+version.render.output_url}/>}
+      </div>)}
     </div>
     <div className="panel pcc-panel">
       <div className="eyebrow">AUTONOMOUS SHOT REPAIR & REPLACEMENT</div><h3>Generate, evaluate and approve a repair</h3>
