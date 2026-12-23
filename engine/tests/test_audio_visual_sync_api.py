@@ -49,5 +49,41 @@ class AudioVisualSyncApiTests(unittest.TestCase):
                 self.assertEqual(saved["review_status"], "stale")
 
 
+    def test_correction_plan_requires_current_sync_review_and_does_not_mutate_assets(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "platform.sqlite3"
+            with patch.object(services, "DB", database):
+                services.init_platform()
+                now = time.time()
+                payload = {"plan_id": "plan-2", "shot": {"shot_id": "shot-1", "duration_seconds": 4},
+                           "assembly_sequence": [{"shot_id": "shot-1"}]}
+                result = {"shot_id": "shot-1", "video_url": "/media/shot.mp4", "duration_seconds": 4}
+                asset = {"id": "dialogue-1", "url": "/media/dialogue.mp3", "character": "Maya", "start": 3, "duration": 2}
+                with services.db() as conn:
+                    conn.execute(
+                        "INSERT INTO jobs(id,user_id,kind,payload,status,attempts,created_at,updated_at,lease_until,result,error) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                        ("job-2", "user-2", "orchestrator_shot", json.dumps(payload), "succeeded", 1, now, now, None, json.dumps(result), None),
+                    )
+                    conn.execute("INSERT INTO plan_audio_assets(id,user_id,plan_id,kind,asset_json,created_at) VALUES(?,?,?,?,?,?)",
+                                 ("dialogue-1", "user-2", "plan-2", "dialogue", json.dumps(asset), now))
+                user = {"id": "user-2"}
+                with self.assertRaises(HTTPException):
+                    services.create_audio_visual_correction_plan("plan-2", user)
+                services.create_audio_visual_sync_review("plan-2", services.AudioVisualSyncRequest(), user)
+                plan = services.create_audio_visual_correction_plan("plan-2", user)
+                self.assertGreaterEqual(plan["action_count"], 1)
+                self.assertEqual(plan["source_review_status"], "awaiting_human_approval")
+                self.assertTrue(all(not item["automatically_applied"] for item in plan["actions"]))
+                with services.db() as conn:
+                    saved = json.loads(conn.execute("SELECT asset_json FROM plan_audio_assets WHERE id='dialogue-1'").fetchone()[0])
+                self.assertEqual(saved["start"], 3)
+                with services.db() as conn:
+                    asset["start"] = 0
+                    conn.execute("UPDATE plan_audio_assets SET asset_json=? WHERE id='dialogue-1'", (json.dumps(asset),))
+                with self.assertRaises(HTTPException) as error:
+                    services.create_audio_visual_correction_plan("plan-2", user)
+                self.assertEqual(error.exception.status_code, 409)
+
+
 if __name__ == "__main__":
     unittest.main()
