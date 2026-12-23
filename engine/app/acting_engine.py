@@ -8,6 +8,7 @@ from .phoneme_alignment import build_phoneme_timeline
 from .facial_performance import build_facial_performance_track
 from .facial_reconstruction import reconstruct_facial_performance
 from .facial_acting_intelligence import direct_facial_acting
+from .full_body_acting import direct_full_body_acting
 
 DELIVERY_PROFILE = {
     "whisper": ("restrained", 0.5),
@@ -135,10 +136,13 @@ def build_audio_driven_acting(project_id: str, character_name: str, audio_url: s
     facial_reconstruction = reconstruct_facial_performance(result, character_profile=character_profile)
     result["facial_reconstruction"] = facial_reconstruction
     advanced_facial = direct_facial_acting(facial_reconstruction, emotion_beats, character_profile)
+    advanced_body = direct_full_body_acting(advanced_facial, emotion_beats, character_profile)
     result["facial_acting_intelligence"] = advanced_facial
-    result["keyframes"] = advanced_facial["keyframes"]
-    result["keyframe_count"] = facial_reconstruction["keyframe_count"]
+    result["full_body_acting_intelligence"] = advanced_body
+    result["keyframes"] = advanced_body["keyframes"]
+    result["keyframe_count"] = advanced_body["keyframe_count"]
     result["channel_groups"]["facial"] = advanced_facial["channel_groups"]["facial"]
+    result["channel_groups"]["body_and_gaze"] = advanced_body["channel_groups"]["body_and_gaze"]
     result["facial_reconstruction_summary"] = {
         "format": facial_reconstruction["format"],
         "channels_generated": facial_reconstruction["quality"]["channels_generated"],
@@ -146,5 +150,6 @@ def build_audio_driven_acting(project_id: str, character_name: str, audio_url: s
         "emotion_beats_used": facial_reconstruction["emotion_beats_used"],
         "coarticulation_transition_seconds": facial_reconstruction["quality"]["coarticulation_transition_seconds"],
         "advanced_facial_acting": advanced_facial["summary"],
+        "full_body_acting": advanced_body["summary"],
     }
     return result
