@@ -10,7 +10,14 @@ class PlatformFoundationTests(unittest.TestCase):
     def test_pricing_defaults_to_zero_without_rate(self):
         cost,rate=estimate_cost("test","missing-model",12,"tokens"); self.assertEqual((cost,rate),(0,0))
     def test_route_shape_is_provider_independent(self):
-        route=choose_route("unit-test-task"); self.assertIn("primary",route); self.assertIn("fallbacks",route)
+        import os
+        previous=os.environ.get("HIFIELD_MODEL_ROUTES")
+        try:
+            os.environ["HIFIELD_MODEL_ROUTES"] = '{"unit-test-task":{"candidates":[{"provider":"openai_compatible","model":"test-model"}]}}'
+            route=choose_route("unit-test-task"); self.assertIn("primary",route); self.assertIn("fallbacks",route)
+        finally:
+            if previous is None: os.environ.pop("HIFIELD_MODEL_ROUTES",None)
+            else: os.environ["HIFIELD_MODEL_ROUTES"]=previous
     def test_image_route_filters_unsupported_adapters_and_deduplicates(self):
         import os
         previous=os.environ.get("HIFIELD_MODEL_ROUTES")
