@@ -15,6 +15,7 @@ from .final_cut_director import build_final_cut_report
 from .semantic_film_understanding import build_film_semantic_report
 from .story_intelligence import build_story_intelligence_report
 from .script_film_verification import build_script_verification_report
+from .character_reconstruction import build_reconstruction_brief, reconstruction_capabilities
 from .render import submit_render, get_render_status, RenderError
 from .quality_supervisor import inspect_plan_quality, _source_manifest, QualityReviewError
 from .repair_intelligence import build_repair_tasks, build_script_repair_tasks
@@ -57,6 +58,7 @@ def init_platform():
         CREATE TABLE IF NOT EXISTS plan_story_intelligence(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,source_manifest TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_plan_story_intelligence ON plan_story_intelligence(user_id,plan_id,created_at);
         CREATE TABLE IF NOT EXISTS plan_script_verifications(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,source_manifest TEXT NOT NULL,created_at REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS character_reconstruction_briefs(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,report_json TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_plan_script_verifications ON plan_script_verifications(user_id,plan_id,created_at);
         CREATE INDEX IF NOT EXISTS idx_plan_repair_tasks ON plan_repair_tasks(user_id,plan_id,created_at);
         """)
@@ -168,6 +170,14 @@ class ActingPerformanceRequest(BaseModel):
     performance_style: Literal["conversational", "confident", "restrained", "emphatic", "storytelling"] | None = None
     acting_intensity: float | None = Field(default=None, ge=0.25, le=1.5)
 
+
+
+class CharacterReconstructionRequest(BaseModel):
+    character_name: str = Field(min_length=1, max_length=120)
+    references: list[dict] = Field(min_length=1, max_length=12)
+    identity_profile: dict = Field(default_factory=dict)
+    target: Literal["rigged_glb", "blend", "static_glb"] = "rigged_glb"
+    style: Literal["cinematic_stylized", "realistic", "toon", "photorealistic"] = "cinematic_stylized"
 
 
 class ScriptFilmVerificationRequest(BaseModel):
@@ -1657,3 +1667,33 @@ def account_render_status(render_job_id: str, user=Depends(current_user)):
 # Keep generative audio routes separate from speech synthesis and provider routing.
 from .audio_platform import router as audio_generation_router
 router.include_router(audio_generation_router)
+
+
+@router.post("/characters/reconstruction/brief", status_code=201)
+def create_character_reconstruction_brief(data: CharacterReconstructionRequest, user=Depends(current_user)):
+    """Create a reference-grounded 3D reconstruction brief; does not generate a mesh."""
+    try:
+        report = build_reconstruction_brief(
+            data.character_name, data.references, data.identity_profile,
+            target=data.target, style=data.style,
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    report["brief_id"] = uuid.uuid4().hex
+    report["capabilities"] = reconstruction_capabilities()
+    with db() as c:
+        c.execute(
+            "INSERT INTO character_reconstruction_briefs(id,user_id,report_json,created_at) VALUES(?,?,?,?)",
+            (report["brief_id"], user["id"], json.dumps(report), time.time()),
+        )
+    return report
+
+
+@router.get("/characters/reconstruction/briefs")
+def list_character_reconstruction_briefs(user=Depends(current_user)):
+    with db() as c:
+        rows = c.execute(
+            "SELECT report_json FROM character_reconstruction_briefs WHERE user_id=? ORDER BY created_at DESC LIMIT 50",
+            (user["id"],),
+        ).fetchall()
+    return {"briefs": [json.loads(row["report_json"]) for row in rows]}
