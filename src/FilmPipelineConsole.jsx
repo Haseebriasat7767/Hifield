@@ -28,6 +28,7 @@ export default function FilmPipelineConsole({request,apiBase}){
   const [directorCuts,setDirectorCuts]=useState([]);
   const [finalCutReport,setFinalCutReport]=useState(null);
   const [semanticReview,setSemanticReview]=useState(null);
+  const [storyIntelligence,setStoryIntelligence]=useState(null);
   const [repairTasks,setRepairTasks]=useState([]);
   const [repairApprovalNote,setRepairApprovalNote]=useState("");
   const [ackRepairFlags,setAckRepairFlags]=useState(false);
@@ -102,6 +103,12 @@ export default function FilmPipelineConsole({request,apiBase}){
       }else if(action==="loadSemanticReview"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/semantic-review");
         setSemanticReview(data);setNotice("Saved cinematic intelligence report loaded.");
+      }else if(action==="storyIntelligence"){
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/story-intelligence",{method:"POST"});
+        setStoryIntelligence(data);setNotice("Film-level story-flow audit completed. Review the beat map and editorial questions.");
+      }else if(action==="loadStoryIntelligence"){
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/story-intelligence");
+        setStoryIntelligence(data);setNotice("Saved story intelligence report loaded.");
       }else if(action==="finalCut"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/final-cut-review",{method:"POST"});
         setFinalCutReport(data);setNotice("Dialogue-aware final-cut recommendations are ready. Review them before changing the timeline.");
@@ -256,6 +263,19 @@ export default function FilmPipelineConsole({request,apiBase}){
         </div>)}
         {semanticReview.limitations?.map((x,i)=><p className="story-note" key={"semantic-limit-"+i}>{x}</p>)}
       </>}
+    <div className="panel pcc-panel">
+      <div className="eyebrow">FILM-LEVEL STORY INTELLIGENCE</div><h3>Story flow & narrative beat map</h3>
+      <p className="story-note">Combine the director's shot sequence with cinematic visual evidence to map scene progression, likely beat functions, dialogue coverage and potential story-flow gaps. Findings are editorial questions, not automatic script diagnoses.</p>
+      <div className="pcc-pipeline-actions"><button className="primary-button" disabled={busy||!planId.trim()} onClick={()=>run("storyIntelligence")}>Analyze story flow</button><button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("loadStoryIntelligence")}>Load story report</button></div>
+      {storyIntelligence&&<>
+        <p className="story-note">Status: {storyIntelligence.status} · {storyIntelligence.shots_reviewed} shots · {storyIntelligence.scenes_reviewed} scenes · {storyIntelligence.film_runtime_seconds}s · {storyIntelligence.beat_transitions} beat transitions</p>
+        <p className="story-note">{storyIntelligence.summary}</p>
+        <div className="pcc-status"><b>NARRATIVE BEAT COUNTS</b>{Object.entries(storyIntelligence.beat_counts||{}).map(([name,count])=><p className="story-note" key={name}>{name.replaceAll("_"," ")}: {count}</p>)}</div>
+        <div className="pcc-status"><b>SCENE FLOW</b>{storyIntelligence.scene_flow?.map(scene=><div key={scene.scene_id}><p className="story-note"><b>{scene.order+1}. {scene.scene_id}</b> · {scene.duration_seconds}s · {scene.shot_ids.length} shots · {scene.distinct_beat_count} beat types</p><p className="story-note">Beats: {scene.beat_sequence.join(" → ")}</p><p className="story-note">Visual tone: {scene.visual_tone_sequence.join(" → ")||"No visual tone evidence"}</p><p className="story-note">{scene.editorial_question}</p></div>)}</div>
+        <div className="pcc-status"><b>STORY-FLOW REVIEW QUESTIONS</b>{storyIntelligence.findings?.length?storyIntelligence.findings.map((item,i)=><div key={item.code+"-"+i}><p className="story-note"><b>{item.severity.toUpperCase()} · {item.title}</b></p><p className="story-note">{item.detail}</p><p className="story-note">Recommendation: {item.recommendation}</p><p className="story-note">Affected scenes: {(item.scene_ids||[]).join(", ")||"Film-wide"} · shots: {(item.shot_ids||[]).join(", ")||"—"}</p></div>):<p className="story-note">No heuristic story-flow concerns were raised. Human review is still recommended.</p>}</div>
+        {storyIntelligence.limitations?.map((item,i)=><p className="story-note" key={"story-limit-"+i}>{item}</p>)}
+      </>}
+    </div>
       <div className="eyebrow">AI DIRECTOR · FINAL CUT</div><h3>Dialogue-aware editorial decisions</h3>
       <p className="story-note">Analyze scene beats, shot pacing and saved dialogue timing. Hifield proposes holds, trims or extensions but never changes the approved edit automatically.</p>
       <button className="primary-button" disabled={busy||!planId.trim()} onClick={()=>run("finalCut")}>Analyze final cut</button>
