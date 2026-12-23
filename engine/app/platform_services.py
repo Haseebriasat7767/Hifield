@@ -16,6 +16,7 @@ from .semantic_film_understanding import build_film_semantic_report
 from .story_intelligence import build_story_intelligence_report
 from .script_film_verification import build_script_verification_report
 from .character_reconstruction import build_reconstruction_brief, reconstruction_capabilities
+from .meshy_adapter import submit_image_to_3d, get_image_to_3d_task, download_generated_glb, MeshyError
 from .render import submit_render, get_render_status, RenderError
 from .quality_supervisor import inspect_plan_quality, _source_manifest, QualityReviewError
 from .repair_intelligence import build_repair_tasks, build_script_repair_tasks
@@ -59,6 +60,8 @@ def init_platform():
         CREATE INDEX IF NOT EXISTS idx_plan_story_intelligence ON plan_story_intelligence(user_id,plan_id,created_at);
         CREATE TABLE IF NOT EXISTS plan_script_verifications(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,source_manifest TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS character_reconstruction_briefs(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,report_json TEXT NOT NULL,created_at REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS character_reconstruction_generations(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,brief_id TEXT NOT NULL,provider_task_id TEXT NOT NULL,model TEXT NOT NULL,status TEXT NOT NULL,generation_json TEXT NOT NULL,created_at REAL NOT NULL,updated_at REAL NOT NULL,UNIQUE(user_id,provider_task_id));
+        CREATE INDEX IF NOT EXISTS idx_character_generations_user ON character_reconstruction_generations(user_id,created_at);
         CREATE INDEX IF NOT EXISTS idx_plan_script_verifications ON plan_script_verifications(user_id,plan_id,created_at);
         CREATE INDEX IF NOT EXISTS idx_plan_repair_tasks ON plan_repair_tasks(user_id,plan_id,created_at);
         """)
@@ -178,6 +181,12 @@ class CharacterReconstructionRequest(BaseModel):
     identity_profile: dict = Field(default_factory=dict)
     target: Literal["rigged_glb", "blend", "static_glb"] = "rigged_glb"
     style: Literal["cinematic_stylized", "realistic", "toon", "photorealistic"] = "cinematic_stylized"
+
+
+class CharacterGenerationRequest(BaseModel):
+    ai_model: str | None = Field(default=None, max_length=80)
+    texture_model: str | None = Field(default=None, max_length=80)
+    pose_mode: Literal["a-pose", "t-pose"] = "a-pose"
 
 
 class ScriptFilmVerificationRequest(BaseModel):
@@ -1697,3 +1706,92 @@ def list_character_reconstruction_briefs(user=Depends(current_user)):
             (user["id"],),
         ).fetchall()
     return {"briefs": [json.loads(row["report_json"]) for row in rows]}
+
+
+@router.post("/characters/reconstruction/briefs/{brief_id}/generate", status_code=202)
+def generate_character_3d(brief_id: str, data: CharacterGenerationRequest, user=Depends(current_user)):
+    """Submit a billable Meshy image-to-3D task after explicit user action."""
+    with db() as c:
+        row = c.execute(
+            "SELECT report_json FROM character_reconstruction_briefs WHERE id=? AND user_id=?",
+            (brief_id, user["id"]),
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, "Character reconstruction brief not found.")
+    brief = json.loads(row["report_json"])
+    refs = brief.get("references") or []
+    if not refs:
+        raise HTTPException(422, "The reconstruction brief has no reference images.")
+    primary = next((item for item in refs if item.get("is_primary")), refs[0])
+    image_url = str(primary.get("image_url") or "")
+    if image_url.startswith("/media/"):
+        if not settings.public_base_url.startswith("https://"):
+            raise HTTPException(422, "Local reference images require HIFIELD_PUBLIC_BASE_URL to be a public HTTPS origin.")
+        image_url = settings.public_base_url + image_url
+    traits = brief.get("identity_locks") or {}
+    trait_text = "; ".join(f"{key}: {value}" for key, value in list(traits.items())[:12])
+    texture_prompt = f"{brief.get('character_name', 'Character')}; {brief.get('style', 'cinematic_stylized')}. Preserve the reference face, hairstyle, costume and palette. {trait_text}"[:800]
+    try:
+        submitted = submit_image_to_3d(
+            image_url,
+            ai_model=data.ai_model,
+            texture_model=data.texture_model,
+            pose_mode=data.pose_mode,
+            texture_prompt=texture_prompt,
+        )
+    except MeshyError as exc:
+        raise HTTPException(502 if "HTTP" in str(exc) or "request failed" in str(exc) else 503, str(exc)) from exc
+    generation_id = uuid.uuid4().hex
+    result = {
+        **submitted,
+        "generation_id": generation_id,
+        "brief_id": brief_id,
+        "character_name": brief.get("character_name"),
+        "status": submitted["status"],
+        "asset_url": None,
+        "thumbnail_url": None,
+        "provider": "meshy",
+        "note": "Mesh generation submitted. Rigging, facial controls and animation retargeting are separate pipeline stages.",
+    }
+    now = time.time()
+    with db() as c:
+        c.execute(
+            "INSERT INTO character_reconstruction_generations(id,user_id,brief_id,provider_task_id,model,status,generation_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            (generation_id, user["id"], brief_id, submitted["provider_task_id"], submitted["model"], submitted["status"], json.dumps(result), now, now),
+        )
+    return result
+
+
+@router.get("/characters/reconstruction/generations/{generation_id}")
+def get_character_3d_generation(generation_id: str, user=Depends(current_user)):
+    with db() as c:
+        row = c.execute(
+            "SELECT * FROM character_reconstruction_generations WHERE id=? AND user_id=?",
+            (generation_id, user["id"]),
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, "Character generation not found.")
+    result = json.loads(row["generation_json"])
+    if result.get("status") not in {"succeeded", "failed", "canceled"}:
+        try:
+            latest = get_image_to_3d_task(row["provider_task_id"])
+            result.update(latest)
+            result["generation_id"] = generation_id
+            result["brief_id"] = row["brief_id"]
+            result["character_name"] = result.get("character_name")
+            if latest["status"] == "succeeded" and latest.get("model_url") and not result.get("asset_url"):
+                result["asset_url"] = download_generated_glb(latest["model_url"], user["id"], generation_id)
+                result["asset_downloaded"] = True
+            if latest["status"] == "succeeded" and not result.get("usage_recorded"):
+                credits = latest.get("consumed_credits")
+                if credits is not None and float(credits) > 0:
+                    record_usage_event(user["id"], "character_3d_generation", "meshy", row["model"], float(credits), "provider_credits", {"generation_id": generation_id, "brief_id": row["brief_id"]})
+                result["usage_recorded"] = True
+        except MeshyError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        with db() as c:
+            c.execute(
+                "UPDATE character_reconstruction_generations SET status=?,generation_json=?,updated_at=? WHERE id=? AND user_id=?",
+                (result.get("status", "unknown"), json.dumps(result), time.time(), generation_id, user["id"]),
+            )
+    return result
