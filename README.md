@@ -835,3 +835,11 @@ Limitations: Sparse vision samples cannot infer a reliable phoneme offset, so a 
 - Character rig profiles can tune `asymmetry_gain` and `micro_expression_gain` from 0–1. The acting report exposes the generated facial channels and a summary of authored beats, gaze cues and micro-expression frames.
 - Existing emotion beats continue to use `emotion`, `start_seconds`, `end_seconds`, `intensity`, `gaze_x` and `gaze_y`; optional fields are `asymmetry` (-1 to 1), `eye_contact` (boolean), `micro_expression` (supported emotion), and `micro_expression_seconds` (within the beat).
 - This is deterministic authored animation direction, not emotion recognition or learned acting. Left/right morph targets and eye controls must exist on the rig; no eye-target IK, muscle simulation, facial capture or live asset playback validation is included.
+
+
+## Full-Body Emotional Acting & Reactive Character Intelligence
+
+- Unified dialogue acting now passes the reconstructed facial timeline through a full-body direction layer. It coordinates authored emotion with posture, head motion, shoulders, arm gestures, gaze and timed reaction cues.
+- Optional emotion-beat fields: `gesture` (`open`, `restrained`, `defensive`, `point`, `reach`, `withdraw`, `grounded`), `reaction` (`partner_speaks`, `interruption`, `reveal`, `threat`, `silence`, `touch`), `posture` (`upright`, `forward`, `withdrawn`, `relaxed`), and normalized `gaze_x`/`gaze_y`. Existing facial fields remain supported.
+- Character profiles can set `body_emotion_gain` and `body_gesture_gain` from 0–1. API diagnostics report emotional, gesture and reactive frame counts.
+- This is additive procedural direction, not automatic perception of scene events or partner speech. Cues must be authored/timed; physical interaction, IK, balance and rig-specific calibration remain separate systems. Real Blender and browser playback on production rigs still require validation.
