@@ -44,7 +44,7 @@ export default function CharacterReconstructionStudio({apiBase}){
       <form className="story-form" onSubmit={create}>
         <div className="story-form-heading"><span>CHARACTER REFERENCE</span><span className="draft-pill">MESHY API V2</span></div>
         <label>CHARACTER NAME<input required minLength={1} maxLength={120} value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Maya Voss"/></label>
-        <label>PUBLIC IMAGE URL<input required type="url" value={referenceUrl} onChange={e=>setReferenceUrl(e.target.value)} placeholder="https://your-domain.com/media/maya-front.png"/></label>
+        <label>PUBLIC IMAGE URL<input required type="text" value={referenceUrl} onChange={e=>setReferenceUrl(e.target.value)} placeholder="https://your-domain.com/media/maya-front.png"/></label>
         <label>REFERENCE VIEW<select value={view} onChange={e=>setView(e.target.value)}><option value="front">Front</option><option value="three_quarter">Three-quarter</option><option value="left">Left side</option><option value="right">Right side</option><option value="back">Back</option><option value="full_body">Full body</option><option value="closeup">Face close-up</option></select></label>
         <label>IDENTITY LOCKS (JSON)<textarea rows={4} value={identity} onChange={e=>setIdentity(e.target.value)}/></label>
         <button className="primary-button story-submit" type="submit" disabled={busy||!token}><Sparkles size={16}/>{busy?"Submitting generation...":"Generate 3D character"} <ExternalLink size={14}/></button>
