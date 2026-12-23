@@ -111,6 +111,7 @@ def build_shot_job_payloads(plan: dict, project_id: str | None, plan_id: str, vi
                     "action": "video_generation_request",
                     "plan_id": plan_id,
                     "project_id": project_id,
+                    "assembly_sequence": plan.get("assembly", {}).get("sequence", []),
                     "scene_id": scene.get("scene_id"),
                     "shot": shot,
                     "provider_route": video_route or {"configured": False, "selection": "not_configured"},
