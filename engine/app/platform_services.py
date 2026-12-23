@@ -828,7 +828,7 @@ def assemble_production_plan(plan_id: str, data: PlanAssemblyRequest, user=Depen
     if continuity_report.get("source_manifest") != _quality_source_manifest(jobs):
         raise HTTPException(409, "Continuity approval is stale or predates a shot replacement. Run a fresh continuity review.")
     with db() as c:
-        quality = c.execute("SELECT status FROM plan_quality_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+        quality = c.execute("SELECT status,report_json FROM plan_quality_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
                             (user["id"], plan_id)).fetchone()
     if not quality or quality["status"] != "approved":
         raise HTTPException(409, "A visual quality review and explicit human approval are required before film assembly.")
