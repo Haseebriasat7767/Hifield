@@ -5,7 +5,7 @@ from copy import deepcopy
 from typing import Any
 
 
-def _reflow(edl: dict) -> dict:
+def _reflow(edl: dict, removed_by_shot: dict[str, float] | None = None) -> dict:
     result = deepcopy(edl)
     video = sorted((x for x in result["clips"] if x.get("track", "V1") == "V1"),
                    key=lambda x: (x.get("start", 0), x.get("order", 0)))
@@ -13,10 +13,10 @@ def _reflow(edl: dict) -> dict:
     timeline = []
     for clip in video:
         old_start = float(clip.get("start", 0))
-        old_duration = max(0.1, float(clip.get("duration", 5)) -
+        new_duration = max(0.1, float(clip.get("duration", 5)) -
                            float(clip.get("trimIn", 0)) - float(clip.get("trimOut", 0)))
+        old_duration = new_duration + float((removed_by_shot or {}).get(str(clip.get("id")), 0))
         new_start = cursor
-        new_duration = old_duration
         clip["start"] = round(new_start, 3)
         cursor += new_duration
         timeline.append((old_start, old_start + old_duration, new_start, new_duration, old_duration))
@@ -65,7 +65,7 @@ def build_director_cut_versions(base_edl: dict, director_report: dict) -> list[d
         if target < original:
             clip["trimOut"] = float(clip.get("trimOut", 0)) + (original - target)
             shortened.append({"shot_id": str(clip.get("id")), "from_seconds": round(original, 3), "to_seconds": round(target, 3)})
-    tight = _reflow(tight)
+    tight = _reflow(tight, {x['shot_id']: x['from_seconds'] - x['to_seconds'] for x in shortened})
     tight["title"] = str(base_edl.get("title") or "Hifield Film") + " — Tight Pacing Cut"
     tight["director_cut"] = {
         "variant": "tight_pacing",
