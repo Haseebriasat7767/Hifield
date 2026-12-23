@@ -5,6 +5,7 @@ from typing import Any
 from .audio_alignment import transcribe_word_timestamps, build_audio_aligned_animation
 from .performance_director import build_character_performance_director
 from .phoneme_alignment import build_phoneme_timeline
+from .facial_performance import build_facial_performance_track
 
 DELIVERY_PROFILE = {
     "whisper": ("restrained", 0.5),
@@ -20,7 +21,8 @@ DELIVERY_PROFILE = {
 def build_audio_driven_acting(project_id: str, character_name: str, audio_url: str,
                               emotion: str = "neutral", delivery: str = "natural",
                               fps: int = 24, performance_style: str | None = None,
-                              acting_intensity: float | None = None) -> dict[str, Any]:
+                              acting_intensity: float | None = None,
+                              emotion_beats: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """Create one synchronized performance track from a single transcription."""
     if delivery not in DELIVERY_PROFILE:
         raise ValueError("Unsupported dialogue delivery preset.")
@@ -43,6 +45,10 @@ def build_audio_driven_acting(project_id: str, character_name: str, audio_url: s
         acting_intensity=intensity, performance_style=style, aligned_data=aligned,
     )
     phoneme_track = build_phoneme_timeline(aligned["words"], fps=fps)
+    facial_track = build_facial_performance_track(
+        min(float(face["duration_seconds"]), float(body["duration_seconds"])),
+        fps=fps, emotion_beats=emotion_beats, default_emotion=emotion,
+    )
     phonemes = phoneme_track["phonemes"]
     viseme_channels = {
         "closed": {"jaw_open": 0.02, "mouth_wide": 0.0, "mouth_round": 0.0, "mouth_closed": 0.92, "teeth_show": 0.0},
@@ -63,6 +69,13 @@ def build_audio_driven_acting(project_id: str, character_name: str, audio_url: s
         phoneme = active_phone["phone"] if active_phone else None
         viseme = active_phone["viseme"] if active_phone else "neutral"
         face_channels = dict(facial["channels"])
+        authored_face = facial_track["keyframes"][index]["channels"]
+        for channel, value in authored_face.items():
+            if channel not in {"gaze_x", "gaze_y"}:
+                face_channels[channel] = value
+        physical_channels = dict(physical["channels"])
+        physical_channels["gaze_x"] = authored_face.get("gaze_x", physical_channels.get("gaze_x", 0.0))
+        physical_channels["gaze_y"] = authored_face.get("gaze_y", physical_channels.get("gaze_y", 0.0))
         mouth = viseme_channels[viseme]
         for channel, value in mouth.items():
             face_channels[channel] = round(value * (1.0 if viseme == "neutral" else (0.85 + 0.15 * intensity)), 3)
@@ -76,7 +89,7 @@ def build_audio_driven_acting(project_id: str, character_name: str, audio_url: s
             "pitch_hz": physical.get("pitch_hz", 0.0),
             "delivery_level": physical.get("delivery_level", "quiet"),
             "facial_channels": face_channels,
-            "body_channels": physical["channels"],
+            "body_channels": physical_channels,
         })
 
     duration = min(float(face["duration_seconds"]), float(body["duration_seconds"]))
@@ -96,6 +109,7 @@ def build_audio_driven_acting(project_id: str, character_name: str, audio_url: s
         "acting_intensity": intensity,
         "timing_method": "shared_audio_word_timestamps_plus_estimated_ipa_or_grapheme_phone_sequence_plus_pcm_energy_and_pitch",
         "phoneme_timeline": phoneme_track,
+        "facial_performance": facial_track,
         "aligned_words": aligned["words"],
         "vocal_features": body["vocal_features"],
         "director_beats": body["director_beats"],
@@ -109,7 +123,8 @@ def build_audio_driven_acting(project_id: str, character_name: str, audio_url: s
             "Phone sequence uses eSpeak IPA when installed or a grapheme fallback; phone times are estimated within ASR word spans, not acoustic forced alignment.",
             "Body gestures, head motion and gaze are procedural performance suggestions, not captured biomechanics or inferred intention.",
             "Vocal energy and pitch are acoustic measurements and do not identify emotion.",
-            "Eye gaze channels require compatible eye bones; facial channels require matching shape keys.",
+            "Eye gaze channels require compatible eye bones; facial channels require matching shape keys or blendshapes.",
+            "Emotion beats are authored direction and are not inferred psychological states; missing blendshapes will not visibly deform the face.",
             "A human animator should review the acting before final rendering.",
         ],
     }
