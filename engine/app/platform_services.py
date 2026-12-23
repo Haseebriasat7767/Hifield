@@ -450,19 +450,27 @@ def production_plan_readiness(plan_id: str, user=Depends(current_user)):
         music_rows = c.execute("SELECT SUM(CASE WHEN kind='music' THEN 1 ELSE 0 END) AS music, SUM(CASE WHEN kind='sfx' THEN 1 ELSE 0 END) AS sfx FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind IN ('music','sfx')", (user["id"], plan_id)).fetchone()
         reference_rows = c.execute("SELECT COUNT(*) AS n FROM plan_identity_refs WHERE user_id=? AND plan_id=?", (user["id"], plan_id)).fetchone()
         review = c.execute("SELECT status FROM plan_continuity_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"], plan_id)).fetchone()
+        quality = c.execute("SELECT status FROM plan_quality_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"], plan_id)).fetchone()
+        director = c.execute("SELECT status FROM plan_director_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"], plan_id)).fetchone()
     report["music_assets"] = int(music_rows["music"] or 0)
     report["sfx_assets"] = int(music_rows["sfx"] or 0)
     report["identity_references"] = int(reference_rows["n"])
     report["continuity_review"] = review["status"] if review else "not_run"
+    report["quality_review"] = quality["status"] if quality else "not_run"
+    report["director_review"] = director["status"] if director else "not_run"
     if not report["ready"]:
         report["next_action"] = "wait_for_shots"
     elif not report["identity_references"]:
         report["next_action"] = "add_identity_references"
     elif report["continuity_review"] != "approved":
         report["next_action"] = "run_and_approve_continuity"
+    elif report["quality_review"] != "approved":
+        report["next_action"] = "run_and_approve_visual_quality"
+    elif report["director_review"] != "approved":
+        report["next_action"] = "run_and_approve_director_review"
     else:
         report["next_action"] = "assemble"
-    report["note"] = "Assembly is blocked until all shots succeed and a continuity review is explicitly approved by a human. Dialogue and music assets are optional."
+    report["note"] = "Assembly is blocked until continuity, visual quality and director reviews are explicitly approved by a human. Dialogue and music assets are optional."
     return report
 
 @router.post("/pipeline/plans/{plan_id}/identity-references", status_code=201)
