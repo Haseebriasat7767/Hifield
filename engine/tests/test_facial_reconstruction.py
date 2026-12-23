@@ -37,6 +37,13 @@ class FacialReconstructionTests(unittest.TestCase):
         self.assertTrue(any(frame["facial_channels"].get("mouth_closed",0) > 0 for frame in around))
         self.assertTrue(any(frame["facial_channels"].get("jaw_open",0) > 0 for frame in around))
 
+    def test_rebuilds_missing_phone_timeline_from_aligned_words(self):
+        source = sample_track()
+        source["phoneme_timeline"] = {"phonemes": []}
+        source["aligned_words"] = [{"word":"hello","start":0.0,"end":0.8}]
+        result = reconstruct_facial_performance(source)
+        self.assertGreater(result["phonemes_used"], 0)
+        self.assertIn("espeak", result["phoneme_method"].lower())
     def test_character_profile_can_disable_unsupported_controls(self):
         result = reconstruct_facial_performance(sample_track(), character_profile={
             "profile_id":"maya-rig-v1","expression_gain":0.5,"disabled_channels":["cheek_raise"]
