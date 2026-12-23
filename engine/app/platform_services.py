@@ -14,6 +14,7 @@ from .director_cuts import build_director_cut_versions
 from .final_cut_director import build_final_cut_report
 from .semantic_film_understanding import build_film_semantic_report
 from .story_intelligence import build_story_intelligence_report
+from .script_film_verification import build_script_verification_report
 from .render import submit_render, get_render_status, RenderError
 from .quality_supervisor import inspect_plan_quality, _source_manifest, QualityReviewError
 from .repair_intelligence import build_repair_tasks
@@ -51,6 +52,8 @@ def init_platform():
         CREATE INDEX IF NOT EXISTS idx_plan_semantic_reviews ON plan_semantic_reviews(user_id,plan_id,created_at);
         CREATE TABLE IF NOT EXISTS plan_story_intelligence(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,source_manifest TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_plan_story_intelligence ON plan_story_intelligence(user_id,plan_id,created_at);
+        CREATE TABLE IF NOT EXISTS plan_script_verifications(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,source_manifest TEXT NOT NULL,created_at REAL NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_plan_script_verifications ON plan_script_verifications(user_id,plan_id,created_at);
         CREATE INDEX IF NOT EXISTS idx_plan_repair_tasks ON plan_repair_tasks(user_id,plan_id,created_at);
         """)
 
@@ -138,6 +141,11 @@ class DialogueLine(BaseModel):
 
 class DialogueBatchRequest(BaseModel):
     lines: list[DialogueLine] = Field(min_length=1, max_length=40)
+
+class ScriptFilmVerificationRequest(BaseModel):
+    screenplay_text: str = Field(default="", max_length=40000)
+    scene_requirements: list[dict] = Field(default_factory=list, max_length=20)
+    include_audio_transcription: bool = True
 
 class PlanIdentityReference(BaseModel):
     name: str = Field(min_length=1, max_length=120)
@@ -1014,6 +1022,73 @@ def get_plan_story_intelligence(plan_id: str, user=Depends(current_user)):
                         (user["id"],plan_id)).fetchone()
     if not row:
         raise HTTPException(404, "No film-level story intelligence report exists for this plan.")
+    report = json.loads(row["report_json"])
+    if row["source_manifest"] != _quality_source_manifest(jobs):
+        report["status"] = "stale"
+    return report
+
+
+@router.post("/pipeline/plans/{plan_id}/script-verification", status_code=201)
+def run_plan_script_verification(plan_id: str, data: ScriptFilmVerificationRequest, user=Depends(current_user)):
+    """Compare supplied screenplay requirements with current sampled footage and shot audio."""
+    jobs = _account_plan_jobs(plan_id, user["id"])
+    if not jobs:
+        raise HTTPException(404, "Production plan not found for this account.")
+    if not inspect_plan_jobs(plan_id, jobs).get("ready"):
+        raise HTTPException(409, "All planned shots must succeed before script-to-film verification.")
+    manifest = _quality_source_manifest(jobs)
+    with db() as c:
+        director_row = c.execute(
+            "SELECT report_json FROM plan_director_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+            (user["id"], plan_id),
+        ).fetchone()
+        semantic_row = c.execute(
+            "SELECT report_json FROM plan_semantic_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+            (user["id"], plan_id),
+        ).fetchone()
+        audio_rows = c.execute(
+            "SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='dialogue' ORDER BY created_at",
+            (user["id"], plan_id),
+        ).fetchall()
+    if not director_row or not semantic_row:
+        raise HTTPException(409, "Run the film-level director review and multi-frame cinematic analysis first.")
+    director = json.loads(director_row["report_json"])
+    semantic = json.loads(semantic_row["report_json"])
+    if director.get("source_manifest") != manifest or semantic.get("source_manifest") != manifest:
+        raise HTTPException(409, "Source footage changed after an earlier review. Refresh director and cinematic reviews.")
+    try:
+        report = build_script_verification_report(
+            director, semantic, data.screenplay_text,
+            data.scene_requirements,
+            [json.loads(row["asset_json"]) for row in audio_rows],
+            include_audio_transcription=data.include_audio_transcription,
+        )
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    report.update({
+        "review_id": uuid.uuid4().hex, "plan_id": plan_id,
+        "source_manifest": manifest, "vision_model": settings.vision_model,
+    })
+    with db() as c:
+        c.execute(
+            "INSERT INTO plan_script_verifications(id,user_id,plan_id,report_json,source_manifest,created_at) VALUES(?,?,?,?,?,?)",
+            (report["review_id"], user["id"], plan_id, json.dumps(report), manifest, time.time()),
+        )
+    return report
+
+
+@router.get("/pipeline/plans/{plan_id}/script-verification")
+def get_plan_script_verification(plan_id: str, user=Depends(current_user)):
+    jobs = _account_plan_jobs(plan_id, user["id"])
+    if not jobs:
+        raise HTTPException(404, "Production plan not found for this account.")
+    with db() as c:
+        row = c.execute(
+            "SELECT report_json,source_manifest FROM plan_script_verifications WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+            (user["id"], plan_id),
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, "No script-to-film verification exists for this plan.")
     report = json.loads(row["report_json"])
     if row["source_manifest"] != _quality_source_manifest(jobs):
         report["status"] = "stale"
