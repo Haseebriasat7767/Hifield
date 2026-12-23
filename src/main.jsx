@@ -192,6 +192,12 @@ function App() {
   const [choreoError,setChoreoError]=useState("");
   const [choreoShot,setChoreoShot]=useState("two_shot");
   const [choreoPreviewTime,setChoreoPreviewTime]=useState(0);
+  const [interactionReport,setInteractionReport]=useState(null);
+  const [interactionEventsJson,setInteractionEventsJson]=useState("[]");
+  const [interactionPropsJson,setInteractionPropsJson]=useState("[]");
+  const [interactionSeparation,setInteractionSeparation]=useState(0.85);
+  const [interactionLoading,setInteractionLoading]=useState(false);
+  const [interactionError,setInteractionError]=useState("");
 
 
   const [repairTarget, setRepairTarget] = useState(null);
@@ -1038,6 +1044,25 @@ function App() {
     finally{setChoreoLoading(false);}
   }
 
+  async function solveCharacterInteractions(){
+    if(!activeProjectId){setInteractionError("Select a saved project first.");return;}
+    if(!choreoResult){setInteractionError("Generate multi-character choreography first.");return;}
+    setInteractionLoading(true);setInteractionError("");setInteractionReport(null);
+    try{
+      const events=JSON.parse(interactionEventsJson||"[]");
+      const props=JSON.parse(interactionPropsJson||"[]");
+      if(!Array.isArray(events)||!Array.isArray(props))throw new Error("Events and props must each be JSON arrays.");
+      const response=await fetch(apiBase+"/api/v1/projects/"+encodeURIComponent(activeProjectId)+"/interaction/solve",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({choreography:choreoResult,events,props,minimum_actor_separation:Number(interactionSeparation)})
+      });
+      const payload=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(payload.detail||"Interaction solve failed.");
+      setInteractionReport(payload);setToast("Character interaction solve completed.");
+    }catch(error){setInteractionError(error.message||"Interaction solve failed.");}
+    finally{setInteractionLoading(false);}
+  }
+
   async function generateSoundPlan(e){
     e.preventDefault();setSoundLoading(true);setSoundError("");
     try{
@@ -1565,7 +1590,21 @@ function App() {
           </section> : active === "3D Character Lab" ? <CharacterReconstructionStudio apiBase={apiBase} onStageAsset={publishStageAsset} /> : active === "3D Stage" ? <section className="stage3d-workspace">
             <div className="story-intro"><div><div className="eyebrow">06 / VIRTUAL PRODUCTION</div><h2>Direct the scene in 3D.</h2><p>Preview choreography on a navigable virtual stage. Use the generated actor tracks as the starting point for blocking, framing and performance review.</p></div><div className="story-orb"><Box size={32}/></div></div>
             <div className="stage3d-toolbar"><div><span className="editor-live-dot"/><b>{choreoResult ? "Choreography connected" : "Preview environment"}</b><small>{choreoResult ? (choreoResult.actors||[]).length+" actors · "+(choreoResult.duration_seconds||0)+" sec" : "Sample actors · load a rigged character from Character Lab"}</small></div><button className="outline-button" type="button" onClick={()=>setActive("Scene planner")}>Open scene planner <ArrowUpRight size={13}/></button></div>
-            <Stage3D choreography={choreoResult} characterAssets={stageCharacters} facialAnimation={audioAlignedAnimation} />
+            <Stage3D choreography={choreoResult} characterAssets={stageCharacters} facialAnimation={audioAlignedAnimation} interactionReport={interactionReport} />
+            <div className="supervisor-report interaction-workbench">
+              <div className="section-kicker">PROFESSIONAL CHARACTER INTERACTION & MOTION</div>
+              <p>Resolve actor spacing, prop/point hand contacts and planted-foot constraints from the current choreography. Source choreography remains unchanged.</p>
+              <div className="form-grid">
+                <label>MINIMUM ACTOR SEPARATION (METRES)<input type="number" min="0.4" max="3" step="0.05" value={interactionSeparation} onChange={e=>setInteractionSeparation(Number(e.target.value))}/></label>
+                <label>INTERACTION PRESET<button className="text-button" type="button" onClick={()=>{setInteractionPropsJson(JSON.stringify([{id:"briefcase",name:"Briefcase",position:[0.35,0.95,0.25],radius:0.18}],null,2));setInteractionEventsJson(JSON.stringify([{type:"hand_contact",actor:choreoActorA,hand:"right",start_seconds:0.5,end_seconds:2.5,prop_id:"briefcase"},{type:"foot_lock",actor:choreoActorB,foot:"left",start_seconds:0,end_seconds:1.5}],null,2));}}>Load sample prop handoff</button></label>
+              </div>
+              <label>PROPS JSON<textarea rows={4} value={interactionPropsJson} onChange={e=>setInteractionPropsJson(e.target.value)} placeholder={'[{"id":"briefcase","name":"Briefcase","position":[0.35,0.95,0.25],"radius":0.18}]'}/></label>
+              <label>INTERACTION EVENTS JSON<textarea rows={5} value={interactionEventsJson} onChange={e=>setInteractionEventsJson(e.target.value)} placeholder={'[{"type":"hand_contact","actor":"Character A","hand":"right","start_seconds":0.5,"end_seconds":2.5,"prop_id":"briefcase"},{"type":"foot_lock","actor":"Character B","foot":"left","start_seconds":0,"end_seconds":1.5}]'}/></label>
+              <button className="primary-button story-submit" type="button" onClick={solveCharacterInteractions} disabled={interactionLoading||!choreoResult}>{interactionLoading?"Solving actor interactions...":"Solve interactions & update 3D stage"} <ArrowUpRight size={14}/></button>
+              {interactionError&&<div className="engine-error">{interactionError}</div>}
+              {interactionReport&&<><div className="supervisor-summary"><div><span>COLLISION CORRECTIONS</span><b>{interactionReport.diagnostics?.collision_corrections||0}</b></div><div><span>HAND REACH SAMPLES</span><b>{interactionReport.diagnostics?.hand_reach_solves||0}</b></div><div><span>WARNINGS</span><b>{interactionReport.diagnostics?.unresolved_warnings||0}</b></div></div><div className="animation-export-links"><a className="text-button" href={apiBase+interactionReport.report_url} target="_blank" rel="noreferrer">Download interaction solve JSON</a></div><p className="story-note">{(interactionReport.limitations||[]).join(" ")}</p></>}
+              {!choreoResult&&<p className="story-note">Create choreography in the Production Control Center before solving interactions.</p>}
+            </div>
             <div className="stage3d-notes"><div><b>What this stage does</b><p>Renders a real 3D preview with orbit controls, actor markers, stage grid, lighting and camera framing. When choreography is available, actor positions follow its keyframes as you scrub.</p></div><div><b>Next production upgrade</b><p>Multiple rigged actors can now share the stage; choose a director framing preset and preview their coordinated movement with synchronized playback controls.</p></div></div>
           </section> : active === "Scene planner" ? <section className="scene-workspace">
             <div className="story-intro"><div><div className="eyebrow">05 / SCENE INTELLIGENCE</div><h2>Turn the story into filmable scenes.</h2><p>Build a causal scene sequence with character movement, conflict, emotional turns and continuity — ready for shot design.</p></div><div className="story-orb"><Clapperboard size={32}/></div></div>
