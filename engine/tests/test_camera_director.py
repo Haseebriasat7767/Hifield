@@ -52,6 +52,40 @@ class CameraDirectorTests(unittest.TestCase):
         with self.assertRaises(CameraDirectorError):
             build_camera_path(choreography(), start_fov=120)
 
+
+    def test_camera_look_target_tracks_actor_blocking_over_time(self):
+        data = choreography()
+        data["duration_seconds"] = 8
+        data["actors"][0]["keyframes"] = [
+            {"time_seconds": 0, "stage_position": {"x": -1, "z": 0}},
+            {"time_seconds": 8, "stage_position": {"x": 3, "z": 2}},
+        ]
+        data["actors"][1]["keyframes"] = [
+            {"time_seconds": 0, "stage_position": {"x": 1, "z": 0}},
+            {"time_seconds": 8, "stage_position": {"x": 5, "z": 2}},
+        ]
+        report = build_camera_path(data, movement="tracking")
+        self.assertAlmostEqual(report["keyframes"][0]["target"][0], 0)
+        self.assertAlmostEqual(report["keyframes"][1]["target"][0], 2)
+        self.assertAlmostEqual(report["keyframes"][2]["target"][0], 4)
+        self.assertAlmostEqual(report["keyframes"][2]["target"][2], 2)
+
+    def test_validation_requires_full_duration_and_supported_fps(self):
+        path = build_camera_path(choreography())
+        path["keyframes"][-1]["time_seconds"] = 7
+        with self.assertRaises(CameraDirectorError):
+            validate_camera_path(path)
+        path = build_camera_path(choreography())
+        path["fps"] = 25
+        with self.assertRaises(CameraDirectorError):
+            validate_camera_path(path)
+
+    def test_validation_rejects_camera_looking_from_its_own_target(self):
+        path = build_camera_path(choreography())
+        path["keyframes"][1]["position"] = list(path["keyframes"][1]["target"])
+        with self.assertRaises(CameraDirectorError):
+            validate_camera_path(path)
+
     def test_bad_movement_and_missing_actors_are_rejected(self):
         with self.assertRaises(CameraDirectorError):
             build_camera_path(choreography(), "zoom")
