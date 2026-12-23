@@ -44,6 +44,8 @@ class AudioDrivenActingTests(unittest.TestCase):
         self.assertEqual(result["keyframes"][0]["facial_channels"]["jaw_open"], 0.02)
         self.assertEqual(result["keyframes"][0]["phoneme"], "m")
         self.assertEqual(result["phoneme_timeline"]["method"], "test")
+        self.assertEqual(result["facial_performance"]["source"], "director_authored_emotion_beats")
+        self.assertIn("eye_wide", result["facial_performance"]["keyframes"][0]["channels"])
         self.assertEqual(result["keyframes"][0]["body_channels"]["gaze_x"], 0.1)
         self.assertIn("upper_arm_swing.L", result["channel_groups"]["body_and_gaze"])
         self.assertEqual(body_builder.call_args.kwargs["aligned_data"], aligned)
