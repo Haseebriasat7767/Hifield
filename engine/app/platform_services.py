@@ -26,6 +26,7 @@ from .audio_visual_sync import build_audio_visual_sync_report
 from .audio_visual_correction import build_sync_correction_plan
 from .lip_sync_verification import analyze_lip_sync_video
 from .lip_sync_correction import build_lip_sync_correction_plan
+from .reactive_choreography import build_reactive_choreography, ReactiveChoreographyError
 
 router = APIRouter(prefix="/api/v1/platform", tags=["platform"])
 DB = Path(__file__).resolve().parent.parent / "generated" / "platform.sqlite3"
@@ -70,6 +71,8 @@ def init_platform():
         CREATE TABLE IF NOT EXISTS plan_story_intelligence(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,source_manifest TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_plan_story_intelligence ON plan_story_intelligence(user_id,plan_id,created_at);
         CREATE TABLE IF NOT EXISTS plan_script_verifications(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,source_manifest TEXT NOT NULL,created_at REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS plan_reactive_choreography(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,created_at REAL NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_plan_reactive_choreography ON plan_reactive_choreography(user_id,plan_id,created_at);
         CREATE TABLE IF NOT EXISTS character_reconstruction_briefs(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,report_json TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS character_reconstruction_generations(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,brief_id TEXT NOT NULL,provider_task_id TEXT NOT NULL,model TEXT NOT NULL,status TEXT NOT NULL,generation_json TEXT NOT NULL,created_at REAL NOT NULL,updated_at REAL NOT NULL,UNIQUE(user_id,provider_task_id));
         CREATE INDEX IF NOT EXISTS idx_character_generations_user ON character_reconstruction_generations(user_id,created_at);
@@ -2257,3 +2260,44 @@ def get_character_3d_generation(generation_id: str, user=Depends(current_user)):
                 (result.get("status", "unknown"), json.dumps(result), time.time(), generation_id, user["id"]),
             )
     return result
+
+
+class ReactiveChoreographyRequest(BaseModel):
+    choreography: dict = Field(...)
+    reaction_events: list[dict] = Field(default_factory=list, max_length=100)
+    actor_profiles: dict = Field(default_factory=dict)
+    camera_shots: list[dict] = Field(default_factory=list, max_length=100)
+
+
+@router.post("/pipeline/plans/{plan_id}/reactive-choreography", status_code=201)
+def create_plan_reactive_choreography(plan_id: str, data: ReactiveChoreographyRequest, user=Depends(current_user)):
+    """Create additive multi-actor attention and reaction cues for an owned plan."""
+    if not _account_plan_jobs(plan_id, user["id"]):
+        raise HTTPException(404, "Production plan not found for this account.")
+    try:
+        report = build_reactive_choreography(
+            data.choreography, data.reaction_events, data.actor_profiles, data.camera_shots
+        )
+    except ReactiveChoreographyError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    report["plan_id"] = plan_id
+    with db() as c:
+        c.execute(
+            "INSERT INTO plan_reactive_choreography(id,user_id,plan_id,report_json,created_at) VALUES(?,?,?,?,?)",
+            (report["reactive_id"], user["id"], plan_id, json.dumps(report), time.time()),
+        )
+    return report
+
+
+@router.get("/pipeline/plans/{plan_id}/reactive-choreography")
+def get_plan_reactive_choreography(plan_id: str, user=Depends(current_user)):
+    if not _account_plan_jobs(plan_id, user["id"]):
+        raise HTTPException(404, "Production plan not found for this account.")
+    with db() as c:
+        row = c.execute(
+            "SELECT report_json FROM plan_reactive_choreography WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+            (user["id"], plan_id),
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, "No reactive choreography report exists for this plan.")
+    return json.loads(row["report_json"])
