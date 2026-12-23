@@ -143,7 +143,7 @@ def create_image(request: ImageGenerationRequest):
 def create_video(request: VideoGenerationRequest):
     try:
         result = submit_video_job(request.model_dump())
-        record_usage_event(None, "video_generation", "replicate", settings.video_model or "configured-video-model", request.duration_seconds, "seconds", {"aspect_ratio": request.aspect_ratio, "job_id": result.get("job_id")})
+        record_usage_event(None, "video_generation", result.get("provider", "replicate"), result.get("model", settings.video_model or "configured-video-model"), request.duration_seconds, "seconds", {"aspect_ratio": request.aspect_ratio, "job_id": result.get("job_id"), "route_attempts": result.get("route_attempts", 1)})
         return result
     except EngineConfigurationError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
