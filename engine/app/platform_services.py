@@ -24,6 +24,7 @@ from .video_continuity import evaluate_replacement_video, VideoContinuityError
 from .rig_compatibility import inspect_glb_rig, retarget_choreography, RigCompatibilityError
 from .audio_visual_sync import build_audio_visual_sync_report
 from .audio_visual_correction import build_sync_correction_plan
+from .lip_sync_verification import analyze_lip_sync_video
 
 router = APIRouter(prefix="/api/v1/platform", tags=["platform"])
 DB = Path(__file__).resolve().parent.parent / "generated" / "platform.sqlite3"
@@ -191,6 +192,12 @@ class ActingPerformanceRequest(BaseModel):
     acting_intensity: float | None = Field(default=None, ge=0.25, le=1.5)
     emotion_beats: list[dict] = Field(default_factory=list, max_length=40)
 
+
+
+class VisualLipSyncRequest(BaseModel):
+    dialogue_asset_id: str
+    sample_fps: float = 2.0
+    tolerance_seconds: float = 0.22
 
 
 class AudioVisualSyncRequest(BaseModel):
@@ -1742,6 +1749,51 @@ def _build_account_audio_visual_sync(plan_id, user_id, tolerance):
     try: report = build_audio_visual_sync_report(plan_id, jobs, assets, acting, tolerance)
     except ValueError as exc: raise HTTPException(422, str(exc)) from exc
     return report, _audio_visual_sync_manifest(jobs, audio_rows, acting_rows)
+
+
+@router.post("/pipeline/plans/{plan_id}/shots/{shot_id}/visual-lip-sync")
+def verify_visual_lip_sync(plan_id: str, shot_id: str, data: VisualLipSyncRequest, user=Depends(current_user)):
+    jobs = _account_plan_jobs(plan_id, user["id"])
+    if not jobs:
+        raise HTTPException(404, "Production plan not found for this account.")
+    shot_job = next((row for row in jobs if (row.get("payload") or {}).get("plan_id") == plan_id
+                     and str(((row.get("payload") or {}).get("shot") or {}).get("shot_id")) == shot_id
+                     and row.get("status") == "succeeded" and (row.get("result") or {}).get("video_url")), None)
+    if not shot_job:
+        raise HTTPException(404, "Completed shot footage was not found for this plan.")
+    with db() as conn:
+        asset_row = conn.execute(
+            "SELECT asset_json FROM plan_audio_assets WHERE id=? AND user_id=? AND plan_id=? AND kind='dialogue'",
+            (data.dialogue_asset_id, user["id"], plan_id)).fetchone()
+        acting_rows = conn.execute(
+            "SELECT acting_json FROM plan_dialogue_acting WHERE user_id=? AND plan_id=? ORDER BY created_at DESC",
+            (user["id"], plan_id)).fetchall()
+    if not asset_row:
+        raise HTTPException(404, "Active dialogue audio asset was not found for this account.")
+    asset = json.loads(asset_row["asset_json"])
+    acting = next((json.loads(row["acting_json"]) for row in acting_rows
+                   if json.loads(row["acting_json"]).get("dialogue_asset_id") == data.dialogue_asset_id), None)
+    words = (acting or {}).get("aligned_words") or []
+    if not words:
+        with db() as conn:
+            animation = conn.execute(
+                "SELECT animation_json FROM plan_dialogue_animations WHERE id=? AND user_id=? AND plan_id=?",
+                (data.dialogue_asset_id, user["id"], plan_id)).fetchone()
+        if animation:
+            words = json.loads(animation["animation_json"]).get("aligned_words", [])
+    if not words:
+        raise HTTPException(409, "No audio-timed word boundaries exist for this dialogue. Generate audio alignment first.")
+    try:
+        report = analyze_lip_sync_video(
+            (shot_job.get("result") or {})["video_url"], shot_id, words,
+            sample_fps=data.sample_fps, tolerance_seconds=data.tolerance_seconds)
+    except (RuntimeError, ValueError, OSError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    report["dialogue_asset_id"] = data.dialogue_asset_id
+    report["character"] = asset.get("character")
+    report["video_job_id"] = shot_job.get("id")
+    report["note"] = "The current verifier compares mouth movement with word timing, but does not yet confirm which visible person is speaking."
+    return report
 
 
 @router.post("/pipeline/plans/{plan_id}/audio-visual-sync", status_code=201)
