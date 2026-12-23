@@ -22,7 +22,8 @@ class FilmAssemblyTests(unittest.TestCase):
     def test_edl_uses_editorial_sequence_and_local_assets(self):
         edl = build_plan_edl("p1", self.rows)
         self.assertEqual([clip["id"] for clip in edl["clips"]], ["s2", "s1"])
-        self.assertEqual(edl["clips"][0]["transition"], "cross-dissolve")
+        self.assertEqual(edl["clips"][0]["transition"], "cut")
+        self.assertEqual(edl["clips"][1]["transition"], "cross-dissolve")
         self.assertEqual(edl["duration_seconds"], 9)
 
     def test_missing_shot_blocks_assembly(self):
