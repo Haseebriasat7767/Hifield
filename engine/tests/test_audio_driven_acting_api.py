@@ -42,6 +42,7 @@ class AudioDrivenActingApiTests(unittest.TestCase):
             "keyframe_count": 48, "aligned_words": [{"word": "Look", "start": 0, "end": .4}],
             "channel_groups": {"facial": ["jaw_open"], "body_and_gaze": ["gaze_x", "head_pitch"]},
             "vocal_features": {"peak_energy": .9}, "performance_style": "emphatic",
+            "phoneme_timeline": {"phoneme_count": 3, "method": "test_ipa"},
         }
         with patch("app.acting_engine.build_audio_driven_acting", return_value=acting) as build:
             result = create_plan_dialogue_acting(
@@ -50,6 +51,8 @@ class AudioDrivenActingApiTests(unittest.TestCase):
         self.assertEqual(result["acting_id"], "acting-1")
         self.assertEqual(result["facial_channels"], 1)
         self.assertEqual(result["body_gaze_channels"], 2)
+        self.assertEqual(result["phoneme_count"], 3)
+        self.assertEqual(result["phoneme_method"], "test_ipa")
         self.assertEqual(build.call_args.args[:3], ("plan-1", "Maya", "/media/audio/" + "a" * 32 + ".mp3"))
         self.assertEqual(build.call_args.kwargs["emotion"], "fearful")
         self.assertEqual(build.call_args.kwargs["delivery"], "urgent")
