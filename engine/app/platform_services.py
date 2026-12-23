@@ -5,6 +5,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 from .config import settings
+from .provider_gateway import describe_routes
 
 router = APIRouter(prefix="/api/v1/platform", tags=["platform"])
 DB = Path(__file__).resolve().parent.parent / "generated" / "platform.sqlite3"
@@ -149,8 +150,22 @@ def me(user=Depends(current_user)):return user
 
 @router.get("/providers/routes")
 def provider_routes(user=Depends(current_user)):
-    routes=_model_routes()
-    return {"routes":{k:choose_route(k) for k in set(["default",*routes.keys()])},"secrets_exposed":False}
+    return {"routes":describe_routes(),"secrets_exposed":False,"routing_config_env":"HIFIELD_MODEL_ROUTES"}
+
+@router.get("/providers/health")
+def provider_health(user=Depends(current_user)):
+    """Configuration readiness only; deliberately does not make billable vendor calls."""
+    routes=describe_routes()
+    readiness={
+        "text":bool(settings.api_key and settings.model),
+        "image":bool(settings.api_key and settings.image_model),
+        "speech":bool(settings.api_key and settings.audio_model),
+        "video":bool(settings.video_api_key and settings.video_model),
+    }
+    return {"status":"configuration_check","live_vendor_probe":False,"modalities":{
+        task:{"configured":readiness.get(task,False),"route":routes.get(task,{})}
+        for task in ("text","image","speech","video")
+    },"note":"This endpoint checks local configuration only; it does not validate credentials or contact providers."}
 
 @router.get("/providers/catalog")
 def provider_catalog(user=Depends(current_user)):
