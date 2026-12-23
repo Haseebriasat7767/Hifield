@@ -18,6 +18,8 @@ export default function FilmPipelineConsole({request,apiBase}){
   const [audioKind,setAudioKind]=useState("music");
   const [audioDuration,setAudioDuration]=useState(30);
   const [generatedAudio,setGeneratedAudio]=useState([]);
+  const [audioStart,setAudioStart]=useState(0);
+  const [audioDirection,setAudioDirection]=useState(null);
   const [referencesJson,setReferencesJson]=useState("[]");
   const [continuityReview,setContinuityReview]=useState(null);
   const [ackFlags,setAckFlags]=useState(false);
@@ -27,7 +29,7 @@ export default function FilmPipelineConsole({request,apiBase}){
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
 
-  async function run(action){
+  async function run(action,actionCue=null){
     if(action!=="create"&&!planId.trim()){setError("Enter a production plan ID.");return;}
     setBusy(true);setError("");setNotice("");
     try{
@@ -61,12 +63,20 @@ export default function FilmPipelineConsole({request,apiBase}){
       }else if(action==="generateAudio"){
         if(!audioPrompt.trim()||audioPrompt.trim().length<8)throw new Error("Describe the music or sound effect in at least 8 characters.");
         const endpoint=audioKind==="music"?"generate-music":"generate-sfx";
-        const body={prompt:audioPrompt,duration_seconds:Number(audioDuration)||30,start:0,volume:audioKind==="music"?35:80};
+        const body={prompt:audioPrompt,duration_seconds:Number(audioDuration)||30,start:Number(audioStart)||0,volume:audioKind==="music"?35:80,fade_in:audioKind==="music"?2:0,fade_out:audioKind==="music"?3:0};
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/"+endpoint,{method:"POST",body:JSON.stringify(body)});
         setGeneratedAudio(items=>[data.asset,...items]);setAudioPrompt("");
         setNotice((audioKind==="music"?"Original music":"Sound effect")+" generated and saved to this plan.");
         const current=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/readiness");
         setReadiness(current);
+      }else if(action==="audioDirection"){
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/audio-direction",{method:"POST"});
+        setAudioDirection(data);setNotice("AI soundtrack cue sheet created. Review cues and generate the ones you want.");
+      }else if(action==="useAudioCue"){
+        const cue=actionCue;
+        setAudioPrompt(cue.prompt);setAudioKind(cue.kind==="music"?"music":"sfx");
+        setAudioDuration(cue.duration_seconds);setAudioStart(cue.timeline_start_seconds||0);
+        setNotice("Cue loaded into the audio generator. Review the prompt and generate when ready.");
       }else if(action==="continuity"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/continuity-review",{method:"POST"});
         setContinuityReview(data);setAckFlags(false);setNotice("Continuity scan completed. Human approval is required before assembly.");
@@ -129,14 +139,21 @@ export default function FilmPipelineConsole({request,apiBase}){
       {continuityReview?.status==="awaiting_human_approval"&&<><label className="pcc-pipeline-label"><input type="checkbox" checked={ackFlags} onChange={e=>setAckFlags(e.target.checked)}/> I reviewed and acknowledge the flagged comparisons.</label><button className="primary-button" disabled={busy||(continuityReview.flagged_comparisons>0&&!ackFlags)} onClick={()=>run("approve")}>Approve continuity for assembly</button></>}
     </div>
     <div className="panel pcc-panel">
+      <div className="eyebrow">INTELLIGENT AUDIO DIRECTOR</div><h3>Direct the soundtrack</h3>
+      <p className="story-note">Analyze the ordered shot plan and create a scene-aware music, Foley, ambience and transition cue sheet. This step plans audio; it does not spend generation credits.</p>
+      <button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("audioDirection")}>Generate soundtrack direction</button>
+      {audioDirection&&<><div className="pcc-status"><span>Directed cues <b>{audioDirection.cue_count}</b></span><span>Audio assets generated <b>No</b></span></div>
+      {audioDirection.overall_mix_notes?.map((note,i)=><p className="story-note" key={"mix-"+i}>{note}</p>)}
+      <div className="audio-cue-list">{audioDirection.cues?.map(cue=><div className="pcc-status" key={cue.cue_id}><span><b>{cue.kind.toUpperCase()}</b> · {cue.scene_id} / {cue.shot_id||"scene"} · {cue.timeline_start_seconds}s</span><span>{cue.duration_seconds}s · {cue.volume_percent}%</span><p>{cue.prompt}</p><button className="outline-button" disabled={busy} onClick={()=>run("useAudioCue",cue)}>Use this cue</button></div>)}</div></>}
       <div className="eyebrow">GENERATIVE MUSIC & SOUND DESIGN</div><h3>Create original audio</h3>
       <div className="pcc-pipeline-grid">
         <label className="pcc-pipeline-label">AUDIO TYPE<select value={audioKind} onChange={e=>{setAudioKind(e.target.value);setAudioDuration(e.target.value==="music"?30:5);}}><option value="music">Original instrumental music</option><option value="sfx">Sound effect / Foley</option></select></label>
         <label className="pcc-pipeline-label">DURATION (SECONDS)<input type="number" min={audioKind==="music"?1:0.5} max={audioKind==="music"?180:30} step={audioKind==="music"?1:0.5} value={audioDuration} onChange={e=>setAudioDuration(e.target.value)}/></label>
       </div>
+      <label className="pcc-pipeline-label">TIMELINE START (SECONDS)<input type="number" min="0" step="0.1" value={audioStart} onChange={e=>setAudioStart(e.target.value)}/></label>
       <label className="pcc-pipeline-label">AUDIO DIRECTION<textarea rows="3" value={audioPrompt} onChange={e=>setAudioPrompt(e.target.value)} placeholder={audioKind==="music"?"A tense orchestral underscore, low strings, restrained percussion, gradual crescendo…":"A heavy metal door slowly creaking open in a large empty hall…"} /></label>
       <button className="primary-button" disabled={busy||!planId.trim()||audioPrompt.trim().length<8} onClick={()=>run("generateAudio")}>Generate & save {audioKind==="music"?"music":"sound effect"}</button>
-      <p className="story-note">Music uses Stability Stable Audio 3.0 (instrumental). Sound effects use ElevenLabs Sound Effects v3. Add the matching provider API keys to the engine environment. Generated assets are saved to this plan and included in the final audio timeline.</p>
+      <p className="story-note">Music uses Stability Stable Audio 3.0 (instrumental). Sound effects and Foley use ElevenLabs Sound Effects v3. Add the matching provider API keys. Generated assets are saved at the selected timeline position and included in the final audio mix.</p>
       {generatedAudio.map(asset=><div className="pcc-status" key={asset.id}><span>{asset.label}</span><span>{asset.duration_seconds?asset.duration_seconds.toFixed(1)+" sec":"duration unprobed"}</span><audio controls preload="none" src={apiBase+asset.url}/></div>)}
     </div>
     <div className="panel pcc-panel">
