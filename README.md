@@ -770,3 +770,12 @@ Limitations: paths are deterministic blocking templates based on initial actor p
 - Human approval is a release gate for final assembly. Warnings require explicit acknowledgement. Approval is bound to a SHA-256 manifest of shot jobs, active and pending audio asset records, and acting tracks; changes make the report stale and require a fresh review. Readiness reports the next sync action.
 - This is a metadata/timeline audit, not waveform cross-correlation, speech diarization, visual lip-motion measurement or proof that the visible actor is speaking. Dialogue overlaps may be intentional. It does not retime or alter the EDL, audio, acting or footage. Human review remains required.
 - The engine does not yet automatically shift dialogue, generate missing acting tracks, retime phonemes, or repair picture/audio; it proposes targeted corrections for the editor.
+
+
+## Intelligent Audio-Visual Sync Correction Director
+- POST `/api/v1/platform/pipeline/plans/{plan_id}/audio-visual-sync/correction-plan` creates a targeted correction plan from the latest account-owned synchronization review. The endpoint refuses missing or stale reviews.
+- Proposes bounded actions for audio tails outside picture, same-character dialogue overlaps, missing acting tracks, acting-duration drift, speech timing beyond the audio take and incomplete picture shots.
+- Audio-tail proposals include a suggested start/duration and estimated trim amount. Acting drift proposals include a conservative preview rate; dialogue overlap is never auto-shifted because the overlap may be intentional.
+- Integrated into the Film Pipeline Console with prioritized correction proposals and safety notes.
+- Advisory only: it does not modify audio files, timeline asset records, acting tracks, picture or the EDL. A human editor must make and review each change, then rerun synchronization so the release gate uses current sources.
+- It does not perform waveform cross-correlation, automatic lip-motion measurement, forced phoneme alignment or automated timeline edits.
