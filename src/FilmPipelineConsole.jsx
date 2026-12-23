@@ -26,6 +26,7 @@ export default function FilmPipelineConsole({request,apiBase}){
   const [directorReview,setDirectorReview]=useState(null);
   const [directorApprovalNote,setDirectorApprovalNote]=useState("");
   const [directorCuts,setDirectorCuts]=useState([]);
+  const [finalCutReport,setFinalCutReport]=useState(null);
   const [repairTasks,setRepairTasks]=useState([]);
   const [repairApprovalNote,setRepairApprovalNote]=useState("");
   const [ackRepairFlags,setAckRepairFlags]=useState(false);
@@ -94,6 +95,9 @@ export default function FilmPipelineConsole({request,apiBase}){
       }else if(action==="approveDirector"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/director-review/approve",{method:"POST",body:JSON.stringify({note:directorApprovalNote})});
         setDirectorReview({...directorReview,status:data.status});setDirectorApprovalNote("");setNotice("Director review approved. Export is unlocked if the other release gates are current.");
+      }else if(action==="finalCut"){
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/final-cut-review",{method:"POST"});
+        setFinalCutReport(data);setNotice("Dialogue-aware final-cut recommendations are ready. Review them before changing the timeline.");
       }else if(action==="createCuts"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/director-cuts",{method:"POST",body:JSON.stringify({title:filmTitle})});
         setDirectorCuts(data.versions||[]);setNotice("Three editable director-cut versions created. Render any version to preview it.");
@@ -223,7 +227,21 @@ export default function FilmPipelineConsole({request,apiBase}){
       </div>)}
     </div>
     <div className="panel pcc-panel">
-      <div className="eyebrow">AUTONOMOUS SHOT REPAIR & REPLACEMENT</div><h3>Generate, evaluate and approve a repair</h3>
+      <div className="panel pcc-panel">
+      <div className="eyebrow">AI DIRECTOR · FINAL CUT</div><h3>Dialogue-aware editorial decisions</h3>
+      <p className="story-note">Analyze scene beats, shot pacing and saved dialogue timing. Hifield proposes holds, trims or extensions but never changes the approved edit automatically.</p>
+      <button className="primary-button" disabled={busy||!planId.trim()} onClick={()=>run("finalCut")}>Analyze final cut</button>
+      {finalCutReport&&<>
+        <p className="story-note">{finalCutReport.shots_reviewed} shots · {finalCutReport.scenes_reviewed} scenes · {finalCutReport.dialogue_assets_checked} dialogue assets checked</p>
+        {finalCutReport.shot_decisions?.map((item,i)=><div className="pcc-status" key={item.shot_id||i}>
+          <span><b>{item.shot_id}</b> · {item.scene_id} · {item.beat} · <b>{item.editorial_decision.replaceAll("_"," ")}</b></span>
+          <p className="story-note">{item.reason}</p>
+          <p className="story-note">Suggested trim: in {item.suggested_trim.in_seconds}s / out {item.suggested_trim.out_seconds}s · Dialogue overlaps: {item.dialogue_overlaps.length}</p>
+        </div>)}
+        {finalCutReport.limitations?.map((item,i)=><p className="story-note" key={"final-cut-limit-"+i}>{item}</p>)}
+      </>}
+    </div>
+    <div className="eyebrow">AUTONOMOUS SHOT REPAIR & REPLACEMENT</div><h3>Generate, evaluate and approve a repair</h3>
       <p className="story-note">Prepare shot-specific briefs from QA findings, then explicitly submit selected repairs to Kling Omni. Generation may incur provider charges. Hifield merges the returned segment into the original shot while retaining its original audio and duration. A replacement cannot enter the film until it is evaluated and you approve it.</p>
       <div className="pcc-pipeline-actions"><button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("prepareRepairs")}>Prepare tasks from latest QA</button><button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("loadRepairs")}>Load saved tasks</button></div>
       {repairTasks.map(task=><div className="pcc-status" key={task.task_id}>
