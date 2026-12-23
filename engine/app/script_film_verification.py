@@ -272,6 +272,10 @@ def build_script_verification_report(
                     "scene_id": scene_id, "character": str(check.get("name", ""))[:120],
                     "detail": str(check.get("visual_evidence", ""))[:500],
                     "recommendation": "Confirm whether the character should be on-screen in this shot; if so, add a character-revealing insert or replacement."})
+        if visual_result.get("story_deviation") in {"possible", "clear"}:
+            findings.append({"code": "story_deviation", "severity": "warning" if visual_result.get("story_deviation") == "possible" else "review",
+                "shot_id": sid, "scene_id": scene_id, "detail": visual_result.get("deviation_detail", ""),
+                "recommendation": visual_result.get("targeted_replacement") or "Review this shot against the screenplay before deciding whether a replacement is needed."})
         if visual_result.get("intention_alignment") in {"partly_aligned", "conflict"}:
             findings.append({"code": "character_intention_deviation", "severity": "warning",
                 "shot_id": sid, "scene_id": scene_id, "detail": visual_result.get("intention_evidence", ""),
@@ -281,9 +285,9 @@ def build_script_verification_report(
                 "scene_id": scene_id, "detail": "Transcribed shot audio differs from the expected dialogue text.",
                 "recommendation": "Check the source audio and edit. Re-record or replace only the affected dialogue/shot if the transcript mismatch is confirmed."})
         replacement = visual_result.get("targeted_replacement", "")
-        if replacement and (action_status in {"partial", "not_evident"} or visual_result.get("story_deviation") in {"possible", "clear"}):
-            replacements.append({"shot_id": sid, "scene_id": scene_id, "priority": "high" if action_status == "not_evident" else "normal",
-                "reason": visual_result.get("deviation_detail") or visual_result.get("action_evidence", ""),
+        if replacement and (action_status in {"partial", "not_evident"} or visual_result.get("story_deviation") in {"possible", "clear"} or visual_result.get("intention_alignment") in {"partly_aligned", "conflict"}):
+            replacements.append({"shot_id": sid, "scene_id": scene_id, "priority": "high" if action_status == "not_evident" or visual_result.get("story_deviation") == "clear" else "normal",
+                "reason": visual_result.get("deviation_detail") or visual_result.get("action_evidence") or visual_result.get("intention_evidence", ""),
                 "replacement_direction": replacement, "human_approval_required": True})
         results.append({
             "shot_id": sid, "scene_id": scene_id,
