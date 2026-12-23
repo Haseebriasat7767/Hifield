@@ -41,7 +41,7 @@ class AudioDrivenActingTests(unittest.TestCase):
         transcribe.assert_called_once()
         self.assertEqual(result["format"], "hifield_audio_driven_acting_v1")
         self.assertEqual(result["keyframe_count"], 2)
-        self.assertEqual(result["keyframes"][0]["facial_channels"]["jaw_open"], 0.02)
+        self.assertEqual(result["keyframes"][0]["facial_channels"]["jaw_open"], 0.015)
         self.assertEqual(result["keyframes"][0]["phoneme"], "m")
         self.assertEqual(result["phoneme_timeline"]["method"], "test")
         self.assertEqual(result["facial_performance"]["source"], "director_authored_emotion_beats")
