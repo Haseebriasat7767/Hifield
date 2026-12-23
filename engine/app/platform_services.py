@@ -1733,6 +1733,7 @@ def create_audio_visual_sync_review(plan_id: str, data: AudioVisualSyncRequest, 
     review_id = uuid.uuid4().hex
     report["review_id"] = review_id
     report["source_manifest"] = manifest
+    report["review_status"] = "awaiting_human_approval"
     with db() as c:
         c.execute("INSERT INTO plan_audio_visual_sync(id,user_id,plan_id,report_json,source_manifest,created_at,status) VALUES(?,?,?,?,?,?,?)", (review_id,user["id"],plan_id,json.dumps(report),manifest,time.time(),"awaiting_human_approval"))
     return report
