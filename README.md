@@ -659,3 +659,21 @@ Limitations: these are deterministic editorial alternatives, not a learned autom
 - Provider output URLs are signed and expire; Hifield validates the Meshy asset host, downloads the GLB (maximum 250 MB), validates the GLB signature and stores a local copy. Usage records include provider-reported consumed credits when supplied.
 - This integration currently submits the primary reference image to Image-to-3D; extra views in a brief are not fused into geometry yet. Meshy generation does not itself guarantee production-ready topology, a humanoid rig, facial blendshapes, identity match, animation-ready skin weights or character likeness. Hifield's next steps are provider multi-image fusion where supported, automated mesh/rig diagnostics, Meshy rigging integration, and Blender import/retarget validation.
 - No live Meshy task was submitted during development; credentials and paid provider credits are required to test an actual model.
+
+
+## Neural Multi-View Character Reconstruction & Automatic Rigging
+
+The 3D Character Lab now supports a staged Meshy API v2 character workflow:
+
+- Add one to four labeled views (front, left, right, back). When at least two views are supplied, Hifield sends up to four to Meshy's **Multi-Image to 3D** endpoint, with the front view first. A single reference uses the Image-to-3D endpoint. Multi-image requests use supported Meshy 7.x geometry models, PBR texturing, a remesh target of approximately 30,000 polygons, and GLB/FBX outputs.
+- Multi-view reconstruction is not available with Smart Topology models. Hifield rejects unsupported model selections rather than silently dropping reference images. Meshy requires publicly reachable HTTPS image URLs; local media references are converted through `HIFIELD_PUBLIC_BASE_URL`.
+- After the mesh task succeeds and Hifield has saved the original GLB, the user can explicitly submit a separate humanoid **Rigging API** task. The default skeleton is Mixamo; available templates include Blender Rigify Basic Human, Unity Humanoid, Unreal Engine 5 Mannequin and others. The rig task can also return walking and running GLB animation previews.
+- Authenticated routes:
+  - `POST /api/v1/platform/characters/reconstruction/briefs/{brief_id}/generate` submits the single- or multi-view mesh generation.
+  - `GET /api/v1/platform/characters/reconstruction/generations/{generation_id}` refreshes mesh status and saves the original GLB.
+  - `POST /api/v1/platform/characters/reconstruction/generations/{generation_id}/rig` submits a separate paid rigging task after successful mesh generation.
+  - `GET /api/v1/platform/characters/reconstruction/riggings/{rigging_id}` refreshes rig status and saves the rigged GLB plus available walking/running GLB previews.
+- Mesh and rig tasks are account-scoped and persisted separately. The original unrigged GLB is never overwritten. Provider-reported credits are recorded separately for mesh and rigging tasks.
+- Provider calls are never automatic on status refresh. Mesh generation and rigging each require an explicit user action, and each may consume Meshy credits.
+
+Limitations: Multi-view fusion quality depends on consistent images of the same character and supported view angles. Meshy may reject non-humanoid or incorrectly posed models during rigging; its rigging docs recommend a clear A/T pose, correct +Z facing and a mesh below 380,000 triangles. A successful skeleton does not guarantee clean deformation, correct hands, facial blendshapes, lip-sync controls or a production-ready Hifield rig. Hifield currently stores the provider rig and sample locomotion clips but does not yet run automated deformation/retarget validation in Blender. No live Meshy generation or rigging task was submitted during CI; credentials and paid provider credits are required for an end-to-end provider test.
