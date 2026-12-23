@@ -252,25 +252,28 @@ def create_speech(request: SpeechGenerationRequest):
 
 
 @app.post("/api/v1/render")
-def create_render(request: RenderRequest):
+def create_render(request: RenderRequest, request_context: Request):
     try:
-        return submit_render(request.model_dump(), request.title, request.width, request.height, request.fps)
+        user = request_context.state.hifield_user
+        return submit_render(request.model_dump(), request.title, request.width, request.height, request.fps, owner_id=user["id"])
     except RenderError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.get("/api/v1/render/{job_id}")
-def render_status(job_id: str):
+def render_status(job_id: str, request_context: Request):
     try:
-        return get_render_status(job_id)
+        user = request_context.state.hifield_user
+        return get_render_status(job_id, user["id"])
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Render job not found.") from exc
 
 
 @app.post("/api/v1/render/{job_id}/retry")
-def retry_render_job(job_id: str):
+def retry_render_job(job_id: str, request_context: Request):
     try:
-        return retry_render(job_id)
+        user = request_context.state.hifield_user
+        return retry_render(job_id, user["id"])
     except RenderError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except FileNotFoundError as exc:
