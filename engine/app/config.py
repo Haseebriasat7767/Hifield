@@ -16,7 +16,7 @@ class Settings:
     quality_vision_max_shots: int = max(0, min(40, int(os.getenv("HIFIELD_QUALITY_VISION_MAX_SHOTS", "20"))))
     media_dir: str = os.getenv("HIFIELD_MEDIA_DIR", "generated")
     meshy_api_key: str = os.getenv("HIFIELD_MESHY_API_KEY", "")
-    meshy_model: str = os.getenv("HIFIELD_MESHY_MODEL", "meshy-t3-preview")
+    meshy_model: str = os.getenv("HIFIELD_MESHY_MODEL", "meshy-7.5")
     meshy_texture_model: str = os.getenv("HIFIELD_MESHY_TEXTURE_MODEL", "meshy-7")
     video_api_base: str = os.getenv("HIFIELD_VIDEO_API_BASE", "https://api.replicate.com").rstrip("/")
     video_api_key: str = os.getenv("HIFIELD_VIDEO_API_KEY", "")
