@@ -779,3 +779,12 @@ Limitations: paths are deterministic blocking templates based on initial actor p
 - Integrated into the Film Pipeline Console with prioritized correction proposals and safety notes.
 - Advisory only: it does not modify audio files, timeline asset records, acting tracks, picture or the EDL. A human editor must make and review each change, then rerun synchronization so the release gate uses current sources.
 - It does not perform waveform cross-correlation, automatic lip-motion measurement, forced phoneme alignment or automated timeline edits.
+
+
+## Visual Lip-Sync Verification Engine
+- Authenticated endpoint: `POST /api/v1/platform/pipeline/plans/{plan_id}/shots/{shot_id}/visual-lip-sync` with an active `dialogue_asset_id`, optional `sample_fps` (0.5–4, default 2) and `tolerance_seconds` (0.05–1, default 0.22).
+- The endpoint verifies plan and dialogue ownership, loads the associated audio-timed word boundaries, maps them from the plan timeline into the selected shot's local time, then samples the completed shot with FFmpeg.
+- A configured vision model estimates face visibility and mouth aperture (closed-to-open) from ordered frames. Hifield compares mouth-aperture transitions and closed-mouth samples against timed speech windows, returning evidence, a bounded advisory score and findings.
+- The Film Pipeline Console exposes shot ID and active dialogue selection, the analysis action, score and review findings.
+- Requires FFmpeg/ffprobe, local media access, `HIFIELD_API_KEY` and a vision-capable `HIFIELD_VISION_MODEL`. Vision provider costs apply; live provider analysis has not been verified by CI.
+- This is sparse visual triage, not phoneme-level lip-reading, speaker identification, exact audiovisual offset measurement, or automatic correction. Profile views, occlusion, small faces and subtle/stylized animation can make the result uncertain. Human review remains mandatory.
