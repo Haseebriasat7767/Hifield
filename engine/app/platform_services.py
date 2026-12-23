@@ -130,6 +130,19 @@ class PlanIdentityReference(BaseModel):
 class PlanIdentityReferenceBatch(BaseModel):
     references: list[PlanIdentityReference] = Field(min_length=1, max_length=12)
 
+class PlanMusicAsset(BaseModel):
+    url: str = Field(min_length=8, max_length=500)
+    id: str | None = Field(default=None, max_length=100)
+    label: str = Field(default="Music", max_length=160)
+    start: float = Field(default=0, ge=0, le=86400)
+    duration: float = Field(default=60, gt=0, le=3600)
+    volume: float = Field(default=35, ge=0, le=150)
+    fade_in: float = Field(default=0, ge=0, le=30)
+    fade_out: float = Field(default=0, ge=0, le=30)
+
+class PlanMusicAssetBatch(BaseModel):
+    assets: list[PlanMusicAsset] = Field(min_length=1, max_length=40)
+
 class ContinuityApproval(BaseModel):
     acknowledge_flags: bool = False
     note: str = Field(min_length=8, max_length=1000)
@@ -555,9 +568,12 @@ def assemble_production_plan(plan_id: str, data: PlanAssemblyRequest, user=Depen
     try:
         with db() as c:
             saved_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='dialogue' ORDER BY created_at", (user["id"], plan_id)).fetchall()
+            saved_music_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='music' ORDER BY created_at", (user["id"], plan_id)).fetchall()
         saved_voice = [json.loads(row["asset_json"]) for row in saved_rows]
+        saved_music = [json.loads(row["asset_json"]) for row in saved_music_rows]
         voice_assets = saved_voice + data.voice_assets
-        edl = build_plan_edl(plan_id, jobs, data.title, voice_assets, data.music_assets, data.width, data.height, data.fps)
+        music_assets = saved_music + data.music_assets
+        edl = build_plan_edl(plan_id, jobs, data.title, voice_assets, music_assets, data.width, data.height, data.fps)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     render_job = None
@@ -614,6 +630,26 @@ def generate_plan_dialogue(plan_id: str, data: DialogueBatchRequest, user=Depend
         "plan_id": plan_id, "generated": len(generated), "assets": generated,
         "note": "Speech is generated from the dialogue text supplied in this request. Timing uses measured MP3 duration when FFprobe is available, otherwise an estimate; review sync and lip movement.",
     }
+
+
+@router.post("/pipeline/plans/{plan_id}/music-assets", status_code=201)
+def save_plan_music_assets(plan_id: str, data: PlanMusicAssetBatch, user=Depends(current_user)):
+    if not _account_plan_jobs(plan_id, user["id"]):
+        raise HTTPException(404, "Production plan not found for this account.")
+    assets = []
+    for item in data.assets:
+        if not item.url.startswith("/media/"):
+            raise HTTPException(422, "Music assets must use local /media/ URLs.")
+        asset = item.model_dump()
+        asset["id"] = asset["id"] or uuid.uuid4().hex
+        asset["volume"] = min(100, asset["volume"])
+        assets.append(asset)
+    with db() as c:
+        c.execute("DELETE FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='music'", (user["id"], plan_id))
+        for asset in assets:
+            c.execute("INSERT INTO plan_audio_assets(id,user_id,plan_id,kind,asset_json,created_at) VALUES(?,?,?,?,?,?)",
+                      (asset["id"], user["id"], plan_id, "music", json.dumps(asset), time.time()))
+    return {"plan_id": plan_id, "saved": len(assets), "assets": assets}
 
 
 @router.get("/pipeline/plans/{plan_id}/audio-assets")
