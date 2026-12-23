@@ -72,6 +72,19 @@ def claim_shot_job():
         }
 
 
+def _checkpoint_provider_job(job_id: str, local_video_job_id: str):
+    with _connect() as conn:
+        row = conn.execute("SELECT payload FROM jobs WHERE id=? AND status='running'", (job_id,)).fetchone()
+        if row is None:
+            raise RuntimeError("Job lease was lost before provider checkpoint.")
+        payload = json.loads(row["payload"])
+        payload["provider_local_job_id"] = local_video_job_id
+        conn.execute(
+            "UPDATE jobs SET payload=?, lease_until=?, updated_at=? WHERE id=? AND status='running'",
+            (json.dumps(payload), time.time() + LEASE_SECONDS, time.time(), job_id),
+        )
+
+
 def _heartbeat(job_id: str):
     now = time.time()
     with _connect() as conn:
@@ -119,12 +132,17 @@ def execute_shot_job(job: dict) -> dict:
     }
     if shot.get("image_url"):
         request["image_url"] = shot["image_url"]
-    submitted = submit_video_job(request)
-    provider_job_id = submitted.get("job_id")
-    if not provider_job_id:
-        raise VideoProviderError("Video adapter did not return a local job ID.")
+    provider_job_id = payload.get("provider_local_job_id")
+    if provider_job_id:
+        latest = refresh_video_job(provider_job_id)
+    else:
+        latest = submit_video_job(request)
+        provider_job_id = latest.get("job_id")
+        if not provider_job_id:
+            raise VideoProviderError("Video adapter did not return a local job ID.")
+        # Persist immediately so restarts resume polling rather than resubmit.
+        _checkpoint_provider_job(job["id"], provider_job_id)
     deadline = time.time() + VIDEO_TIMEOUT
-    latest = submitted
     while time.time() < deadline:
         status = str(latest.get("status", "")).lower()
         if status in ("succeeded", "successful", "completed"):
