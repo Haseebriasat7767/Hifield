@@ -322,7 +322,8 @@ def provider_health(user=Depends(current_user)):
         "text":bool(settings.api_key and routes.get("text",{}).get("configured")),
         "image":bool(settings.api_key and routes.get("image",{}).get("configured")),
         "speech":bool(settings.api_key and routes.get("speech",{}).get("configured")),
-        "video":bool(settings.video_api_key and routes.get("video",{}).get("configured")),\n        "character_3d":bool(settings.meshy_api_key),
+        "video":bool(settings.video_api_key and routes.get("video",{}).get("configured")),
+        "character_3d":bool(settings.meshy_api_key),
     }
     return {"status":"configuration_check","live_vendor_probe":False,"modalities":{
         task:{"configured":readiness.get(task,False),"route":routes.get(task,{})}
