@@ -1,5 +1,14 @@
 # Hifield — Original AI Film Studio
 
+## Live Facial Performance Preview & Calibration Studio
+
+- The Character Reconstruction Studio provides neutral, smile, anger, sadness, surprise and speech expression presets, plus a bounded intensity slider.
+- The interactive GLB viewer applies available facial morph targets live and clears controls not used by the selected preset so old expressions do not remain stuck.
+- Users can apply a preview expression to the multi-character Digital Actor Stage and save an explicitly approved character profile in browser-local storage. The profile is attached to that character's stage asset and overrides the authored facial track for the previewed character.
+- Profile format: `hifield_facial_profile_v1`, with character name, preset, intensity, channel values, approval flag and local save timestamp. Profiles are local to the browser; server-side account synchronization/versioning is not implemented yet.
+- This is a morph-target preview, not facial motion capture or automatic deformation calibration. Unsupported morphs remain visually unchanged; provider rigs may contain no facial blendshapes. The Stage and viewer must be tested with the actual GLB in a supported browser/WebGL environment before production use. No GLB, source animation or screenplay is modified.
+
+
 ## Character-Specific Facial Intelligence & Rig Calibration
 
 - Rig compatibility inspection reads glTF 2.0 mesh primitive morph targets and names from `mesh.extras.targetNames`; unnamed targets receive stable mesh/index labels.
