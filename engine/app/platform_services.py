@@ -22,6 +22,7 @@ from .quality_supervisor import inspect_plan_quality, _source_manifest, QualityR
 from .repair_intelligence import build_repair_tasks, build_script_repair_tasks
 from .video_continuity import evaluate_replacement_video, VideoContinuityError
 from .rig_compatibility import inspect_glb_rig, retarget_choreography, RigCompatibilityError
+from .audio_visual_sync import build_audio_visual_sync_report
 
 router = APIRouter(prefix="/api/v1/platform", tags=["platform"])
 DB = Path(__file__).resolve().parent.parent / "generated" / "platform.sqlite3"
@@ -45,6 +46,8 @@ def init_platform():
         CREATE TABLE IF NOT EXISTS plan_dialogue_animations(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,animation_json TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_plan_dialogue_animations ON plan_dialogue_animations(user_id,plan_id,created_at);
         CREATE TABLE IF NOT EXISTS plan_dialogue_acting(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,acting_json TEXT NOT NULL,created_at REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS plan_audio_visual_sync(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,source_manifest TEXT NOT NULL,created_at REAL NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_plan_audio_visual_sync ON plan_audio_visual_sync(user_id,plan_id,created_at);
         CREATE INDEX IF NOT EXISTS idx_plan_dialogue_acting ON plan_dialogue_acting(user_id,plan_id,created_at);
         CREATE TABLE IF NOT EXISTS plan_identity_refs(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,profile_json TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_plan_identity_refs ON plan_identity_refs(user_id,plan_id);
@@ -177,6 +180,10 @@ class ActingPerformanceRequest(BaseModel):
     acting_intensity: float | None = Field(default=None, ge=0.25, le=1.5)
     emotion_beats: list[dict] = Field(default_factory=list, max_length=40)
 
+
+
+class AudioVisualSyncRequest(BaseModel):
+    tolerance_seconds: float = Field(default=0.12, ge=0.02, le=1.0)
 
 
 class CharacterReconstructionRequest(BaseModel):
@@ -1679,6 +1686,51 @@ def list_plan_audio_assets(plan_id: str, user=Depends(current_user)):
     return {"plan_id": plan_id, "assets": [{**json.loads(row["asset_json"]), "kind": row["kind"]} for row in rows]}
 
 
+
+
+def _audio_visual_sync_manifest(jobs, audio_rows, acting_rows):
+    source = {
+        "shots": [{"id": row.get("id"), "status": row.get("status"), "payload": row.get("payload"), "result": row.get("result")} for row in jobs],
+        "audio": [{"id": row["id"], "kind": row["kind"], "asset_json": row["asset_json"], "created_at": row["created_at"]} for row in audio_rows],
+        "acting": [{"id": row["id"], "acting_json": row["acting_json"], "created_at": row["created_at"]} for row in acting_rows],
+    }
+    return hashlib.sha256(json.dumps(source, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _build_account_audio_visual_sync(plan_id, user_id, tolerance):
+    jobs = _account_plan_jobs(plan_id, user_id)
+    if not jobs: raise HTTPException(404, "Production plan not found for this account.")
+    with db() as c:
+        audio_rows = c.execute("SELECT id,kind,asset_json,created_at FROM plan_audio_assets WHERE user_id=? AND plan_id=? ORDER BY created_at", (user_id, plan_id)).fetchall()
+        acting_rows = c.execute("SELECT id,acting_json,created_at FROM plan_dialogue_acting WHERE user_id=? AND plan_id=? ORDER BY created_at", (user_id, plan_id)).fetchall()
+    assets = [{**json.loads(row["asset_json"]), "id": row["id"], "kind": row["kind"]} for row in audio_rows]
+    acting = [json.loads(row["acting_json"]) for row in acting_rows]
+    try: report = build_audio_visual_sync_report(plan_id, jobs, assets, acting, tolerance)
+    except ValueError as exc: raise HTTPException(422, str(exc)) from exc
+    return report, _audio_visual_sync_manifest(jobs, audio_rows, acting_rows)
+
+
+@router.post("/pipeline/plans/{plan_id}/audio-visual-sync", status_code=201)
+def create_audio_visual_sync_review(plan_id: str, data: AudioVisualSyncRequest, user=Depends(current_user)):
+    report, manifest = _build_account_audio_visual_sync(plan_id, user["id"], data.tolerance_seconds)
+    review_id = uuid.uuid4().hex
+    report["review_id"] = review_id
+    report["source_manifest"] = manifest
+    with db() as c:
+        c.execute("INSERT INTO plan_audio_visual_sync(id,user_id,plan_id,report_json,source_manifest,created_at) VALUES(?,?,?,?,?,?)", (review_id,user["id"],plan_id,json.dumps(report),manifest,time.time()))
+    return report
+
+
+@router.get("/pipeline/plans/{plan_id}/audio-visual-sync")
+def get_audio_visual_sync_review(plan_id: str, user=Depends(current_user)):
+    with db() as c:
+        row = c.execute("SELECT report_json,source_manifest FROM plan_audio_visual_sync WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"],plan_id)).fetchone()
+    if not row: raise HTTPException(404, "No audio-visual synchronization review exists for this plan.")
+    report = json.loads(row["report_json"])
+    _, current_manifest = _build_account_audio_visual_sync(plan_id,user["id"],report.get("tolerance_seconds",0.12))
+    report["stale"] = current_manifest != row["source_manifest"]
+    if report["stale"]: report["status"] = "stale"
+    return report
 
 
 @router.get("/pipeline/renders/{render_job_id}")
