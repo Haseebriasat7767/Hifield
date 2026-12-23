@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 from typing import Any
+from .phoneme_alignment import build_phoneme_timeline
 
 FORMAT = "hifield_facial_reconstruction_v1"
 
@@ -114,7 +115,13 @@ def reconstruct_facial_performance(acting_track: dict[str, Any], transition_seco
     source_frames = acting_track.get("keyframes") or []
     if not source_frames or len(source_frames) > 36001:
         raise ValueError("Acting track must contain 1–36001 facial/body keyframes.")
-    phones = acting_track.get("phoneme_timeline", {}).get("phonemes") or []
+    phoneme_track = acting_track.get("phoneme_timeline") or {}
+    phones = phoneme_track.get("phonemes") or []
+    if not phones and acting_track.get("aligned_words"):
+        phoneme_track = build_phoneme_timeline(acting_track["aligned_words"], fps=int(acting_track.get("fps", 24)))
+        phones = phoneme_track.get("phonemes") or []
+    if not phones:
+        raise ValueError("Audio-aligned words or a valid phoneme timeline are required to reconstruct speech articulation.")
     if len(phones) > 20000:
         raise ValueError("Phoneme timeline exceeds the supported limit.")
     for phone in phones:
@@ -198,7 +205,7 @@ def reconstruct_facial_performance(acting_track: dict[str, Any], transition_seco
         "fps": fps, "keyframes": frames, "keyframe_count": len(frames),
         "channel_groups": {"facial": available},
         "rig_target_aliases": {key: RIG_TARGETS[key] for key in available if key in RIG_TARGETS},
-        "phonemes_used": len(phones), "speech_articulation_frames": transition_count,
+        "phonemes_used": len(phones), "phoneme_method": phoneme_track.get("method", "provided"), "speech_articulation_frames": transition_count,
         "emotion_beats_used": len(expression_track.get("beats") or []),
         "character_profile": {"profile_id": profile.get("profile_id"), "expression_gain": gain,
                               "disabled_channels": sorted(disabled)},
