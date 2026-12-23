@@ -10,6 +10,7 @@ import math
 import shutil
 import subprocess
 import uuid
+from fractions import Fraction
 from pathlib import Path
 from PIL import Image, ImageStat, ImageFilter, ImageChops
 from .config import settings
@@ -270,6 +271,25 @@ def inspect_plan_quality(plan_id: str, jobs: list[dict]) -> dict:
                 "recommendation": "Compare both shots on a calibrated display; adjust per-shot brightness, contrast or saturation only if the change is unintended."})
             if current["status"] == "passed":
                 current["status"] = "warning"
+            current["quality_score"] = max(0, current["quality_score"]-8)
+    for previous, current in zip(reports, reports[1:]):
+        ratio_delta = abs(previous["metadata"]["aspect_ratio"] - current["metadata"]["aspect_ratio"])
+        if ratio_delta > 0.04:
+            current["findings"].append({"severity": "warning", "code": "aspect_ratio_mismatch",
+                "message": f"Adjacent shots have different source aspect ratios ({previous['metadata']['aspect_ratio']} vs {current['metadata']['aspect_ratio']}).",
+                "recommendation": "Check framing and crop consistency before final delivery."})
+            current["status"] = "warning" if current["status"] == "passed" else current["status"]
+            current["quality_score"] = max(0, current["quality_score"]-8)
+        try:
+            previous_fps = float(Fraction(previous["metadata"]["fps"]))
+            current_fps = float(Fraction(current["metadata"]["fps"]))
+        except (ValueError, ZeroDivisionError):
+            previous_fps = current_fps = 0
+        if previous_fps and current_fps and abs(previous_fps-current_fps) > 2:
+            current["findings"].append({"severity": "warning", "code": "frame_rate_mismatch",
+                "message": f"Adjacent shots use different frame rates ({previous_fps:.2f} vs {current_fps:.2f} fps).",
+                "recommendation": "Review motion cadence and conform the clips to the intended project frame rate."})
+            current["status"] = "warning" if current["status"] == "passed" else current["status"]
             current["quality_score"] = max(0, current["quality_score"]-8)
     critical = sum(1 for report in reports for finding in report["findings"] if finding["severity"] == "critical")
     warnings = sum(1 for report in reports for finding in report["findings"] if finding["severity"] == "warning")
