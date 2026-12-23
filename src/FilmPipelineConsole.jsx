@@ -121,6 +121,13 @@ export default function FilmPipelineConsole({request,apiBase}){
       }else if(action==="loadScriptVerification"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/script-verification");
         setScriptVerification(data);setNotice("Saved script-to-film verification loaded.");
+      }else if(action==="createScriptRepairs"){
+        if(!scriptVerification)throw new Error("Run or load script-to-film verification first.");
+        if(scriptVerification.status==="stale")throw new Error("The screenplay verification is stale. Rerun it against the current footage.");
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/script-repair-tasks",{method:"POST"});
+        const existingIds=new Set(repairTasks.map(item=>item.task_id));
+        setRepairTasks(items=>[...items,...(data.tasks||[]).filter(item=>!existingIds.has(item.task_id))]);
+        setNotice(data.tasks_created+" screenplay-directed repair tasks prepared. No generation credits were used. "+(data.excluded_dialogue_findings?.length||0)+" dialogue-only findings remain assigned to audio correction.");
       }else if(action==="finalCut"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/final-cut-review",{method:"POST"});
         setFinalCutReport(data);setNotice("Dialogue-aware final-cut recommendations are ready. Review them before changing the timeline.");
@@ -318,10 +325,10 @@ export default function FilmPipelineConsole({request,apiBase}){
     </div>
     <div className="eyebrow">AUTONOMOUS SHOT REPAIR & REPLACEMENT</div><h3>Generate, evaluate and approve a repair</h3>
       <p className="story-note">Prepare shot-specific briefs from QA findings, then explicitly submit selected repairs to Kling Omni. Generation may incur provider charges. Hifield merges the returned segment into the original shot while retaining its original audio and duration. A replacement cannot enter the film until it is evaluated and you approve it.</p>
-      <div className="pcc-pipeline-actions"><button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("prepareRepairs")}>Prepare tasks from latest QA</button><button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("loadRepairs")}>Load saved tasks</button></div>
+      <div className="pcc-pipeline-actions"><button className="primary-button" disabled={busy||!planId.trim()||!scriptVerification||scriptVerification.status==="stale"} onClick={()=>run("createScriptRepairs")}>Create repairs from screenplay findings</button><button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("prepareRepairs")}>Prepare tasks from latest QA</button><button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("loadRepairs")}>Load saved tasks</button></div><p className="story-note">Screenplay-directed tasks require a current visual quality review and saved canonical identity references. Creating briefs is free; submitting an individual task to Kling Omni is a separate paid action. Dialogue-only mismatches are not sent to video repair because the current repair workflow preserves source audio.</p>
       {repairTasks.map(task=><div className="pcc-status" key={task.task_id}>
-        <span><b>{task.shot_id}</b> · {task.finding?.severity?.toUpperCase()} · {task.finding?.code||task.finding?.category} · target {task.target_timestamp_seconds}s · <b>{task.status}</b></span>
-        <p className="story-note">{task.finding?.description||task.finding?.message}</p>
+        <span><b>{task.shot_id}</b> · {task.finding?.source==="script_fidelity"?"SCREENPLAY FIDELITY":task.finding?.severity?.toUpperCase()} · {task.finding?.code||task.finding?.category} · target {task.target_timestamp_seconds}s · <b>{task.status}</b></span>
+        <p className="story-note">{task.finding?.description||task.finding?.message}</p>{task.finding?.replacement_direction&&<p className="story-note">Screenplay correction: {task.finding.replacement_direction}</p>}
         <p className="story-note">References: {task.canonical_references?.map(ref=>ref.name).join(", ")||"No canonical references saved"} · Previous: {task.neighbor_context?.previous?.shot_id||"none"} · Next: {task.neighbor_context?.next?.shot_id||"none"}</p>
         <textarea rows="4" readOnly value={task.repair_prompt}/>
         {task.replacement_video_url&&<div className="pcc-pipeline-grid">
