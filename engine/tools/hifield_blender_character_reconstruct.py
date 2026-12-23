@@ -146,22 +146,54 @@ def main():
             "Smile": lambda w: max(0.0,abs(w.x-head_center.x)-radius*0.20)*0.12,
             "Frown": lambda w: max(0.0,abs(w.x-head_center.x)-radius*0.20)*0.10,
             "Brow_Raise": lambda w: max(0.0,w.z-(head_center.z+radius*0.20))*0.10,
+            "Brow_Furrow": lambda w: -(w.x-head_center.x)*0.055,
+            "Cheek_Raise": lambda w: max(0.0,abs(w.x-head_center.x)-radius*0.18)*0.08,
+            "Eye_Squint": lambda w: -0.012,
+            "Eye_Wide": lambda w: 0.012,
+            "Nose_Wrinkle": lambda w: -(w.x-head_center.x)*0.045,
+            "Upper_Lip_Raise": lambda w: 0.012,
+            "Jaw_Tension": lambda w: -0.008,
+            "Smirk": lambda w: max(0.0,w.x-head_center.x)*0.09,
         }
         for key_name, x_delta in facial_specs.items():
             key = body.shape_key_add(name=key_name)
             for i, vertex in enumerate(body.data.vertices):
                 world = body.matrix_world @ vertex.co
-                if (world.z > head_center.z-radius*0.48 and
+                face_region = (
+                    world.z > head_center.z-radius*0.48 and
                     world.z < head_center.z+radius*0.48 and
                     abs(world.x-head_center.x) < radius*0.72 and
-                    world.y < head_center.y-radius*0.30):
-                    delta = x_delta(world)
-                    key.data[i].co.x += delta
-                    if key_name == "Mouth_Wide": key.data[i].co.z += 0.006
-                    elif key_name == "Mouth_Round": key.data[i].co.y -= 0.012
-                    elif key_name in ("Smile","Frown"): key.data[i].co.z += delta if key_name == "Smile" else -delta
-                    elif key_name == "Brow_Raise": key.data[i].co.z += 0.018
-                    elif key_name == "Teeth_Show": key.data[i].co.y -= 0.006
+                    world.y < head_center.y-radius*0.30
+                )
+                if not face_region:
+                    continue
+                if key_name.startswith("Brow_") and world.z < head_center.z+radius*0.22:
+                    continue
+                if key_name in ("Eye_Squint","Eye_Wide") and abs(world.z-(head_center.z+radius*0.12)) > radius*0.13:
+                    continue
+                if key_name == "Nose_Wrinkle" and abs(world.x-head_center.x) > radius*0.18:
+                    continue
+                if key_name == "Upper_Lip_Raise" and not (head_center.z-radius*0.20 < world.z < head_center.z+radius*0.02):
+                    continue
+                if key_name == "Jaw_Tension" and world.z > head_center.z-radius*0.16:
+                    continue
+                if key_name == "Smirk" and world.x < head_center.x:
+                    continue
+                delta = x_delta(world)
+                key.data[i].co.x += delta
+                if key_name == "Mouth_Wide": key.data[i].co.z += 0.006
+                elif key_name == "Mouth_Round": key.data[i].co.y -= 0.012
+                elif key_name in ("Smile","Frown"): key.data[i].co.z += delta if key_name == "Smile" else -delta
+                elif key_name == "Brow_Raise": key.data[i].co.z += 0.018
+                elif key_name == "Brow_Furrow": key.data[i].co.z -= 0.01
+                elif key_name == "Cheek_Raise": key.data[i].co.z += 0.008
+                elif key_name == "Eye_Squint": key.data[i].co.z -= 0.006
+                elif key_name == "Eye_Wide": key.data[i].co.z += 0.006
+                elif key_name == "Nose_Wrinkle": key.data[i].co.z += 0.004
+                elif key_name == "Upper_Lip_Raise": key.data[i].co.z += 0.01
+                elif key_name == "Jaw_Tension": key.data[i].co.y -= 0.008
+                elif key_name == "Smirk": key.data[i].co.z += 0.01
+                elif key_name == "Teeth_Show": key.data[i].co.y -= 0.006
             key.slider_min=0.0; key.slider_max=1.0
 
         # Eyes, irises and hair are separate head-bone weighted objects.
