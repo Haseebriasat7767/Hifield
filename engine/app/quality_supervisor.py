@@ -115,6 +115,29 @@ def _estimate_global_translation(previous: Path, current: Path) -> dict:
             "match_error": round(best_error, 2)}
 
 
+def _dense_optical_flow(previous: Path, current: Path) -> dict:
+    """Optional Farneback flow summary at 160x90; vectors are pixels per sample."""
+    try:
+        import cv2
+        import numpy as np
+    except ImportError:
+        return {"available": False, "reason": "Install engine/requirements-quality-advanced.txt to enable dense optical flow."}
+    with Image.open(previous) as a, Image.open(current) as b:
+        first = np.asarray(a.convert("L").resize((160, 90)), dtype=np.uint8)
+        second = np.asarray(b.convert("L").resize((160, 90)), dtype=np.uint8)
+    flow = cv2.calcOpticalFlowFarneback(first, second, None, 0.5, 3, 15, 3, 5, 1.2, 0)
+    dx, dy = flow[..., 0], flow[..., 1]
+    magnitude = np.sqrt(dx * dx + dy * dy)
+    median_dx, median_dy = float(np.median(dx)), float(np.median(dy))
+    residual = np.sqrt((dx - median_dx) ** 2 + (dy - median_dy) ** 2)
+    return {"available": True, "global_dx": round(median_dx, 3), "global_dy": round(median_dy, 3),
+        "global_magnitude": round(math.hypot(median_dx, median_dy), 3),
+        "median_magnitude": round(float(np.median(magnitude)), 3),
+        "p95_magnitude": round(float(np.percentile(magnitude, 95)), 3),
+        "local_motion_residual": round(float(np.median(residual)), 3),
+        "motion_coherence": round(float(np.mean(residual < 1.5)), 3)}
+
+
 def _temporal_metrics(samples: list[dict]) -> dict:
     if not samples:
         return {"luminance_stddev": 0, "max_luminance_step": 0, "flicker_score": 0,
@@ -125,6 +148,10 @@ def _temporal_metrics(samples: list[dict]) -> dict:
     alternating = sum(1 for a, b in zip(steps, steps[1:]) if a * b < 0 and abs(a) > 8 and abs(b) > 8)
     diffs = [float(x.get("frame_difference", 0)) for x in samples[1:]]
     shifts = [x.get("global_translation", {}) for x in samples[1:]]
+    flows = [x.get("optical_flow", {}) for x in samples[1:] if x.get("optical_flow", {}).get("available")]
+    flow_vectors = [(float(x["global_dx"]), float(x["global_dy"])) for x in flows]
+    flow_vector_changes = [math.hypot(flow_vectors[i][0]-flow_vectors[i-1][0], flow_vectors[i][1]-flow_vectors[i-1][1])
+                           for i in range(1, len(flow_vectors))]
     magnitudes = [float(x.get("magnitude", 0)) for x in shifts]
     vectors = [(float(x.get("x", 0)), float(x.get("y", 0))) for x in shifts]
     shift_changes = [math.hypot(vectors[i][0]-vectors[i-1][0], vectors[i][1]-vectors[i-1][1])
@@ -136,7 +163,13 @@ def _temporal_metrics(samples: list[dict]) -> dict:
             "frame_difference_spikes": sum(1 for x in diffs if x > 35),
             "estimated_global_translation_mean": round(sum(magnitudes)/len(magnitudes), 2) if magnitudes else 0,
             "estimated_global_translation_max": round(max(magnitudes, default=0), 2),
-            "global_motion_jitter": round(math.sqrt(sum(x*x for x in shift_changes)/len(shift_changes)), 2) if shift_changes else 0}
+            "global_motion_jitter": round(math.sqrt(sum(x*x for x in shift_changes)/len(shift_changes)), 2) if shift_changes else 0,
+            "optical_flow_pairs": len(flows),
+            "optical_flow_global_motion_mean": round(sum(x["global_magnitude"] for x in flows)/len(flows), 3) if flows else None,
+            "optical_flow_local_motion_mean": round(sum(x["local_motion_residual"] for x in flows)/len(flows), 3) if flows else None,
+            "optical_flow_p95_mean": round(sum(x["p95_magnitude"] for x in flows)/len(flows), 3) if flows else None,
+            "optical_flow_motion_coherence": round(sum(x["motion_coherence"] for x in flows)/len(flows), 3) if flows else None,
+            "optical_flow_jitter": round(math.sqrt(sum(x*x for x in flow_vector_changes)/len(flow_vector_changes)), 3) if flow_vector_changes else 0}
 
 
 def _shot_findings(metadata: dict, samples: list[dict], temporal: dict) -> list[dict]:
@@ -174,6 +207,15 @@ def _shot_findings(metadata: dict, samples: list[dict], temporal: dict) -> list[
         findings.append({"severity": "warning", "code": "unstable_global_motion",
             "message": "Coarse whole-frame translation estimates change abruptly across sampled frames.",
             "recommendation": "Review for unwanted camera shake or unstable generated motion; intentional handheld movement may produce the same signal."})
+    if temporal.get("optical_flow_pairs", 0) >= 2:
+        if temporal.get("optical_flow_jitter", 0) >= 4 and temporal.get("optical_flow_motion_coherence", 0) >= 0.45:
+            findings.append({"severity": "warning", "code": "optical_flow_camera_shake",
+                "message": "Dense optical flow indicates changing coherent whole-frame motion between samples.",
+                "recommendation": "Inspect for unintended camera shake. Intentional handheld motion, rapid reframing and scene cuts can trigger this indicator."})
+        if temporal.get("optical_flow_local_motion_mean", 0) >= 5:
+            findings.append({"severity": "info", "code": "high_local_motion",
+                "message": "Dense optical flow detects substantial local movement beyond the dominant global motion.",
+                "recommendation": "Review fast actor movement, deformation or generated motion for temporal artifacts."})
     if temporal["frame_difference_spikes"] > max(2, len(samples)//8):
         findings.append({"severity": "warning", "code": "irregular_frame_change",
             "message": "Several sampled frame transitions have unusually large visual differences.",
@@ -206,6 +248,7 @@ def _extract_samples(path: Path, duration: float, ffmpeg: str, sample_dir: Path)
                 difference = ImageStat.Stat(diff).mean[0]
         metrics["frame_difference"] = round(difference, 2)
         metrics["global_translation"] = _estimate_global_translation(previous, frame_path) if previous else {"x": 0, "y": 0, "magnitude": 0, "match_error": 0}
+        metrics["optical_flow"] = _dense_optical_flow(previous, frame_path) if previous else {"available": False, "reason": "First frame has no preceding sample."}
         metrics["timestamp_seconds"] = round(min(index / rate, duration), 2)
         samples.append(metrics)
         previous = frame_path
