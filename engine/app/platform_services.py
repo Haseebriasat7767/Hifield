@@ -449,7 +449,7 @@ def generate_plan_dialogue(plan_id: str, data: DialogueBatchRequest, user=Depend
             raise HTTPException(503, str(exc)) from exc
         except AudioProviderError as exc:
             raise HTTPException(502, str(exc)) from exc
-        duration = line.duration or max(0.8, len(line.text.split()) / 2.5)
+        duration = line.duration or asset.get("duration_seconds") or max(0.8, len(line.text.split()) / 2.5)
         saved = {
             "id": asset["id"], "url": asset["url"],
             "label": line.character + " — dialogue " + str(index + 1),
