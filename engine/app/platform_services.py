@@ -45,9 +45,10 @@ def init_platform():
         CREATE TABLE IF NOT EXISTS plan_director_reviews(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL,updated_at REAL NOT NULL,approved_by TEXT,approval_note TEXT);
         CREATE INDEX IF NOT EXISTS idx_plan_director_reviews ON plan_director_reviews(user_id,plan_id,created_at);
         CREATE TABLE IF NOT EXISTS plan_director_cuts(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,version_id TEXT NOT NULL,cut_json TEXT NOT NULL,source_manifest TEXT NOT NULL,created_at REAL NOT NULL,UNIQUE(user_id,plan_id,version_id));
-        CREATE INDEX IF NOT EXISTS idx_plan_director_cuts ON plan_director_cuts(user_id,plan_id,created_at);\        CREATE TABLE IF NOT EXISTS plan_semantic_reviews(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,created_at REAL NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_plan_director_cuts ON plan_director_cuts(user_id,plan_id,created_at);
+        CREATE TABLE IF NOT EXISTS plan_semantic_reviews(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_plan_semantic_reviews ON plan_semantic_reviews(user_id,plan_id,created_at);
-n        CREATE INDEX IF NOT EXISTS idx_plan_repair_tasks ON plan_repair_tasks(user_id,plan_id,created_at);
+        CREATE INDEX IF NOT EXISTS idx_plan_repair_tasks ON plan_repair_tasks(user_id,plan_id,created_at);
         """)
 
 def _hash_password(password: str, salt: bytes | None = None) -> str:
