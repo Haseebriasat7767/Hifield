@@ -11,6 +11,9 @@ export default function CharacterReconstructionStudio({apiBase}){
   const [generation,setGeneration]=useState(null);
   const [rigging,setRigging]=useState(null);
   const [previewUrl,setPreviewUrl]=useState("");
+  const [compatibility,setCompatibility]=useState(null);
+  const [retargetResult,setRetargetResult]=useState(null);
+  const [choreographyJson,setChoreographyJson]=useState(JSON.stringify({format:"hifield_multi_character_choreography_v1",choreography_id:"paste-your-choreography-id",fps:24,actors:[{character_name:"Character",duration_seconds:1,keyframes:[{frame:0,time_seconds:0,root_translation:[0,0,0],root_rotation_euler:[0,0,0],bone_rotation_euler:{}}]}]},null,2));
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -22,7 +25,7 @@ export default function CharacterReconstructionStudio({apiBase}){
     return data;
   };
   const create=async(e)=>{
-    e.preventDefault();setBusy(true);setError("");setNotice("");setGeneration(null);setRigging(null);setPreviewUrl("");
+    e.preventDefault();setBusy(true);setError("");setNotice("");setGeneration(null);setRigging(null);setPreviewUrl("");setCompatibility(null);setRetargetResult(null);
     try{
       const references=Object.entries(referenceUrls).filter(([,url])=>url.trim()).map(([view,url])=>({image_url:url.trim(),view,is_primary:view==="front"}));
       if(!references.length)throw new Error("Add at least one public image URL.");
@@ -46,6 +49,18 @@ export default function CharacterReconstructionStudio({apiBase}){
     if(!generation?.generation_id)return;
     setBusy(true);setError("");setNotice("");
     try{const result=await request("/characters/reconstruction/generations/"+encodeURIComponent(generation.generation_id)+"/rig",{method:"POST",body:JSON.stringify({height_meters:1.7,skeleton_template:"mixamo",include_fingers:false})});setRigging(result);setNotice("Humanoid rigging task submitted. This is a separate provider-credit operation.")}
+    catch(err){setError(err.message)}finally{setBusy(false)}
+  };
+  const inspectCompatibility=async()=>{
+    if(!rigging?.rigging_id)return;
+    setBusy(true);setError("");setNotice("");
+    try{const result=await request("/characters/reconstruction/riggings/"+encodeURIComponent(rigging.rigging_id)+"/compatibility",{method:"POST"});setCompatibility(result);setNotice("Rig inspection complete: "+result.coverage_percent+"% required-bone coverage ("+result.status+").")}
+    catch(err){setError(err.message)}finally{setBusy(false)}
+  };
+  const retargetChoreography=async()=>{
+    if(!rigging?.rigging_id)return;
+    setBusy(true);setError("");setNotice("");
+    try{const choreography=JSON.parse(choreographyJson);const result=await request("/characters/reconstruction/riggings/"+encodeURIComponent(rigging.rigging_id)+"/retarget",{method:"POST",body:JSON.stringify({choreography,character_name:generation?.character_name||name})});setRetargetResult(result);setNotice("Mapped "+result.frame_count+" animation keyframes to the character rig. Blender deformation validation is still required.")}
     catch(err){setError(err.message)}finally{setBusy(false)}
   };
   const refreshRigging=async()=>{
@@ -85,6 +100,25 @@ export default function CharacterReconstructionStudio({apiBase}){
             {rigging.walking_asset_url&&<a className="outline-button" href={apiBase+rigging.walking_asset_url} target="_blank" rel="noreferrer">Walking animation preview</a>}
             {rigging.running_asset_url&&<a className="outline-button" href={apiBase+rigging.running_asset_url} target="_blank" rel="noreferrer">Running animation preview</a>}
             {rigging.task_error&&<div className="engine-error">{rigging.task_error}</div>}
+            {rigging.rigged_asset_url&&<div className="rig-integration-panel">
+              <div className="eyebrow">DIGITAL ACTOR / RIG COMPATIBILITY</div>
+              <p className="story-note">Inspect the saved GLB's skinned joints and map provider bone names to Hifield semantic controls.</p>
+              <button className="outline-button" type="button" onClick={inspectCompatibility} disabled={busy}><RefreshCw size={14}/> Inspect skeleton compatibility</button>
+              {compatibility&&<div className="rig-compatibility-result">
+                <div className="reconstruction-status"><b>{compatibility.status?.toUpperCase()}</b><span>{compatibility.coverage_percent}% required-bone coverage · {compatibility.joint_count} joints</span></div>
+                <div className="reconstruction-progress"><i style={{width:Math.max(0,Math.min(100,compatibility.coverage_percent||0))+"%"}}/></div>
+                <p className="story-note">Mapped {Object.keys(compatibility.bone_map||{}).length} semantic controls. Missing: {(compatibility.missing_required_bones||[]).join(", ")||"none"}.</p>
+                <details><summary>View provider bone mapping</summary><pre>{JSON.stringify(compatibility.bone_map,null,2)}</pre></details>
+              </div>}
+              <label>HIFIELD CHOREOGRAPHY JSON<textarea rows={9} value={choreographyJson} onChange={e=>setChoreographyJson(e.target.value)}/></label>
+              <button className="primary-button" type="button" onClick={retargetChoreography} disabled={busy||!compatibility}><WandSparkles size={15}/> Retarget actor choreography</button>
+              {retargetResult&&<div className="rig-compatibility-result">
+                <p className="story-note">{retargetResult.frame_count} frames · {retargetResult.fps} FPS · {retargetResult.unmapped_animation_channels?.length||0} unmapped channels</p>
+                <a className="primary-button reconstruction-download" href={apiBase+retargetResult.retarget_json_url} target="_blank" rel="noreferrer"><Download size={15}/> Download retarget JSON</a>
+                <p className="story-note">Blender bridge: engine/tools/hifield_blender_retarget_glb.py</p>
+                <p className="story-note">Run Blender in background with the rigged GLB and downloaded JSON. Inspect rest pose, joint axes and skin deformation before final use.</p>
+              </div>}
+            </div>}
             {!["succeeded","failed","canceled"].includes(rigging.status)&&<button className="outline-button" type="button" onClick={refreshRigging} disabled={busy}><RefreshCw size={14}/> Refresh rigging status</button>}
           </div>}
           {generation.asset_url&&<div className="character-preview-switch"><button type="button" className="outline-button" onClick={()=>setPreviewUrl(generation.asset_url)}>Original mesh</button>{rigging?.rigged_asset_url&&<button type="button" className="outline-button" onClick={()=>setPreviewUrl(rigging.rigged_asset_url)}>Rigged character</button>}{rigging?.walking_asset_url&&<button type="button" className="outline-button" onClick={()=>setPreviewUrl(rigging.walking_asset_url)}>Walk cycle</button>}{rigging?.running_asset_url&&<button type="button" className="outline-button" onClick={()=>setPreviewUrl(rigging.running_asset_url)}>Run cycle</button>}</div>}
