@@ -17,6 +17,8 @@ from contextlib import contextmanager
 from .config import settings
 from .platform_services import DB, init_platform, record_usage_event
 from .video import submit_video_job, refresh_video_job, VideoProviderError
+from .video_adapters import submit_kling_omni_repair
+from .video_continuity import prepare_repair_references
 
 logging.basicConfig(
     level=os.getenv("HIFIELD_WORKER_LOG_LEVEL", "INFO"),
@@ -65,11 +67,11 @@ def claim_shot_job():
         conn.execute(
             "UPDATE jobs SET status='queued', lease_until=NULL, updated_at=? "
             "WHERE status='running' AND lease_until IS NOT NULL AND lease_until<? "
-            "AND kind='orchestrator_shot'",
+            "AND kind IN ('orchestrator_shot','orchestrator_repair')",
             (now, now),
         )
         row = conn.execute(
-            "SELECT * FROM jobs WHERE status='queued' AND kind='orchestrator_shot' "
+            "SELECT * FROM jobs WHERE status='queued' AND kind IN ('orchestrator_shot','orchestrator_repair') "
             "ORDER BY created_at LIMIT 1"
         ).fetchone()
         if row is None:
@@ -81,6 +83,7 @@ def claim_shot_job():
         )
         return {
             "id": row["id"],
+            "kind": row["kind"],
             "user_id": row["user_id"],
             "attempts": int(row["attempts"]) + 1,
             "payload": json.loads(row["payload"]),
@@ -195,17 +198,113 @@ def execute_shot_job(job: dict) -> dict:
     raise TimeoutError(f"Video job did not finish within {VIDEO_TIMEOUT} seconds; provider job {provider_job_id} may still be running.")
 
 
+
+def _update_repair_task(task_id: str, status: str, updates: dict | None = None):
+    with _db() as conn:
+        row = conn.execute("SELECT task_json FROM plan_repair_tasks WHERE id=?", (task_id,)).fetchone()
+        if not row:
+            return
+        task = json.loads(row["task_json"])
+        if updates:
+            task.update(updates)
+        task["status"] = status
+        conn.execute("UPDATE plan_repair_tasks SET task_json=?,status=? WHERE id=?",
+                     (json.dumps(task)[:100000], status, task_id))
+
+
+def execute_repair_job(job: dict) -> dict:
+    payload = job["payload"]
+    task = payload.get("repair_task") or {}
+    task_id = str(payload.get("repair_task_id") or task.get("task_id") or "")
+    if not task_id or not task.get("source_video_url"):
+        raise ValueError("Repair task is missing its source video or task ID.")
+    if not settings.public_base_url.startswith("https://"):
+        raise VideoProviderError("Set HIFIELD_PUBLIC_BASE_URL to a public HTTPS origin before submitting Kling repairs.")
+    refs = task.get("canonical_references") or []
+    canonical = next((item for item in refs if item.get("reference_image_url", "").startswith("/media/")), None)
+    if not canonical:
+        raise ValueError("The repair task needs at least one local canonical image reference.")
+    prepared = prepare_repair_references(
+        task["source_video_url"], float(task.get("target_timestamp_seconds", 0)),
+        task_id, canonical["reference_image_url"], settings.public_base_url,
+    )
+    prompt = str(task.get("repair_prompt") or "").strip()
+    if not prompt:
+        raise ValueError("Repair prompt is empty.")
+    prompt = (
+        prompt + "\n\nEDIT <<<video_1>>> as the base footage. Preserve its timing, motion, "
+        "camera movement and original sound. Use <<<image_1>>> as canonical identity reference, "
+        "and the remaining images as original boundary context. Repair only the named issue."
+    )[:3900]
+    duration = max(3, min(10, int(round(prepared["segment_duration_seconds"]))))
+    provider_job_id = payload.get("provider_local_job_id")
+    if provider_job_id:
+        latest = refresh_video_job(provider_job_id)
+    else:
+        latest = submit_kling_omni_repair({
+            "prompt": prompt,
+            "duration_seconds": duration,
+            "aspect_ratio": str(task.get("aspect_ratio") or "16:9"),
+            "reference_video_url": prepared["reference_video_url"],
+            "reference_image_urls": prepared["reference_image_urls"],
+        })
+        provider_job_id = latest.get("job_id")
+        if not provider_job_id:
+            raise VideoProviderError("Kling Omni adapter did not return a local job ID.")
+        _checkpoint_provider_job(job["id"], provider_job_id)
+    deadline = time.time() + VIDEO_TIMEOUT
+    while time.time() < deadline:
+        status = str(latest.get("status", "")).lower()
+        if status in ("succeeded", "successful", "completed"):
+            replacement_url = latest.get("video_url")
+            if not replacement_url:
+                raise VideoProviderError("Kling completed without a downloaded replacement video.")
+            duration_seconds = float(prepared["segment_duration_seconds"])
+            record_usage_event(
+                job["user_id"], "video_repair", "replicate",
+                str(latest.get("model") or settings.video_repair_model),
+                duration_seconds, "seconds",
+                {"job_id": provider_job_id, "repair_task_id": task_id,
+                 "shot_id": task.get("shot_id"), "plan_id": payload.get("plan_id")},
+                payload.get("project_id"),
+            )
+            return {
+                "repair_task_id": task_id, "plan_id": payload.get("plan_id"),
+                "shot_id": task.get("shot_id"), "status": "replacement_ready_for_review",
+                "source_video_url": task["source_video_url"],
+                "replacement_video_url": replacement_url,
+                "duration_seconds": duration_seconds, "segment_start_seconds": prepared["segment_start_seconds"],
+                "neighbor_reference_urls": prepared["neighbor_frame_urls"],
+                "canonical_reference_url": canonical["reference_image_url"],
+                "provider": "replicate", "model": latest.get("model") or settings.video_repair_model,
+                "provider_job_id": provider_job_id, "repair_prompt": prompt,
+            }
+        if status in ("failed", "canceled", "cancelled"):
+            raise ProviderJobFailed(str(latest.get("error") or "Kling repair generation failed."))
+        _heartbeat(job["id"])
+        time.sleep(POLL_SECONDS)
+        latest = refresh_video_job(provider_job_id)
+    raise TimeoutError(f"Repair job did not finish within {VIDEO_TIMEOUT} seconds; provider job {provider_job_id} may still be running.")
+
 def run_once() -> bool:
     job = claim_shot_job()
     if not job:
         return False
-    log.info("Claimed shot %s (job %s, attempt %s)", job["payload"].get("shot", {}).get("shot_id"), job["id"], job["attempts"])
+    log.info("Claimed %s job %s (attempt %s)", job.get("kind"), job["id"], job["attempts"])
     try:
-        result = execute_shot_job(job)
-        _finish(job["id"], result)
-        log.info("Completed shot job %s -> %s", job["id"], result.get("video_url"))
+        if job.get("kind") == "orchestrator_repair":
+            result = execute_repair_job(job)
+            _finish(job["id"], result)
+            _update_repair_task(result["repair_task_id"], "replacement_ready_for_review", result)
+        else:
+            result = execute_shot_job(job)
+            _finish(job["id"], result)
+        log.info("Completed %s job %s", job.get("kind"), job["id"])
     except Exception as exc:
         _fail(job, exc)
+        if job.get("kind") == "orchestrator_repair":
+            status = "queued" if job["attempts"] < MAX_ATTEMPTS else "failed"
+            _update_repair_task(job["payload"].get("repair_task_id", ""), status, {"last_error": str(exc)[:1000]})
     return True
 
 
