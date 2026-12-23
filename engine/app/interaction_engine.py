@@ -262,6 +262,26 @@ def solve_interactions(
                     shoulder = [root["x"] + (-0.22 if side == "left" else 0.22), 1.45, root["z"]]
                     reach = solve_two_bone_reach(shoulder, event["target_position"])
                     frame["interaction_joints"][side + "_arm"] = reach
+                    residual = float(reach["reach_residual_metres"])
+                    locked_feet = sorted({e["foot"] for e in active if e["type"] == "foot_lock"})
+                    target_dx = float(event["target_position"][0]) - float(root["x"])
+                    target_dz = float(event["target_position"][2]) - float(root["z"])
+                    target_len = math.hypot(target_dx, target_dz) or 1.0
+                    shift = min(0.12, residual * 0.25)
+                    frame["balance"] = {
+                        "status": "reach_limited" if residual > 0.02 else "stable_reach",
+                        "support_feet": locked_feet,
+                        "recommended_root_shift": [round(target_dx / target_len * shift, 4), 0.0,
+                                                   round(target_dz / target_len * shift, 4)],
+                        "root_shift_applied": False,
+                        "reach_residual_metres": round(residual, 4),
+                        "requires_human_review": True,
+                    }
+                    if residual > 0.02:
+                        warnings.append({"code": "hand_reach_exceeds_arm_length", "actor": name,
+                                         "time_seconds": time, "hand": side,
+                                         "residual_metres": round(residual, 4),
+                                         "detail": "The hand target exceeds the analytic arm reach. Review the target or adjust blocking; the suggested pelvis shift is advisory."})
                     reach_count += 1
                 elif event["type"] == "foot_lock":
                     side = event["foot"]
@@ -286,6 +306,7 @@ def solve_interactions(
             "collision_corrections": collision_count,
             "hand_reach_solves": reach_count,
             "unresolved_warnings": len(warnings),
+            "balance_warnings": sum(w["code"] == "hand_reach_exceeds_arm_length" for w in warnings),
             "warnings": warnings,
         },
         "limitations": [
