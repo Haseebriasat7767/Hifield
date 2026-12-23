@@ -26,6 +26,7 @@ class WorkerQueueTests(unittest.TestCase):
             conn.execute(
                 "INSERT INTO jobs(id,user_id,kind,payload,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
                 ("shot", "u1", "orchestrator_shot", json.dumps({"shot": {"shot_id": "S1"}}), "queued", now + 1, now + 1),
+                ("repair", "u1", "orchestrator_repair", json.dumps({"repair_task_id": "repair-1"}), "queued", now + 2, now + 2),
             )
         self.patch_db = patch.object(worker, "DB", self.db_path)
         self.patch_db.start()
@@ -43,6 +44,55 @@ class WorkerQueueTests(unittest.TestCase):
             shot = conn.execute("SELECT status FROM jobs WHERE id='shot'").fetchone()[0]
         self.assertEqual(generic, "queued")
         self.assertEqual(shot, "running")
+        second = worker.claim_shot_job()
+        self.assertEqual(second["id"], "repair")
+        self.assertEqual(second["kind"], "orchestrator_repair")
+
+    def test_repair_task_status_is_persisted(self):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute(
+                "INSERT INTO plan_repair_tasks(id,task_json,status) VALUES(?,?,?)",
+                ("repair-1", json.dumps({"task_id": "repair-1"}), "queued"),
+            )
+        worker._update_repair_task("repair-1", "replacement_ready_for_review",
+                                   {"replacement_video_url": "/media/repair.mp4"})
+        with sqlite3.connect(self.db_path) as conn:
+            row = conn.execute("SELECT task_json,status FROM plan_repair_tasks WHERE id='repair-1'").fetchone()
+        self.assertEqual(row[1], "replacement_ready_for_review")
+        self.assertEqual(json.loads(row[0])["replacement_video_url"], "/media/repair.mp4")
+
+    def test_repair_execution_merges_and_checkpoints_provider_output(self):
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute(
+                "INSERT INTO jobs(id,user_id,kind,payload,status,attempts,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+                ("repair-running", "u1", "orchestrator_repair", "{}", "running", 1, 1000, 1000),
+            )
+        job = {
+            "id": "repair-running", "user_id": "u1", "attempts": 1,
+            "payload": {"plan_id": "plan-1", "repair_task_id": "repair-1",
+                "repair_task": {"task_id": "repair-1", "shot_id": "S1",
+                    "source_video_url": "/media/source.mp4", "source_duration_seconds": 12,
+                    "target_timestamp_seconds": 5,
+                    "canonical_references": [{"name": "Hero", "reference_image_url": "/media/hero.png"}],
+                    "repair_prompt": "Correct the coat only."}},
+        }
+        with patch.object(worker.settings, "public_base_url", "https://media.example"), \
+             patch.object(worker, "prepare_repair_references", return_value={
+                 "reference_video_url": "https://media.example/segment.mp4",
+                 "reference_image_urls": ["https://media.example/hero.png"],
+                 "segment_start_seconds": 1.0, "segment_duration_seconds": 8.0,
+                 "neighbor_frame_urls": ["/media/prev.jpg", "/media/next.jpg"]}), \
+             patch.object(worker, "submit_kling_omni_repair", return_value={"job_id": "kling-local", "status": "starting"}), \
+             patch.object(worker, "refresh_video_job", return_value={
+                 "status": "succeeded", "video_url": "/media/videos/raw.mp4", "model": "kwaivgi/kling-v3-omni-video"}), \
+             patch.object(worker, "merge_replacement_segment", return_value="/media/repair_merged/final.mp4"), \
+             patch.object(worker, "record_usage_event"):
+            result = worker.execute_repair_job(job)
+        self.assertEqual(result["replacement_video_url"], "/media/repair_merged/final.mp4")
+        self.assertEqual(result["generated_segment_url"], "/media/videos/raw.mp4")
+        with sqlite3.connect(self.db_path) as conn:
+            payload = json.loads(conn.execute("SELECT payload FROM jobs WHERE id='repair-running'").fetchone()[0])
+        self.assertEqual(payload["provider_local_job_id"], "kling-local")
 
     def test_checkpoint_persists_provider_job_for_restart(self):
         claimed = worker.claim_shot_job()
