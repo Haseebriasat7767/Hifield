@@ -536,3 +536,15 @@ The Film Pipeline Console can convert the latest plan-level visual quality revie
 - Replacement review: POST .../{task_id}/evaluate screens the merged full-shot replacement around the repaired timestamp against active canonical identity references and the actual preceding/following shot boundary frames when those shots exist. POST .../{task_id}/approve requires a human note and explicit acknowledgement of flagged/uncertain results. Only then is the source shot job updated to use the replacement. The original URL is retained in the job result and repair task.
 - After an approved replacement, all prior continuity and quality approvals are invalidated. Fresh reviews are required, and assembly verifies that both approved reports match the current source-media manifest. The generated replacement segment is retained separately for audit.
 - Tests: engine/tests/test_repair_intelligence.py. Run from engine/ with python -m unittest discover -s tests.
+
+## Film-Level Director & Editorial Refinement
+
+The Film Pipeline Console now includes a plan-level director pass before export:
+- `POST /api/v1/platform/pipeline/plans/{plan_id}/director-review` builds an ordered cut report from completed shot metadata and the latest available picture-quality and continuity findings.
+- It checks heuristic pacing outliers, repeated adjacent framing, scene-boundary hard cuts, dialogue-sync cues without attached voice assets, missing soundtrack assets, and carries forward critical/warning findings from existing QA reports.
+- The report includes runtime, shot sequence, prioritized P0/P1/P2 revision actions and per-shot recommendations. `GET .../director-review` retrieves the latest report.
+- `POST .../director-review/approve` requires a human review note. Approval is tied to the exact shot/media source manifest; any source change requires a fresh director review.
+- Final plan assembly/export is now blocked until the latest director review is approved as well as the existing continuity and visual-quality release gates.
+- The pass is advisory: it does not trim, reorder, regenerate, regrade or replace footage. Apply revisions in the editor, then rerun affected quality/continuity/director reviews.
+
+Limitations: the first implementation is a deterministic editorial supervisor using shot-plan metadata and existing QA reports. It does not yet watch the complete assembled MP4 continuously, perform semantic narrative comprehension, estimate audience emotion, or optimize pacing from learned audience-response data. Heuristic warnings are suggestions, not automatic editorial decisions.
