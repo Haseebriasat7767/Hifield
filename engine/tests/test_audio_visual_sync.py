@@ -14,6 +14,11 @@ class AudioVisualSyncTests(unittest.TestCase):
         a=[{"id":"a","kind":"dialogue","character":"Maya","start":1,"duration":2},{"id":"b","kind":"dialogue","character":"maya","start":2,"duration":2}]; self.assertIn("same_character_dialogue_overlap",{x["code"] for x in build_audio_visual_sync_report("p",self.jobs,a,[])["issues"]})
     def test_acting_duration_drift(self):
         track=[{"dialogue_asset_id":"d1","duration_seconds":3}]; self.assertIn("acting_duration_drift",{x["code"] for x in build_audio_visual_sync_report("p",self.jobs,self.assets[:1],track)["issues"]})
+    def test_detects_word_or_phoneme_timing_beyond_audio(self):
+        track=[{"dialogue_asset_id":"d1","duration_seconds":2,"aligned_words":[{"word":"hello","start":0.2,"end":2.4}],"phoneme_timeline":{"phonemes":[{"phone":"h","start":0.1,"end":2.3}]}}]
+        report=build_audio_visual_sync_report("p",self.jobs,self.assets[:1],track)
+        self.assertIn("speech_timing_exceeds_audio",{x["code"] for x in report["issues"]})
+
     def test_ignores_pending_and_backup_takes(self):
         a=[{"id":"x","kind":"dialogue_candidate","start":0,"duration":2},{"id":"y","kind":"dialogue_backup","start":0,"duration":2}]; self.assertEqual(build_audio_visual_sync_report("p",self.jobs,a,[])["audio_timeline"],[])
     def test_rejects_bad_tolerance_and_missing_plan(self):
