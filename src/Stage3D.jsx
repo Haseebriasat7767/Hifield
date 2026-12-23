@@ -118,7 +118,7 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation }) {
     if(cameraShot==="over_shoulder"&&positions.length>1){cameraPosition=positions[0].clone().add(new THREE.Vector3(1.1,2.4,2.8));target=positions[1].clone().add(new THREE.Vector3(0,1.2,0));}
     if(cameraShot==="close_up"&&positions.length){target=positions[0].clone().add(new THREE.Vector3(0,1.35,0));}
     director.camera.fov=preset.fov;director.camera.updateProjectionMatrix();director.camera.position.lerp(cameraPosition,0.18);director.controls.target.lerp(target,0.18);director.cameraMarker.position.copy(director.camera.position);director.cameraMarker.lookAt(director.controls.target);
-  },[time,choreography,assetKey,facialAnimation,cameraShot]);
+  },[time,choreography,assetKey,facialAnimation,cameraShot,runtime]);
 
   return <div className="stage3d-shell">
     <div className="stage3d-canvas" ref={mountRef}/>
