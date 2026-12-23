@@ -1,6 +1,6 @@
 import React,{useState} from "react";
 
-export default function FilmPipelineConsole({request}){
+export default function FilmPipelineConsole({request,apiBase}){
   const [planId,setPlanId]=useState("");
   const [readiness,setReadiness]=useState(null);
   const [character,setCharacter]=useState("Narrator");
@@ -68,10 +68,9 @@ export default function FilmPipelineConsole({request}){
     <div className="panel pcc-panel">
       <div className="eyebrow">MUSIC & SOUND</div><h3>Attach music assets</h3>
       <label className="pcc-pipeline-label">MUSIC ASSETS JSON<textarea rows="4" value={musicJson} onChange={e=>setMusicJson(e.target.value)} /></label>
-      <p className="story-note">Provide an array of existing local assets, e.g. [{"url":"/media/audio/music.mp3","start":0,"duration":120,"volume":30,"fade_in":2,"fade_out":4}]. Hifield does not claim to generate music yet.</p>
+      <p className="story-note">Provide an array of existing local /media/ assets with start, duration, volume, fade_in and fade_out fields. Hifield does not claim to generate music yet.</p>
     </div>
-    {(result||renderStatus)&&<div className="panel pcc-panel"><div className="eyebrow">ASSEMBLY RESULT</div><h3>{renderStatus?.status||result?.execution_state||"Ready"}</h3>{result?.render?.job_id&&<><p className="story-note">Render job: {result.render.job_id}</p><button className="outline-button" disabled={busy} onClick={()=>run("poll")}>Refresh render status</button></>}{renderStatus?.output_url&&<p><a href={apiBaseSafe(renderStatus.output_url)} target="_blank" rel="noreferrer">Open rendered film</a></p>}</div>}
+    {(result||renderStatus)&&<div className="panel pcc-panel"><div className="eyebrow">ASSEMBLY RESULT</div><h3>{renderStatus?.status||result?.execution_state||"Ready"}</h3>{result?.render?.job_id&&<><p className="story-note">Render job: {result.render.job_id}</p><button className="outline-button" disabled={busy} onClick={()=>run("poll")}>Refresh render status</button></>}{renderStatus?.output_url&&<p><a href={apiBase+renderStatus.output_url} target="_blank" rel="noreferrer">Open rendered film</a></p>}</div>}
     {error&&<div className="engine-error">{error}</div>}{notice&&<div className="pcc-result">{notice}</div>}
   </div>;
 }
-function apiBaseSafe(path){return path;}
