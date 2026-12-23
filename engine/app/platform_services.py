@@ -427,11 +427,11 @@ def production_plan_readiness(plan_id: str, user=Depends(current_user)):
         audio_rows = c.execute("SELECT COUNT(*) AS n FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='dialogue'", (user["id"], plan_id)).fetchone()
     report["dialogue_assets"] = int(audio_rows["n"])
     with db() as c:
-        music_rows = c.execute("SELECT COUNT(*) AS n FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind IN ('music','sfx')", (user["id"], plan_id)).fetchone()
+        music_rows = c.execute("SELECT SUM(CASE WHEN kind='music' THEN 1 ELSE 0 END) AS music, SUM(CASE WHEN kind='sfx' THEN 1 ELSE 0 END) AS sfx FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind IN ('music','sfx')", (user["id"], plan_id)).fetchone()
         reference_rows = c.execute("SELECT COUNT(*) AS n FROM plan_identity_refs WHERE user_id=? AND plan_id=?", (user["id"], plan_id)).fetchone()
         review = c.execute("SELECT status FROM plan_continuity_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"], plan_id)).fetchone()
-    report["music_assets"] = int(music_rows["n"])
-    report["sfx_assets"] = int(music_rows["n"]) if False else 0
+    report["music_assets"] = int(music_rows["music"] or 0)
+    report["sfx_assets"] = int(music_rows["sfx"] or 0)
     report["identity_references"] = int(reference_rows["n"])
     report["continuity_review"] = review["status"] if review else "not_run"
     if not report["ready"]:
