@@ -788,3 +788,15 @@ Limitations: paths are deterministic blocking templates based on initial actor p
 - The Film Pipeline Console exposes shot ID and active dialogue selection, the analysis action, score and review findings.
 - Requires FFmpeg/ffprobe, local media access, `HIFIELD_API_KEY` and a vision-capable `HIFIELD_VISION_MODEL`. Vision provider costs apply; live provider analysis has not been verified by CI.
 - This is sparse visual triage, not phoneme-level lip-reading, speaker identification, exact audiovisual offset measurement, or automatic correction. Profile views, occlusion, small faces and subtle/stylized animation can make the result uncertain. Human review remains mandatory.
+
+
+## Automatic Lip-Sync Correction & Retiming Engine
+- Visual lip-sync verification reports are persisted per account, plan, shot and dialogue take with a source fingerprint covering the completed video job, video URL, dialogue asset and acting-track identity.
+- POST /api/v1/platform/pipeline/plans/{plan_id}/shots/{shot_id}/visual-lip-sync/correction creates a non-destructive correction plan from the latest current visual report. It can recommend a facial-track rebuild review when the mouth appears static/closed, or a replacement-shot review when the speaking face is not sufficiently visible.
+- A director-confirmed timing offset (manual_offset_seconds, bounded to ±1.5 seconds) creates a separate preview of the unified acting track. The preview shifts audio-timed word spans, estimated phoneme/viseme spans, facial keyframes, body/facial acting keyframes and authored facial beats while preserving the original track.
+- GET /api/v1/platform/pipeline/plans/{plan_id}/visual-lip-sync/corrections/{correction_id} retrieves a saved candidate. POST .../approve requires a human approval note and a still-current source fingerprint; it saves a new acting-track version and retains the original.
+- The Film Pipeline Console exposes the offset field, correction recommendations, preview metadata and explicit approval. An approved track is connected to the Live Digital Actor Stage. The original footage, dialogue audio and EDL are not edited.
+- After approval, rerun visual lip-sync verification and film-wide audio-visual synchronization; the previous sync release review becomes stale when the new acting version is added.
+- Tests cover offset bounds, positive/negative shifts, original-track immutability, insufficient visual evidence, account scoping, approval persistence and stale-source rejection.
+
+Limitations: Sparse vision samples cannot infer a reliable phoneme offset, so a director-confirmed offset is required; a global shift cannot fix local timing drift or coarticulation. Word boundaries are audio-timed, but phoneme boundaries are estimated within words. Facial-track rebuild and replacement-shot findings are recommendations for existing workflows, not automatic generation actions. Visible corrections depend on the selected character rig having compatible morph targets and must be reviewed before export.
