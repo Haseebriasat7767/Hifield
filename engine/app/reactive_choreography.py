@@ -5,9 +5,7 @@ It does not infer emotion from dialogue or alter source animation keyframes.
 """
 from __future__ import annotations
 
-import copy
 import math
-import re
 import uuid
 from typing import Any
 
@@ -91,6 +89,8 @@ def build_reactive_choreography(
                 speaker, "partner_speaks", 0.72, gesture="restrained", posture="upright")
             add(listener, max(start, end - 0.22), min(0.45, end-start), "turn_preparation",
                 speaker, "dialogue_turn", 0.45, gesture="open", posture="forward")
+
+    normalized_cues.sort(key=lambda cue: (cue["start"], cue["end"], cue["speaker"]))
 
     # Overlapping turns become explicit interruption and recovery cues.
     for i, first in enumerate(normalized_cues):
