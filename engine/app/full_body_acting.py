@@ -16,7 +16,7 @@ EMOTION = {
     "sad": {"spine_pitch": 0.035, "spine_sway": -0.012, "clavicle_lift.L": -0.025,
             "clavicle_lift.R": -0.025, "head_pitch": 0.025},
     "angry": {"spine_pitch": -0.028, "clavicle_lift.L": 0.035, "clavicle_lift.R": 0.035,
-              "elbow_bend.L": 0.045, "elbow_bend.R": 0.045, "jaw_tension": 0.0},
+              "elbow_bend.L": 0.045, "elbow_bend.R": 0.045},
     "fearful": {"spine_pitch": 0.028, "clavicle_lift.L": 0.055, "clavicle_lift.R": 0.055,
                 "elbow_bend.L": 0.065, "elbow_bend.R": 0.065},
     "surprised": {"spine_pitch": -0.018, "clavicle_lift.L": 0.065, "clavicle_lift.R": 0.065,
@@ -99,7 +99,8 @@ def direct_full_body_acting(acting_track: dict[str, Any],
         gaze_y = _num(beat.get("gaze_y", 0), "gaze_y", -1, 1)
         normalized.append({"emotion": emotion, "start_seconds": start, "end_seconds": end,
                            "intensity": intensity, "gesture": gesture, "reaction": reaction,
-                           "posture": posture, "gaze_x": gaze_x, "gaze_y": gaze_y})
+                           "posture": posture, "gaze_x": gaze_x, "gaze_y": gaze_y,
+                           "has_gaze": "gaze_x" in beat or "gaze_y" in beat})
 
     output = []
     active_count = reaction_count = gesture_count = 0
@@ -131,7 +132,7 @@ def direct_full_body_acting(acting_track: dict[str, Any],
                 posture = {"upright": -0.018, "forward": -0.04,
                            "withdrawn": 0.04, "relaxed": 0.012}[beat["posture"]]
                 channels["spine_pitch"] = float(channels.get("spine_pitch", 0)) + posture * gain
-            if "gaze_x" in beat:
+            if beat["has_gaze"]:
                 channels["gaze_x"] = beat["gaze_x"]
                 channels["gaze_y"] = beat["gaze_y"]
         bounded = {}
