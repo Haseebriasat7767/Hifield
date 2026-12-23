@@ -76,7 +76,7 @@ export default function CharacterModelViewer({modelUrl,label="Character preview"
           if(!object.isMesh||!object.morphTargetDictionary||!object.morphTargetInfluences)return;
           Object.entries(object.morphTargetDictionary).forEach(([name,index])=>{
             const channel=Object.keys(aliases).find(key=>aliases[key].includes(name));
-            if(channel&&channels[channel]!==undefined)object.morphTargetInfluences[index]=THREE.MathUtils.clamp(Number(channels[channel]),0,1);
+            if(channel)object.morphTargetInfluences[index]=THREE.MathUtils.clamp(Number(channels[channel]||0),0,1);
           });
         });
       }
