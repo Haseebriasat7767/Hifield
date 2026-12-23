@@ -98,7 +98,8 @@ def score_lip_sync_observations(
 
 
 def analyze_lip_sync_video(video_url: str, shot_id: str, words: list[dict[str, Any]],
-                           sample_fps: float = 2.0, tolerance_seconds: float = 0.22) -> dict[str, Any]:
+                           sample_fps: float = 2.0, tolerance_seconds: float = 0.22,
+                           character_name: str | None = None) -> dict[str, Any]:
     if not settings.api_key or not settings.vision_model:
         raise RuntimeError("Configure HIFIELD_API_KEY and a vision-capable HIFIELD_VISION_MODEL.")
     if not 0.5 <= sample_fps <= 4.0:
@@ -127,7 +128,7 @@ def analyze_lip_sync_video(video_url: str, shot_id: str, words: list[dict[str, A
     parsed = []
     for offset in range(0, len(observations), 8):
         batch = observations[offset:offset+8]
-        content = [{"type": "text", "text": "For each chronological frame, return JSON object frames: [{time_seconds:number, face_visible:boolean, mouth_aperture:number|null, confidence:number}]. Preserve timestamps exactly. Mouth aperture is 0 (closed) to 1 (wide open). Do not infer speech from the image. Frames: " +
+        content = [{"type": "text", "text": "Target speaking character: " + (character_name or "the intended speaker") + ". Focus on this character only; if multiple faces are visible, do not combine their mouth states. For each chronological frame, return JSON object frames: [{time_seconds:number, face_visible:boolean, mouth_aperture:number|null, confidence:number}]. Preserve timestamps exactly. Mouth aperture is 0 (closed) to 1 (wide open). Do not infer speech from the image. Frames: " +
                     json.dumps([{"time_seconds": x["time_seconds"]} for x in batch])}]
         content.extend([{"type": "image_url", "image_url": {"url": _image_data_url(x["image_url"]), "detail": "high"}} for x in batch])
         payload = {"model": settings.vision_model, "messages": [
