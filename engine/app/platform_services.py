@@ -16,7 +16,7 @@ from .semantic_film_understanding import build_film_semantic_report
 from .story_intelligence import build_story_intelligence_report
 from .script_film_verification import build_script_verification_report
 from .character_reconstruction import build_reconstruction_brief, reconstruction_capabilities
-from .meshy_adapter import submit_image_to_3d, get_image_to_3d_task, download_generated_glb, MeshyError
+from .meshy_adapter import submit_image_to_3d, submit_multi_image_to_3d, get_image_to_3d_task, submit_rigging, get_rigging_task, download_generated_glb, MeshyError
 from .render import submit_render, get_render_status, RenderError
 from .quality_supervisor import inspect_plan_quality, _source_manifest, QualityReviewError
 from .repair_intelligence import build_repair_tasks, build_script_repair_tasks
@@ -62,6 +62,8 @@ def init_platform():
         CREATE TABLE IF NOT EXISTS character_reconstruction_briefs(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,report_json TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS character_reconstruction_generations(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,brief_id TEXT NOT NULL,provider_task_id TEXT NOT NULL,model TEXT NOT NULL,status TEXT NOT NULL,generation_json TEXT NOT NULL,created_at REAL NOT NULL,updated_at REAL NOT NULL,UNIQUE(user_id,provider_task_id));
         CREATE INDEX IF NOT EXISTS idx_character_generations_user ON character_reconstruction_generations(user_id,created_at);
+        CREATE TABLE IF NOT EXISTS character_rig_generations(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,generation_id TEXT NOT NULL,provider_task_id TEXT NOT NULL,status TEXT NOT NULL,generation_json TEXT NOT NULL,created_at REAL NOT NULL,updated_at REAL NOT NULL,UNIQUE(user_id,provider_task_id));
+        CREATE INDEX IF NOT EXISTS idx_character_rigs_user ON character_rig_generations(user_id,created_at);
         CREATE INDEX IF NOT EXISTS idx_plan_script_verifications ON plan_script_verifications(user_id,plan_id,created_at);
         CREATE INDEX IF NOT EXISTS idx_plan_repair_tasks ON plan_repair_tasks(user_id,plan_id,created_at);
         """)
@@ -187,6 +189,12 @@ class CharacterGenerationRequest(BaseModel):
     ai_model: str | None = Field(default=None, max_length=80)
     texture_model: str | None = Field(default=None, max_length=80)
     pose_mode: Literal["a-pose", "t-pose"] = "a-pose"
+    multi_view: bool = True
+
+class CharacterRigRequest(BaseModel):
+    height_meters: float = Field(default=1.7, ge=0.3, le=3.5)
+    skeleton_template: Literal["meshyrig", "mixamo", "ue5_mannequin", "max_biped", "unity_humanoid", "maya_human_ik", "blender_rigify_basic_human", "cc5_hd_neutral_base", "daz_genesis9"] = "mixamo"
+    include_fingers: bool = False
 
 
 class ScriptFilmVerificationRequest(BaseModel):
