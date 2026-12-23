@@ -7,6 +7,8 @@ from pydantic import BaseModel, Field
 from .config import settings
 from .provider_gateway import describe_routes
 from .orchestrator import build_orchestration_plan, build_shot_job_payloads
+from .film_assembly import inspect_plan_jobs, build_plan_edl
+from .render import submit_render, RenderError
 
 router = APIRouter(prefix="/api/v1/platform", tags=["platform"])
 DB = Path(__file__).resolve().parent.parent / "generated" / "platform.sqlite3"
@@ -100,6 +102,15 @@ class OrchestratorRequest(BaseModel):
     character_bible: dict = Field(default_factory=dict)
     world_bible: dict = Field(default_factory=dict)
     continuity_facts: list[dict] = Field(default_factory=list, max_length=200)
+
+class PlanAssemblyRequest(BaseModel):
+    title: str = Field(default="Hifield Film", min_length=1, max_length=160)
+    voice_assets: list[dict] = Field(default_factory=list, max_length=80)
+    music_assets: list[dict] = Field(default_factory=list, max_length=40)
+    width: int = Field(default=1920, ge=1280, le=1920)
+    height: int = Field(default=1080, ge=720, le=1080)
+    fps: int = Field(default=24, ge=24, le=30)
+    render: bool = True
 
 class PipelineBuildRequest(BaseModel):
     title:str=Field(default="Hifield Film",max_length=160)
@@ -337,3 +348,59 @@ def storage_upload_intent(data:dict,user=Depends(current_user)):
 @router.get("/research/model-development")
 def model_development_roadmap(user=Depends(current_user)):
     return {"stage":"research_planning","phases":[{"name":"data governance","deliverables":["licensed dataset inventory","consent/provenance manifest","PII and rights screening"]},{"name":"baseline evaluation","deliverables":["task-specific benchmark","provider baseline","quality and latency metrics"]},{"name":"adaptation","deliverables":["task-specific fine-tunes or LoRA experiments","versioned training configs","held-out evaluation"]},{"name":"foundation research","deliverables":["compute and GPU budget","data scale study","safety and copyright review","reproducibility plan"]}],"status":"No proprietary foundation model has been trained by this repository. Foundation training is a separate research and compute programme."}
+
+def _account_plan_jobs(plan_id: str, user_id: str):
+    with db() as c:
+        records = c.execute(
+            "SELECT id,kind,payload,status,result,error,created_at,updated_at FROM jobs WHERE user_id=? AND kind='orchestrator_shot' ORDER BY created_at",
+            (user_id,),
+        ).fetchall()
+    jobs = []
+    for record in records:
+        row = dict(record)
+        try:
+            row["payload"] = json.loads(row["payload"] or "{}")
+            row["result"] = json.loads(row["result"]) if row["result"] else None
+        except (TypeError, json.JSONDecodeError):
+            continue
+        if row["payload"].get("plan_id") == plan_id:
+            jobs.append(row)
+    return jobs
+
+@router.get("/pipeline/plans/{plan_id}/readiness")
+def production_plan_readiness(plan_id: str, user=Depends(current_user)):
+    jobs = _account_plan_jobs(plan_id, user["id"])
+    if not jobs:
+        raise HTTPException(404, "Production plan not found for this account.")
+    report = inspect_plan_jobs(plan_id, jobs)
+    report["job_details"] = [
+        {"job_id": row["id"], "shot_id": (row["payload"].get("shot") or {}).get("shot_id"),
+         "status": row["status"], "error": row.get("error"),
+         "video_url": (row.get("result") or {}).get("video_url")}
+        for row in jobs
+    ]
+    report["next_action"] = "assemble" if report["ready"] else "wait_for_shots"
+    report["note"] = "Readiness confirms shot-job completion only. Run continuity review and attach approved dialogue/music assets before final release."
+    return report
+
+@router.post("/pipeline/plans/{plan_id}/assemble", status_code=202)
+def assemble_production_plan(plan_id: str, data: PlanAssemblyRequest, user=Depends(current_user)):
+    jobs = _account_plan_jobs(plan_id, user["id"])
+    if not jobs:
+        raise HTTPException(404, "Production plan not found for this account.")
+    try:
+        edl = build_plan_edl(plan_id, jobs, data.title, data.voice_assets, data.music_assets, data.width, data.height, data.fps)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    render_job = None
+    if data.render:
+        try:
+            render_job = submit_render(edl, data.title, data.width, data.height, data.fps)
+        except RenderError as exc:
+            raise HTTPException(422, str(exc)) from exc
+    return {
+        "plan_id": plan_id, "edl": edl, "render": render_job,
+        "execution_state": "render_queued" if render_job else "edl_ready",
+        "render_status_endpoint": ("/api/v1/render/" + render_job["job_id"]) if render_job else None,
+        "note": "Dialogue/music are included only when valid local /media/ assets are supplied. Continuity approval remains a separate human review gate."
+    }
