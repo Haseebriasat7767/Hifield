@@ -31,6 +31,14 @@ FACE_MAP = {
     "smile": ("Hifield_Unified_Body", "Smile"),
     "frown": ("Hifield_Unified_Body", "Frown"),
     "brow_raise": ("Hifield_Unified_Body", "Brow_Raise"),
+    "brow_furrow": ("Hifield_Unified_Body", "Brow_Furrow"),
+    "cheek_raise": ("Hifield_Unified_Body", "Cheek_Raise"),
+    "eye_squint": ("Hifield_Unified_Body", "Eye_Squint"),
+    "eye_wide": ("Hifield_Unified_Body", "Eye_Wide"),
+    "nose_wrinkle": ("Hifield_Unified_Body", "Nose_Wrinkle"),
+    "upper_lip_raise": ("Hifield_Unified_Body", "Upper_Lip_Raise"),
+    "jaw_tension": ("Hifield_Unified_Body", "Jaw_Tension"),
+    "smirk": ("Hifield_Unified_Body", "Smirk"),
     "blink.L": ("Hifield_Eye_L", "Blink"),
     "blink.R": ("Hifield_Eye_R", "Blink"),
 }
@@ -83,7 +91,8 @@ def main():
             iris.keyframe_insert(data_path="location", frame=frame, group="Hifield Eye Gaze")
             found_body.add("gaze_x")
             found_body.add("gaze_y")
-        for channel, value in item.get("facial_channels", {}).items():
+        facial_channels = item.get("facial_channels", {})
+        for channel, value in facial_channels.items():
             target = FACE_MAP.get(channel)
             if not target:
                 continue
@@ -110,6 +119,8 @@ def main():
     if missing_eyes:
         print("Missing iris objects for gaze:", ", ".join(sorted(missing_eyes)))
     print("Phoneme timeline:", data.get("phoneme_timeline", {}).get("method", "not supplied"), "(", data.get("phoneme_timeline", {}).get("phoneme_count", 0), "phones )")
+    print("Authored facial beats:", len(data.get("facial_performance", {}).get("beats", [])))
+    print("Facial controls are applied only when matching shape keys exist.")
     print("Review generated curves and rig constraints before final render.")
 
 
