@@ -24,7 +24,7 @@ from .video_continuity import evaluate_replacement_video, VideoContinuityError
 from .rig_compatibility import inspect_glb_rig, retarget_choreography, RigCompatibilityError
 from .audio_visual_sync import build_audio_visual_sync_report
 from .audio_visual_correction import build_sync_correction_plan
-from .lip_sync_verification import analyze_lip_sync_video
+from .lip_sync_verification import analyze_lip_sync_video\nfrom .lip_sync_correction import build_lip_sync_correction_plan
 
 router = APIRouter(prefix="/api/v1/platform", tags=["platform"])
 DB = Path(__file__).resolve().parent.parent / "generated" / "platform.sqlite3"
@@ -50,7 +50,10 @@ def init_platform():
         CREATE TABLE IF NOT EXISTS plan_dialogue_acting(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,acting_json TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS plan_audio_visual_sync(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,source_manifest TEXT NOT NULL,created_at REAL NOT NULL,status TEXT NOT NULL DEFAULT 'awaiting_human_approval',approved_by TEXT,approval_note TEXT);
         CREATE INDEX IF NOT EXISTS idx_plan_audio_visual_sync ON plan_audio_visual_sync(user_id,plan_id,created_at);
-        CREATE INDEX IF NOT EXISTS idx_plan_dialogue_acting ON plan_dialogue_acting(user_id,plan_id,created_at);
+        CREATE INDEX IF NOT EXISTS idx_plan_dialogue_acting ON plan_dialogue_acting(user_id,plan_id,created_at);\n        CREATE TABLE IF NOT EXISTS plan_visual_lip_sync_reports(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,shot_id TEXT NOT NULL,dialogue_asset_id TEXT NOT NULL,report_json TEXT NOT NULL,source_manifest TEXT NOT NULL,created_at REAL NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_plan_visual_lip_sync_reports ON plan_visual_lip_sync_reports(user_id,plan_id,shot_id,dialogue_asset_id,created_at);
+        CREATE TABLE IF NOT EXISTS plan_visual_lip_sync_corrections(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,shot_id TEXT NOT NULL,dialogue_asset_id TEXT NOT NULL,correction_json TEXT NOT NULL,source_manifest TEXT NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL,approved_at REAL,approval_note TEXT);
+        CREATE INDEX IF NOT EXISTS idx_plan_visual_lip_sync_corrections ON plan_visual_lip_sync_corrections(user_id,plan_id,created_at);
         CREATE TABLE IF NOT EXISTS plan_identity_refs(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,profile_json TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_plan_identity_refs ON plan_identity_refs(user_id,plan_id);
         CREATE TABLE IF NOT EXISTS plan_continuity_reviews(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL,updated_at REAL NOT NULL,approved_by TEXT,approval_note TEXT);
@@ -1808,8 +1811,102 @@ def verify_visual_lip_sync(plan_id: str, shot_id: str, data: VisualLipSyncReques
     report["dialogue_asset_id"] = data.dialogue_asset_id
     report["character"] = asset.get("character")
     report["video_job_id"] = shot_job.get("id")
+    report["acting_id"] = (acting or {}).get("acting_id")
+    report["audio_url"] = asset.get("url")
+    report["aligned_words"] = local_words
     report["note"] = "The current verifier compares mouth movement with word timing, but does not yet confirm which visible person is speaking."
+    report_id = uuid.uuid4().hex
+    manifest_payload = {"video_job_id": shot_job.get("id"), "video_url": (shot_job.get("result") or {}).get("video_url"),
+                        "dialogue_asset_id": data.dialogue_asset_id, "asset": asset,
+                        "acting_id": report.get("acting_id"), "aligned_words": local_words}
+    source_manifest = hashlib.sha256(json.dumps(manifest_payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    report["report_id"] = report_id
+    report["source_manifest"] = source_manifest
+    with db() as conn:
+        conn.execute("INSERT INTO plan_visual_lip_sync_reports(id,user_id,plan_id,shot_id,dialogue_asset_id,report_json,source_manifest,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                     (report_id,user["id"],plan_id,shot_id,data.dialogue_asset_id,json.dumps(report),source_manifest,time.time()))
     return report
+
+
+
+
+def _current_lip_sync_sources(plan_id: str, shot_id: str, dialogue_asset_id: str, user_id: str):
+    jobs = _account_plan_jobs(plan_id, user_id)
+    shot_job = next((row for row in jobs if (row.get("payload") or {}).get("plan_id") == plan_id
+                     and str(((row.get("payload") or {}).get("shot") or {}).get("shot_id")) == shot_id
+                     and row.get("status") == "succeeded" and (row.get("result") or {}).get("video_url")), None)
+    if not shot_job:
+        raise HTTPException(409, "The completed source shot is no longer available.")
+    with db() as conn:
+        asset_row = conn.execute("SELECT asset_json FROM plan_audio_assets WHERE id=? AND user_id=? AND plan_id=? AND kind='dialogue'",
+                                 (dialogue_asset_id,user_id,plan_id)).fetchone()
+        acting_rows = conn.execute("SELECT id,acting_json FROM plan_dialogue_acting WHERE user_id=? AND plan_id=? ORDER BY created_at DESC",
+                                   (user_id,plan_id)).fetchall()
+    if not asset_row:
+        raise HTTPException(409, "The source dialogue asset is no longer active.")
+    asset = json.loads(asset_row["asset_json"])
+    acting_row = next((row for row in acting_rows if json.loads(row["acting_json"]).get("dialogue_asset_id")==dialogue_asset_id),None)
+    if not acting_row:
+        raise HTTPException(409, "No saved acting track is available for this dialogue take.")
+    acting_track = json.loads(acting_row["acting_json"])
+    manifest_payload = {"video_job_id":shot_job.get("id"),"video_url":(shot_job.get("result") or {}).get("video_url"),
+                        "dialogue_asset_id":dialogue_asset_id,"asset":asset,"acting_id":acting_track.get("acting_id"),
+                        "aligned_words":acting_track.get("aligned_words",[])}
+    manifest = hashlib.sha256(json.dumps(manifest_payload,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+    return shot_job,asset,acting_row["id"],acting_track,manifest
+
+
+@router.post("/pipeline/plans/{plan_id}/shots/{shot_id}/visual-lip-sync/correction", status_code=201)
+def create_visual_lip_sync_correction(plan_id: str, shot_id: str, data: LipSyncCorrectionRequest, user=Depends(current_user)):
+    with db() as conn:
+        row=conn.execute("SELECT id,report_json,source_manifest FROM plan_visual_lip_sync_reports WHERE user_id=? AND plan_id=? AND shot_id=? AND dialogue_asset_id=? ORDER BY created_at DESC LIMIT 1",
+                         (user["id"],plan_id,shot_id,data.dialogue_asset_id)).fetchone()
+    if not row: raise HTTPException(404,"Run visual lip-sync verification for this shot and dialogue first.")
+    shot_job,asset,acting_row_id,acting_track,manifest=_current_lip_sync_sources(plan_id,shot_id,data.dialogue_asset_id,user["id"])
+    if manifest!=row["source_manifest"]: raise HTTPException(409,"The lip-sync report is stale. Verify the current shot and dialogue again.")
+    report=json.loads(row["report_json"])
+    if report.get("acting_id")!=acting_track.get("acting_id"): raise HTTPException(409,"The acting track changed after verification. Run visual lip-sync again.")
+    try: correction=build_lip_sync_correction_plan(report,acting_track,data.manual_offset_seconds)
+    except ValueError as exc: raise HTTPException(422,str(exc)) from exc
+    correction["report_id"]=row["id"]; correction["source_manifest"]=manifest; correction["source_acting_row_id"]=acting_row_id
+    with db() as conn:
+        conn.execute("INSERT INTO plan_visual_lip_sync_corrections(id,user_id,plan_id,shot_id,dialogue_asset_id,correction_json,source_manifest,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                     (correction["correction_id"],user["id"],plan_id,shot_id,data.dialogue_asset_id,json.dumps(correction),manifest,"awaiting_human_approval",time.time()))
+    return correction
+
+
+@router.get("/pipeline/plans/{plan_id}/visual-lip-sync/corrections/{correction_id}")
+def get_visual_lip_sync_correction(plan_id: str, correction_id: str, user=Depends(current_user)):
+    with db() as conn:
+        row=conn.execute("SELECT correction_json,status FROM plan_visual_lip_sync_corrections WHERE id=? AND user_id=? AND plan_id=?",
+                         (correction_id,user["id"],plan_id)).fetchone()
+    if not row: raise HTTPException(404,"Lip-sync correction candidate was not found.")
+    result=json.loads(row["correction_json"]); result["approval_status"]=row["status"]
+    return result
+
+
+@router.post("/pipeline/plans/{plan_id}/visual-lip-sync/corrections/{correction_id}/approve")
+def approve_visual_lip_sync_correction(plan_id: str, correction_id: str, data: LipSyncCorrectionApproval, user=Depends(current_user)):
+    with db() as conn:
+        row=conn.execute("SELECT shot_id,dialogue_asset_id,correction_json,source_manifest,status FROM plan_visual_lip_sync_corrections WHERE id=? AND user_id=? AND plan_id=?",
+                         (correction_id,user["id"],plan_id)).fetchone()
+    if not row: raise HTTPException(404,"Lip-sync correction candidate was not found.")
+    if row["status"]!="awaiting_human_approval": raise HTTPException(409,"This lip-sync correction has already been reviewed.")
+    shot_job,asset,acting_row_id,acting_track,manifest=_current_lip_sync_sources(plan_id,row["shot_id"],row["dialogue_asset_id"],user["id"])
+    if manifest!=row["source_manifest"]: raise HTTPException(409,"The correction is stale because its source shot, dialogue or acting track changed.")
+    correction=json.loads(row["correction_json"]); candidate=correction.get("preview_acting_track")
+    if not candidate or not candidate.get("retiming",{}).get("human_confirmed_offset"):
+        raise HTTPException(409,"Confirm a retiming offset and generate a preview before approval.")
+    candidate["dialogue_asset_id"]=row["dialogue_asset_id"]; candidate["correction_id"]=correction_id
+    candidate["correction_parent_id"]=acting_track.get("acting_id"); candidate["approval_note"]=data.note
+    candidate["source_video_job_id"]=shot_job.get("id")
+    with db() as conn:
+        conn.execute("INSERT INTO plan_dialogue_acting(id,user_id,plan_id,acting_json,created_at) VALUES(?,?,?,?,?)",
+                     (candidate["acting_id"],user["id"],plan_id,json.dumps(candidate),time.time()))
+        conn.execute("UPDATE plan_visual_lip_sync_corrections SET status='approved',approved_at=?,approval_note=? WHERE id=? AND user_id=?",
+                     (time.time(),data.note,correction_id,user["id"]))
+    return {"plan_id":plan_id,"correction_id":correction_id,"status":"approved","acting_track":candidate,
+            "note":"A new corrected acting-track version was saved. The original track and source footage remain available; rerun lip-sync and film-wide synchronization reviews."}
 
 
 @router.post("/pipeline/plans/{plan_id}/audio-visual-sync", status_code=201)
