@@ -1625,6 +1625,7 @@ def create_plan_dialogue_acting(plan_id: str, candidate_id: str, data: ActingPer
             "phoneme_method": acting.get("phoneme_timeline", {}).get("method", "unavailable"),
             "emotion_beats": len(acting.get("facial_performance", {}).get("beats", [])),
             "facial_reconstruction": acting.get("facial_reconstruction_summary", {}),
+            "facial_acting_intelligence": acting.get("facial_acting_intelligence", {}).get("summary", {}),
             "facial_performance_id": acting.get("facial_performance", {}).get("performance_id"),
             "facial_channels": len(acting["channel_groups"]["facial"]),
             "body_gaze_channels": len(acting["channel_groups"]["body_and_gaze"]),
