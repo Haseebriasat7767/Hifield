@@ -22,7 +22,7 @@ class QualitySupervisorTests(unittest.TestCase):
         ]
         def fake_inspect(url, shot_id):
             value = 20 if shot_id == "shot-01" else 90
-            return {"shot_id": shot_id, "video_url": url, "metadata": {}, "status": "passed",
+            return {"shot_id": shot_id, "video_url": url, "metadata": {"aspect_ratio": 16/9, "fps": "24/1"}, "status": "passed",
                     "samples": [{"mean_luminance": value, "mean_saturation": 0.25}] * 3, "samples_analyzed": 3, "quality_score": 100, "temporal_metrics": {}, "findings": []}
         with patch("app.quality_supervisor.inspect_shot", side_effect=fake_inspect):
             report = inspect_plan_quality("plan", jobs)
