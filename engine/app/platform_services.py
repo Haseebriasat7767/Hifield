@@ -27,7 +27,7 @@ def init_platform():
         CREATE TABLE IF NOT EXISTS usage(id TEXT PRIMARY KEY,user_id TEXT,project_id TEXT,task TEXT NOT NULL,provider TEXT NOT NULL,model TEXT NOT NULL,units REAL NOT NULL,unit_type TEXT NOT NULL,cost_usd REAL NOT NULL,credits REAL NOT NULL,created_at REAL NOT NULL,metadata TEXT NOT NULL DEFAULT '{}');
         CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,kind TEXT NOT NULL,payload TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,created_at REAL NOT NULL,updated_at REAL NOT NULL,lease_until REAL,result TEXT,error TEXT);
         CREATE INDEX IF NOT EXISTS idx_usage_user ON usage(user_id,created_at);
-        CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status,created_at);
+        CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status,created_at);\n        CREATE TABLE IF NOT EXISTS plan_audio_assets(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,kind TEXT NOT NULL,asset_json TEXT NOT NULL,created_at REAL NOT NULL);\n        CREATE INDEX IF NOT EXISTS idx_plan_audio ON plan_audio_assets(user_id,plan_id,kind);
         """)
 
 def _hash_password(password: str, salt: bytes | None = None) -> str:
@@ -103,6 +103,17 @@ class OrchestratorRequest(BaseModel):
     character_bible: dict = Field(default_factory=dict)
     world_bible: dict = Field(default_factory=dict)
     continuity_facts: list[dict] = Field(default_factory=list, max_length=200)
+
+class DialogueLine(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+    character: str = Field(default="Narrator", max_length=120)
+    voice: str = Field(default="alloy", max_length=80)
+    instructions: str = Field(default="Natural cinematic dialogue delivery.", max_length=1000)
+    start: float = Field(default=0, ge=0, le=36000)
+    duration: float | None = Field(default=None, gt=0, le=3600)
+
+class DialogueBatchRequest(BaseModel):
+    lines: list[DialogueLine] = Field(min_length=1, max_length=40)
 
 class PlanAssemblyRequest(BaseModel):
     title: str = Field(default="Hifield Film", min_length=1, max_length=160)
@@ -405,3 +416,52 @@ def assemble_production_plan(plan_id: str, data: PlanAssemblyRequest, user=Depen
         "render_status_endpoint": ("/api/v1/render/" + render_job["job_id"]) if render_job else None,
         "note": "Dialogue/music are included only when valid local /media/ assets are supplied. Continuity approval remains a separate human review gate."
     }
+
+
+@router.post("/pipeline/plans/{plan_id}/dialogue", status_code=201)
+def generate_plan_dialogue(plan_id: str, data: DialogueBatchRequest, user=Depends(current_user)):
+    if not _account_plan_jobs(plan_id, user["id"]):
+        raise HTTPException(404, "Production plan not found for this account.")
+    from .audio import generate_speech, AudioProviderError
+    from .providers import EngineConfigurationError
+    generated = []
+    for index, line in enumerate(data.lines):
+        try:
+            asset = generate_speech(line.text, line.voice, line.instructions, user["id"])
+        except EngineConfigurationError as exc:
+            raise HTTPException(503, str(exc)) from exc
+        except AudioProviderError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        duration = line.duration or max(0.8, len(line.text.split()) / 2.5)
+        saved = {
+            "id": asset["id"], "url": asset["url"],
+            "label": line.character + " — dialogue " + str(index + 1),
+            "character": line.character, "text": line.text,
+            "voice": line.voice, "start": line.start, "duration": duration,
+            "volume": 100, "fade_in": 0, "fade_out": 0,
+            "provider": asset.get("provider"), "model": asset.get("model"),
+        }
+        with db() as c:
+            c.execute(
+                "INSERT INTO plan_audio_assets(id,user_id,plan_id,kind,asset_json,created_at) VALUES(?,?,?,?,?,?)",
+                (asset["id"], user["id"], plan_id, "dialogue", json.dumps(saved), time.time()),
+            )
+        generated.append(saved)
+    return {
+        "plan_id": plan_id, "generated": len(generated), "assets": generated,
+        "note": "Speech is generated from the dialogue text supplied in this request. Timing is estimated unless duration/start are explicitly set; review sync and lip movement.",
+    }
+
+
+@router.get("/pipeline/plans/{plan_id}/audio-assets")
+def list_plan_audio_assets(plan_id: str, user=Depends(current_user)):
+    if not _account_plan_jobs(plan_id, user["id"]):
+        raise HTTPException(404, "Production plan not found for this account.")
+    with db() as c:
+        rows = c.execute(
+            "SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? ORDER BY created_at",
+            (user["id"], plan_id),
+        ).fetchall()
+    return {"plan_id": plan_id, "assets": [json.loads(row["asset_json"]) for row in rows]}
+
+
