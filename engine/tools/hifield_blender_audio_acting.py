@@ -22,6 +22,31 @@ BODY_MAP = {
     "foot_roll.L": ("foot.L", 0, 1.0), "foot_roll.R": ("foot.R", 0, 1.0),
 }
 
+FACE_ALIASES = {
+    "jaw_open": ["Jaw_Open", "jawOpen", "jaw_open", "viseme_aa"],
+    "mouth_wide": ["Mouth_Wide", "mouthWide", "mouth_wide", "viseme_ih"],
+    "mouth_round": ["Mouth_Round", "mouthRound", "mouth_round", "viseme_ou"],
+    "mouth_closed": ["Mouth_Closed", "mouthClosed", "mouth_closed", "viseme_mbp"],
+    "mouth_pucker": ["Mouth_Pucker", "mouthPucker", "mouth_pucker"],
+    "mouth_funnel": ["Mouth_Funnel", "mouthFunnel", "mouth_funnel"],
+    "lip_press": ["Mouth_Press", "mouthPress", "lip_press"],
+    "teeth_show": ["Teeth_Show", "teeth_show"],
+    "tongue_out": ["Tongue_Out", "tongueOut", "tongue_out"],
+    "lower_lip_down": ["Lower_Lip_Down", "mouthLowerDownLeft", "mouthLowerDownRight"],
+    "smile": ["Smile", "smile", "mouthSmileLeft", "mouthSmileRight"],
+    "frown": ["Frown", "frown", "mouthFrownLeft", "mouthFrownRight"],
+    "brow_raise": ["Brow_Raise", "brow_raise", "browInnerUp"],
+    "brow_furrow": ["Brow_Furrow", "brow_furrow", "browDownLeft", "browDownRight"],
+    "cheek_raise": ["Cheek_Raise", "cheek_raise", "cheekSquintLeft", "cheekSquintRight"],
+    "eye_squint": ["Eye_Squint", "eye_squint", "eyeSquintLeft", "eyeSquintRight"],
+    "eye_wide": ["Eye_Wide", "eye_wide", "eyeWideLeft", "eyeWideRight"],
+    "nose_wrinkle": ["Nose_Wrinkle", "nose_wrinkle", "noseSneerLeft", "noseSneerRight"],
+    "upper_lip_raise": ["Upper_Lip_Raise", "upper_lip_raise", "mouthUpperUpLeft", "mouthUpperUpRight"],
+    "jaw_tension": ["Jaw_Tension", "jaw_tension"],
+    "smirk": ["Smirk", "smirk", "mouthSmileLeft"],
+    "blink.L": ["Blink_L", "blink.L", "eyeBlinkLeft"],
+    "blink.R": ["Blink_R", "blink.R", "eyeBlinkRight"],
+}
 FACE_MAP = {
     "jaw_open": ("Hifield_Unified_Body", "Jaw_Open"),
     "mouth_wide": ("Hifield_Unified_Body", "Mouth_Wide"),
@@ -104,6 +129,17 @@ def main():
             obj = bpy.data.objects.get(target[0])
             key_data = obj.data.shape_keys if obj and obj.type == "MESH" else None
             block = key_data.key_blocks.get(target[1]) if key_data else None
+            if block is None:
+                aliases = FACE_ALIASES.get(channel, [target[1]])
+                for candidate in bpy.data.objects:
+                    candidate_keys = candidate.data.shape_keys if candidate.type == "MESH" else None
+                    if not candidate_keys:
+                        continue
+                    matched = next((name for name in aliases if name in candidate_keys.key_blocks), None)
+                    if matched:
+                        obj, key_data = candidate, candidate_keys
+                        block = key_data.key_blocks.get(matched)
+                        break
             if block is None:
                 missing_face.add(channel)
                 continue
