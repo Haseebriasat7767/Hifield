@@ -101,6 +101,8 @@ def build_lip_sync_correction_plan(report: dict[str, Any], acting_track: dict[st
         raise ValueError("A compatible unified acting track is required.")
     if report.get("dialogue_asset_id") != acting_track.get("dialogue_asset_id"):
         raise ValueError("Lip-sync report and acting track refer to different dialogue assets.")
+    if not acting_track.get("aligned_words") or not acting_track.get("keyframes"):
+        raise ValueError("A unified acting track with audio-timed words and keyframes is required for retiming.")
     actions = []
     visible = int(report.get("face_visible_samples", 0) or 0)
     score = report.get("score")
