@@ -85,7 +85,7 @@ export default function FilmPipelineConsole({request,apiBase}){
       <p>Enter the plan ID returned by the Intelligent Production Orchestrator. Hifield will inspect generated shots, add dialogue you provide, and assemble a renderable film.</p>
       <label className="pcc-pipeline-label">PRODUCTION PLAN ID<input value={planId} onChange={e=>setPlanId(e.target.value)} placeholder="Paste plan_id from orchestration"/></label>
       <div className="pcc-pipeline-actions"><button className="outline-button" disabled={busy} onClick={()=>run("readiness")}>Check readiness</button><button className="primary-button" disabled={busy} onClick={()=>run("assemble")}>Assemble & render <span>↗</span></button></div>
-      {readiness&&<div className="pcc-status"><span>Shots completed <b>{readiness.completed_shots}/{readiness.expected_shots}</b></span><span>Missing shots <b>{readiness.missing_shots?.length||0}</b></span><span>Dialogue assets <b>{readiness.dialogue_assets??0}</b></span><span>Next action <b>{readiness.next_action}</b></span></div>}
+      {readiness&&<div className="pcc-status"><span>Shots completed <b>{readiness.completed_shots}/{readiness.expected_shots}</b></span><span>Missing shots <b>{readiness.missing_shots?.length||0}</b></span><span>Dialogue assets <b>{readiness.dialogue_assets??0}</b></span><span>Identity refs <b>{readiness.identity_references??0}</b></span><span>Continuity <b>{readiness.continuity_review||"not_run"}</b></span><span>Next action <b>{readiness.next_action}</b></span></div>}
       {readiness?.missing_shots?.length>0&&<p className="story-note">Waiting for: {readiness.missing_shots.join(", ")}</p>}
     </div>
     <div className="panel pcc-panel">
@@ -103,7 +103,7 @@ export default function FilmPipelineConsole({request,apiBase}){
     <div className="panel pcc-panel">
       <div className="eyebrow">CONTINUITY RELEASE GATE</div><h3>Verify character identity before export</h3>
       <label className="pcc-pipeline-label">CANONICAL REFERENCES JSON<textarea rows="5" value={referencesJson} onChange={e=>setReferencesJson(e.target.value)} placeholder="Add JSON references using local /media/ image URLs"/></label>
-      <p className="story-note">Save at least one canonical character or prop reference. Updating references resets previous approval.</p>
+      <p className="story-note">Save at least one canonical character or prop reference. Example: [{"name":"Maya","entity_type":"character","reference_image_url":"/media/images/maya.png","description":"Red coat, short dark hair","visual_attributes":{}}]. Updating references resets previous approval.</p>
       <div className="pcc-pipeline-actions"><button className="outline-button" disabled={busy} onClick={()=>run("saveReferences")}>Save references</button><button className="outline-button" disabled={busy} onClick={()=>run("continuity")}>Run continuity scan</button></div>
       {continuityReview&&<div className="pcc-status"><span>Review status <b>{continuityReview.status}</b></span><span>Shots checked <b>{continuityReview.shots_reviewed}</b></span><span>Flags <b>{continuityReview.flagged_comparisons}</b></span></div>}
       {continuityReview?.status==="awaiting_human_approval"&&<><label className="pcc-pipeline-label"><input type="checkbox" checked={ackFlags} onChange={e=>setAckFlags(e.target.checked)}/> I reviewed and acknowledge the flagged comparisons.</label><button className="primary-button" disabled={busy||(continuityReview.flagged_comparisons>0&&!ackFlags)} onClick={()=>run("approve")}>Approve continuity for assembly</button></>}
