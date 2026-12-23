@@ -127,6 +127,8 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation, interact
       const faceTrack=((facialAnimation?.character_name||"").toLowerCase()===(actor.character_name||"").toLowerCase()?facialAnimation:null)||asset?.facialAnimation;
       const faceFrames=faceTrack?.keyframes||[];if(faceFrames.length&&morphMeshes.length){let face=faceFrames[0];for(const candidate of faceFrames){if(Number(candidate.time_seconds||0)<=time)face=candidate;else break;}
         const channels=face.facial_channels||face.shape_keys||face.channels||face.blendshapes||{};
+        const preview=asset?.facialPreview?.channels||{};
+        const effectiveChannels={...channels,...preview};
         const aliases={
           jaw_open:["jawOpen","Jaw_Open","jaw_open","viseme_aa"],
           mouth_wide:["mouthWide","Mouth_Wide","mouth_wide","viseme_ih"],
@@ -154,8 +156,8 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation, interact
           let key=Object.keys(aliases).find(k=>aliases[k].includes(name))||name;
           if(name==="Blink"&&mesh.name==="Hifield_Eye_L")key="blink.L";
           if(name==="Blink"&&mesh.name==="Hifield_Eye_R")key="blink.R";
-          if(channels[key]!==undefined)mesh.morphTargetInfluences[index]=THREE.MathUtils.clamp(Number(channels[key]),0,1);
-          else if(channels[name]!==undefined)mesh.morphTargetInfluences[index]=THREE.MathUtils.clamp(Number(channels[name]),0,1);
+          if(effectiveChannels[key]!==undefined)mesh.morphTargetInfluences[index]=THREE.MathUtils.clamp(Number(effectiveChannels[key]),0,1);
+          else if(effectiveChannels[name]!==undefined)mesh.morphTargetInfluences[index]=THREE.MathUtils.clamp(Number(effectiveChannels[name]),0,1);
         }));
         const gaze=face.body_channels||face.gaze||{};
         Object.values(gazeObjects||{}).forEach(({object,basePosition})=>{
