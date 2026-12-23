@@ -1303,7 +1303,7 @@ def create_director_cuts(plan_id: str, data: DirectorCutRequest, user=Depends(cu
                              (user["id"], plan_id)).fetchone()
         voice_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='dialogue' ORDER BY created_at",
                                (user["id"], plan_id)).fetchall()
-        music_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind IN ('music','sfx') ORDER BY created_at",
+        music_rows = c.execute("SELECT kind,asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind IN ('music','sfx','ambience') ORDER BY created_at",
                                (user["id"], plan_id)).fetchall()
     if not director:
         raise HTTPException(409, "Approve a director review before generating alternative cuts.")
@@ -1420,7 +1420,7 @@ def assemble_production_plan(plan_id: str, data: PlanAssemblyRequest, user=Depen
             saved_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='dialogue' ORDER BY created_at", (user["id"], plan_id)).fetchall()
             saved_music_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind IN ('music','sfx') ORDER BY created_at", (user["id"], plan_id)).fetchall()
         saved_voice = [json.loads(row["asset_json"]) for row in saved_rows]
-        saved_music = [json.loads(row["asset_json"]) for row in saved_music_rows]
+        saved_music = [{**json.loads(row["asset_json"]), "kind": row["kind"]} for row in saved_music_rows]
         voice_assets = saved_voice + data.voice_assets
         music_assets = saved_music + data.music_assets
         edl = build_plan_edl(plan_id, jobs, data.title, voice_assets, music_assets, data.width, data.height, data.fps)
