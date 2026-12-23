@@ -12,6 +12,7 @@ from .film_assembly import inspect_plan_jobs, build_plan_edl
 from .film_director import build_director_report
 from .director_cuts import build_director_cut_versions
 from .final_cut_director import build_final_cut_report
+from .semantic_film_understanding import build_film_semantic_report
 from .render import submit_render, get_render_status, RenderError
 from .quality_supervisor import inspect_plan_quality, _source_manifest, QualityReviewError
 from .repair_intelligence import build_repair_tasks
@@ -44,7 +45,9 @@ def init_platform():
         CREATE TABLE IF NOT EXISTS plan_director_reviews(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL,updated_at REAL NOT NULL,approved_by TEXT,approval_note TEXT);
         CREATE INDEX IF NOT EXISTS idx_plan_director_reviews ON plan_director_reviews(user_id,plan_id,created_at);
         CREATE TABLE IF NOT EXISTS plan_director_cuts(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,version_id TEXT NOT NULL,cut_json TEXT NOT NULL,source_manifest TEXT NOT NULL,created_at REAL NOT NULL,UNIQUE(user_id,plan_id,version_id));
-        CREATE INDEX IF NOT EXISTS idx_plan_director_cuts ON plan_director_cuts(user_id,plan_id,created_at);\n        CREATE INDEX IF NOT EXISTS idx_plan_repair_tasks ON plan_repair_tasks(user_id,plan_id,created_at);
+        CREATE INDEX IF NOT EXISTS idx_plan_director_cuts ON plan_director_cuts(user_id,plan_id,created_at);\        CREATE TABLE IF NOT EXISTS plan_semantic_reviews(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,created_at REAL NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_plan_semantic_reviews ON plan_semantic_reviews(user_id,plan_id,created_at);
+n        CREATE INDEX IF NOT EXISTS idx_plan_repair_tasks ON plan_repair_tasks(user_id,plan_id,created_at);
         """)
 
 def _hash_password(password: str, salt: bytes | None = None) -> str:
@@ -916,6 +919,52 @@ def _approved_release_manifest(plan_id: str, user_id: str, jobs: list[dict]) -> 
         if report.get("source_manifest") != manifest:
             raise HTTPException(409, f"{label} approval is stale. Rerun the release review.")
     return manifest
+
+
+@router.post("/pipeline/plans/{plan_id}/semantic-review", status_code=201)
+def run_plan_semantic_review(plan_id: str, user=Depends(current_user)):
+    """Analyze representative frames from completed shots using the configured vision model."""
+    jobs = _account_plan_jobs(plan_id, user["id"])
+    if not jobs:
+        raise HTTPException(404, "Production plan not found for this account.")
+    if not inspect_plan_jobs(plan_id, jobs).get("ready"):
+        raise HTTPException(409, "All planned shots must succeed before semantic film analysis.")
+    with db() as c:
+        row = c.execute("SELECT report_json FROM plan_director_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                        (user["id"], plan_id)).fetchone()
+    if not row:
+        raise HTTPException(409, "Run the film-level director review before semantic analysis.")
+    director = json.loads(row["report_json"])
+    manifest = _quality_source_manifest(jobs)
+    if director.get("source_manifest") != manifest:
+        raise HTTPException(409, "Source footage changed after director review. Run a fresh director review.")
+    shots = director.get("shot_sequence") or []
+    try:
+        report = build_film_semantic_report(shots)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    report.update({"review_id":uuid.uuid4().hex,"plan_id":plan_id,"source_manifest":manifest,
+                   "vision_model":settings.vision_model})
+    with db() as c:
+        c.execute("INSERT INTO plan_semantic_reviews(id,user_id,plan_id,report_json,created_at) VALUES(?,?,?,?,?)",
+                  (report["review_id"],user["id"],plan_id,json.dumps(report),time.time()))
+    return report
+
+
+@router.get("/pipeline/plans/{plan_id}/semantic-review")
+def get_plan_semantic_review(plan_id: str, user=Depends(current_user)):
+    jobs = _account_plan_jobs(plan_id, user["id"])
+    if not jobs:
+        raise HTTPException(404, "Production plan not found for this account.")
+    with db() as c:
+        row = c.execute("SELECT report_json FROM plan_semantic_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                        (user["id"],plan_id)).fetchone()
+    if not row:
+        raise HTTPException(404, "No semantic film review exists for this plan.")
+    report=json.loads(row["report_json"])
+    if report.get("source_manifest") != _quality_source_manifest(jobs):
+        report["status"]="stale"
+    return report
 
 
 @router.post("/pipeline/plans/{plan_id}/final-cut-review", status_code=201)
