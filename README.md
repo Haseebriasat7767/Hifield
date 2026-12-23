@@ -862,3 +862,10 @@ Limitations: the engine uses supplied dialogue timing and authored events; it do
 The 3D Stage accepts a saved `hifield_reactive_choreography_v1` report in its Reactive Acting panel. Paste the report returned by the reactive-choreography API or loaded in the Production Console. During timeline playback, active speaker/listener attention directives orient procedural stand-in heads and actor facing toward their named targets; compatible GLB rigs receive additive head/neck rotation when matching bones are found. Select the Reactive speaker follow camera preset to have the virtual camera follow the currently active speaker cue, falling back to a two-actor stage view between dialogue turns. Clear the report to return to the original choreography preview.
 
 This is a preview adapter, not full facial/body retargeting. It does not yet map every emotion/gesture to a rig-specific morph or motion clip, and bone axis conventions vary by asset. Validate each production rig before export; source choreography and animation files remain unchanged.
+
+## Rig-Specific Digital Actor Performance & Animation Export
+
+- `build_actor_animation_package` merges an actor's existing procedural body track, facial/lip-sync track and authored reactive choreography into a portable `hifield_actor_animation_v1` package with a shared FPS/timeline, per-actor keyframes and event annotations.
+- Each actor package includes configurable bone aliases and facial morph aliases. The Blender importer targets the selected armature, applies available body channels and morph targets, and reports unmapped controls rather than silently claiming complete rig coverage.
+- API: authenticated `POST /api/v1/platform/pipeline/plans/{plan_id}/actor-animation-export` accepts the latest reactive report plus actor performance tracks and optional rig profiles. `GET .../actor-animation-export` retrieves the latest saved package.
+- Export is a deterministic procedural animation handoff, not motion capture. Validate bone axes, rest pose, morph deformation and timing on each actual character asset. IK, foot locking, balance, collision and physical contact remain separate work.
