@@ -1784,9 +1784,24 @@ def verify_visual_lip_sync(plan_id: str, shot_id: str, data: VisualLipSyncReques
     if not words:
         raise HTTPException(409, "No audio-timed word boundaries exist for this dialogue. Generate audio alignment first.")
     try:
+        timeline, _ = _build_account_audio_visual_sync(plan_id, user["id"], data.tolerance_seconds)
+        shot_timing = next((item for item in timeline.get("shot_timeline", []) if item.get("shot_id") == shot_id), None)
+        audio_timing = next((item for item in timeline.get("audio_timeline", []) if item.get("asset_id") == data.dialogue_asset_id), None)
+        if not shot_timing or not audio_timing:
+            raise HTTPException(409, "Could not map this dialogue asset to the selected shot timeline.")
+        offset = float(audio_timing.get("start_seconds", 0)) - float(shot_timing.get("start_seconds", 0))
+        local_words = [{"word": item.get("word", ""), "start": float(item.get("start", 0)) + offset,
+                        "end": float(item.get("end", 0)) + offset} for item in words]
+        local_words = [item for item in local_words if item["end"] > 0 and item["start"] < float(shot_timing.get("duration_seconds", 0))]
+        local_words = [{**item, "start": max(0.0, item["start"]),
+                        "end": min(float(shot_timing.get("duration_seconds", 0)), item["end"])} for item in local_words]
+        if not local_words:
+            raise HTTPException(409, "The selected dialogue does not overlap the selected shot.")
         report = analyze_lip_sync_video(
-            (shot_job.get("result") or {})["video_url"], shot_id, words,
+            (shot_job.get("result") or {})["video_url"], shot_id, local_words,
             sample_fps=data.sample_fps, tolerance_seconds=data.tolerance_seconds)
+    except HTTPException:
+        raise
     except (RuntimeError, ValueError, OSError) as exc:
         raise HTTPException(422, str(exc)) from exc
     report["dialogue_asset_id"] = data.dialogue_asset_id
