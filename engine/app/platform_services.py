@@ -24,7 +24,8 @@ from .video_continuity import evaluate_replacement_video, VideoContinuityError
 from .rig_compatibility import inspect_glb_rig, retarget_choreography, RigCompatibilityError
 from .audio_visual_sync import build_audio_visual_sync_report
 from .audio_visual_correction import build_sync_correction_plan
-from .lip_sync_verification import analyze_lip_sync_video\nfrom .lip_sync_correction import build_lip_sync_correction_plan
+from .lip_sync_verification import analyze_lip_sync_video
+from .lip_sync_correction import build_lip_sync_correction_plan
 
 router = APIRouter(prefix="/api/v1/platform", tags=["platform"])
 DB = Path(__file__).resolve().parent.parent / "generated" / "platform.sqlite3"
@@ -50,7 +51,8 @@ def init_platform():
         CREATE TABLE IF NOT EXISTS plan_dialogue_acting(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,acting_json TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS plan_audio_visual_sync(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,source_manifest TEXT NOT NULL,created_at REAL NOT NULL,status TEXT NOT NULL DEFAULT 'awaiting_human_approval',approved_by TEXT,approval_note TEXT);
         CREATE INDEX IF NOT EXISTS idx_plan_audio_visual_sync ON plan_audio_visual_sync(user_id,plan_id,created_at);
-        CREATE INDEX IF NOT EXISTS idx_plan_dialogue_acting ON plan_dialogue_acting(user_id,plan_id,created_at);\n        CREATE TABLE IF NOT EXISTS plan_visual_lip_sync_reports(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,shot_id TEXT NOT NULL,dialogue_asset_id TEXT NOT NULL,report_json TEXT NOT NULL,source_manifest TEXT NOT NULL,created_at REAL NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_plan_dialogue_acting ON plan_dialogue_acting(user_id,plan_id,created_at);
+        CREATE TABLE IF NOT EXISTS plan_visual_lip_sync_reports(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,shot_id TEXT NOT NULL,dialogue_asset_id TEXT NOT NULL,report_json TEXT NOT NULL,source_manifest TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_plan_visual_lip_sync_reports ON plan_visual_lip_sync_reports(user_id,plan_id,shot_id,dialogue_asset_id,created_at);
         CREATE TABLE IF NOT EXISTS plan_visual_lip_sync_corrections(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,shot_id TEXT NOT NULL,dialogue_asset_id TEXT NOT NULL,correction_json TEXT NOT NULL,source_manifest TEXT NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL,approved_at REAL,approval_note TEXT);
         CREATE INDEX IF NOT EXISTS idx_plan_visual_lip_sync_corrections ON plan_visual_lip_sync_corrections(user_id,plan_id,created_at);
