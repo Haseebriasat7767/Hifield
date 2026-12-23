@@ -245,13 +245,13 @@ def start_render_worker() -> None:
         _WORKER_THREAD.start()
 
 
-def retry_render(job_id: str) -> dict:
-    if not retry_job(job_id):
+def retry_render(job_id: str, user_id: str | None = None) -> dict:
+    if not retry_job(job_id, user_id):
         raise RenderError("This render cannot be retried. It must be failed and below the retry limit.")
-    return get_job(job_id)
+    return get_job(job_id, user_id)
 
 
-def submit_render(edl: dict, title: str = "Hifield Film", width: int = 1920, height: int = 1080, fps: int = 24) -> dict:
+def submit_render(edl: dict, title: str = "Hifield Film", width: int = 1920, height: int = 1080, fps: int = 24, owner_id: str | None = None) -> dict:
     clips = edl.get("clips")
     if not isinstance(clips, list) or not clips or len(clips) > _MAX_CLIPS:
         raise RenderError(f"EDL must contain between 1 and {_MAX_CLIPS} clips.")
@@ -260,10 +260,10 @@ def submit_render(edl: dict, title: str = "Hifield Film", width: int = 1920, hei
     if len(title) > 160:
         raise RenderError("Film title is too long.")
     job_id = uuid.uuid4().hex
-    job = {"job_id": job_id, "title": title, "status": "queued", "progress": 0, "message": "Render queued.", "output_url": None, "created_at": time.time()}
+    job = {"job_id": job_id, "title": title, "owner_id": owner_id, "status": "queued", "progress": 0, "message": "Render queued.", "output_url": None, "created_at": time.time()}
     payload = {"edl": edl, "title": title, "width": width, "height": height, "fps": fps}
     return create_job(job, payload)
 
 
-def get_render_status(job_id: str) -> dict:
-    return _read_job(job_id)
+def get_render_status(job_id: str, user_id: str | None = None) -> dict:
+    return get_job(job_id, user_id)
