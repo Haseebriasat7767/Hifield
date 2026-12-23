@@ -11,6 +11,7 @@ from .orchestrator import build_orchestration_plan, build_shot_job_payloads
 from .film_assembly import inspect_plan_jobs, build_plan_edl
 from .render import submit_render, get_render_status, RenderError
 from .quality_supervisor import inspect_plan_quality, _source_manifest, QualityReviewError
+from .repair_intelligence import build_repair_tasks
 
 router = APIRouter(prefix="/api/v1/platform", tags=["platform"])
 DB = Path(__file__).resolve().parent.parent / "generated" / "platform.sqlite3"
@@ -34,7 +35,7 @@ def init_platform():
         CREATE TABLE IF NOT EXISTS plan_identity_refs(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,profile_json TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_plan_identity_refs ON plan_identity_refs(user_id,plan_id);
         CREATE TABLE IF NOT EXISTS plan_continuity_reviews(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL,updated_at REAL NOT NULL,approved_by TEXT,approval_note TEXT);
-        CREATE TABLE IF NOT EXISTS plan_quality_reviews(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL,updated_at REAL NOT NULL,approved_by TEXT,approval_note TEXT);
+        CREATE TABLE IF NOT EXISTS plan_quality_reviews(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL,updated_at REAL NOT NULL,approved_by TEXT,approval_note TEXT);\n        CREATE TABLE IF NOT EXISTS plan_repair_tasks(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,task_json TEXT NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL);\n        CREATE INDEX IF NOT EXISTS idx_plan_repair_tasks ON plan_repair_tasks(user_id,plan_id,created_at);
         """)
 
 def _hash_password(password: str, salt: bytes | None = None) -> str:
@@ -616,6 +617,52 @@ def approve_plan_quality_review(plan_id: str, data: QualityReviewApproval, user=
         c.execute("UPDATE plan_quality_reviews SET status='approved',updated_at=?,approved_by=?,approval_note=? WHERE id=?",
                   (now, user["id"], data.note, row["id"]))
     return {"plan_id": plan_id, "review_id": row["id"], "status": "approved"}
+
+
+@router.post("/pipeline/plans/{plan_id}/repair-tasks", status_code=201)
+def create_plan_repair_tasks(plan_id: str, user=Depends(current_user)):
+    jobs = _account_plan_jobs(plan_id, user["id"])
+    if not jobs:
+        raise HTTPException(404, "Production plan not found for this account.")
+    with db() as c:
+        review = c.execute(
+            "SELECT id,report_json,status FROM plan_quality_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+            (user["id"], plan_id),
+        ).fetchone()
+        ref_rows = c.execute(
+            "SELECT profile_json FROM plan_identity_refs WHERE user_id=? AND plan_id=? ORDER BY created_at",
+            (user["id"], plan_id),
+        ).fetchall()
+    if not review:
+        raise HTTPException(409, "Run a visual quality review before preparing repair tasks.")
+    report = json.loads(review["report_json"])
+    if report.get("source_manifest") != _quality_source_manifest(jobs):
+        raise HTTPException(409, "Shot media changed after quality review. Run a fresh review before preparing repairs.")
+    references = [json.loads(row["profile_json"]) for row in ref_rows]
+    prepared = build_repair_tasks(plan_id, jobs, report, references)
+    now = time.time()
+    with db() as c:
+        for task in prepared["tasks"]:
+            c.execute(
+                "INSERT INTO plan_repair_tasks(id,user_id,plan_id,task_json,status,created_at) VALUES(?,?,?,?,?,?)",
+                (task["task_id"], user["id"], plan_id, json.dumps(task), task["status"], now),
+            )
+    return prepared
+
+
+@router.get("/pipeline/plans/{plan_id}/repair-tasks")
+def list_plan_repair_tasks(plan_id: str, user=Depends(current_user)):
+    if not _account_plan_jobs(plan_id, user["id"]):
+        raise HTTPException(404, "Production plan not found for this account.")
+    with db() as c:
+        rows = c.execute(
+            "SELECT task_json FROM plan_repair_tasks WHERE user_id=? AND plan_id=? ORDER BY created_at, id",
+            (user["id"], plan_id),
+        ).fetchall()
+    tasks = [json.loads(row["task_json"]) for row in rows]
+    return {"plan_id": plan_id, "tasks_created": len(tasks), "tasks": tasks,
+            "status": "prepared_for_human_review" if tasks else "no_tasks",
+            "note": "Prepared briefs do not generate or replace footage."}
 
 
 @router.post("/pipeline/plans/{plan_id}/assemble", status_code=202)
