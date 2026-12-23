@@ -683,3 +683,15 @@ Limitations: Multi-view fusion quality depends on consistent images of the same 
 - The 3D Character Lab now loads saved original or rigged GLB assets into an interactive Three.js viewport with orbit, zoom, cinematic preview lighting and a ground grid.
 - When the Meshy rig task returns walking/running GLB assets, the user can switch the viewport between the original mesh, rigged character, walk cycle and run cycle. Embedded animation clips play in the viewer and can be paused without restarting the scene.
 - The preview is client-side and does not alter the source GLB, skin weights, rig or animation data. It is a review viewport, not a Blender-equivalent authoring tool or a guarantee of deformation quality. Browser WebGL support and access to the Hifield media URL are required.
+
+
+## Digital Actor — Rig Compatibility & Choreography Retargeting
+- The 3D Character Lab can inspect a saved rigged GLB's glTF 2.0 JSON chunk, enumerate skinned joints, detect embedded animation clips and map common Mixamo/provider bone names to Hifield semantic controls.
+- The compatibility report lists required torso, arm and leg joints, missing channels, joint coverage and the resulting semantic-to-provider bone map. A complete name map is a structural prerequisite—not a guarantee of correct rest-pose axes, skin weights or deformation.
+- Authenticated endpoints:
+  - `POST /api/v1/platform/characters/reconstruction/riggings/{rigging_id}/compatibility` inspects the account-owned rigged GLB.
+  - `POST /api/v1/platform/characters/reconstruction/riggings/{rigging_id}/retarget` accepts a Hifield `hifield_multi_character_choreography_v1` document and a character name, then maps one actor track to the provider's actual bone names. The output JSON is saved to the user's character media directory.
+- The Character Lab UI exposes skeleton inspection, coverage, mapping details, choreography JSON input and a retarget JSON download.
+- Blender importer: `engine/tools/hifield_blender_retarget_glb.py`. Run Blender in background with the rigged source GLB and downloaded retarget JSON; it imports the GLB, inserts root and bone animation, saves a working `.blend` and exports an animated GLB. The original rigged asset is never overwritten.
+- Retargeting currently transfers Hifield Euler channels by semantic name and converts Y-up coordinates to Blender Z-up. It does not solve rest-pose differences, bone roll, IK, foot locking, contact, collision or corrective facial animation. Missing semantic bones are reported and skipped. Review the resulting motion and deformation in Blender before using it in a final render.
+- This milestone does not yet auto-attach imported GLBs to the Three.js Stage or automatically bind audio-driven facial shape keys. The same semantic rig map is the foundation for that next integration.
