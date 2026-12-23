@@ -23,19 +23,42 @@ def _finite(value: Any, label: str, low: float, high: float) -> float:
     return number
 
 
-def _actor_center(choreography: dict[str, Any]) -> tuple[float, float, float]:
-    actors = choreography.get("actors") or []
-    positions = []
-    for actor in actors:
-        frames = actor.get("keyframes") or []
-        if frames:
-            pos = frames[0].get("stage_position") or actor.get("initial_stage_position") or {}
-        else:
-            pos = actor.get("initial_stage_position") or {}
-        positions.append((float(pos.get("x", 0)), 0.0, float(pos.get("z", 0))))
+def _actor_position_at(actor: dict[str, Any], seconds: float) -> tuple[float, float]:
+    fallback = actor.get("initial_stage_position") or {}
+    frames = sorted(
+        (frame for frame in (actor.get("keyframes") or [])
+         if isinstance(frame, dict) and isinstance(frame.get("stage_position"), dict)),
+        key=lambda frame: float(frame.get("time_seconds", 0)),
+    )
+    if not frames:
+        return (float(fallback.get("x", 0)), float(fallback.get("z", 0)))
+    before, after = frames[0], frames[-1]
+    for frame in frames:
+        if float(frame.get("time_seconds", 0)) <= seconds:
+            before = frame
+        if float(frame.get("time_seconds", 0)) >= seconds:
+            after = frame
+            break
+    a = before.get("stage_position") or fallback
+    b = after.get("stage_position") or a
+    ta = float(before.get("time_seconds", 0))
+    tb = float(after.get("time_seconds", ta))
+    mix = 0.0 if tb <= ta else max(0.0, min(1.0, (seconds - ta) / (tb - ta)))
+    return (
+        float(a.get("x", 0)) + (float(b.get("x", 0)) - float(a.get("x", 0))) * mix,
+        float(a.get("z", 0)) + (float(b.get("z", 0)) - float(a.get("z", 0))) * mix,
+    )
+
+
+def _subject_center_at(choreography: dict[str, Any], seconds: float) -> tuple[float, float, float]:
+    positions = [_actor_position_at(actor, seconds) for actor in choreography.get("actors", [])]
     if not positions:
-        return (0.0, 0.0, 0.0)
-    return tuple(sum(p[i] for p in positions) / len(positions) for i in range(3))
+        return (0.0, 1.15, 0.0)
+    return (
+        sum(point[0] for point in positions) / len(positions),
+        1.15,
+        sum(point[1] for point in positions) / len(positions),
+    )
 
 
 def build_camera_path(
@@ -56,44 +79,47 @@ def build_camera_path(
     end_fov = _finite(end_fov if end_fov is not None else (start_fov - 5 if movement in {"dolly_in", "push_pull"} else start_fov),
                        "end_fov", 18, 90)
     focus_distance = _finite(focus_distance, "focus_distance", 0.5, 100)
-    cx, cy, cz = _actor_center(choreography)
-    spread = max((math.hypot(float((a.get("initial_stage_position") or {}).get("x", 0))-cx,
-                             float((a.get("initial_stage_position") or {}).get("z", 0))-cz)
-                  for a in actors), default=0)
+    start_center = _subject_center_at(choreography, 0)
+    mid_center = _subject_center_at(choreography, scene_duration * 0.5)
+    end_center = _subject_center_at(choreography, scene_duration)
+    spread = max(
+        (math.hypot(_actor_position_at(actor, 0)[0] - start_center[0],
+                    _actor_position_at(actor, 0)[1] - start_center[2]) for actor in actors),
+        default=0,
+    )
     base_distance = max(4.5, 6.0 + spread)
-    start = (cx + base_distance * 0.45, 3.0, cz + base_distance)
-    end = list(start)
-    target_start = (cx, 1.15, cz)
-    target_end = list(target_start)
+    start_offset = [base_distance * 0.45, 1.85, base_distance]
+    end_offset = list(start_offset)
+    target_start = list(start_center)
+    target_mid = list(mid_center)
+    target_end = list(end_center)
     if movement == "dolly_in":
-        end = [cx + base_distance * 0.22, 2.55, cz + base_distance * 0.62]
+        end_offset = [base_distance * 0.22, 1.40, base_distance * 0.62]
     elif movement == "dolly_out":
-        start = (cx + base_distance * 0.22, 2.55, cz + base_distance * 0.62)
-        end = [cx + base_distance * 0.55, 3.5, cz + base_distance * 1.35]
+        start_offset = [base_distance * 0.22, 1.40, base_distance * 0.62]
+        end_offset = [base_distance * 0.55, 2.35, base_distance * 1.35]
     elif movement == "truck_left":
-        end[0] -= 3.0
+        end_offset[0] -= 3.0
         target_end[0] -= 0.65
     elif movement == "truck_right":
-        end[0] += 3.0
+        end_offset[0] += 3.0
         target_end[0] += 0.65
     elif movement == "crane_up":
-        end[1] += 2.6
+        end_offset[1] += 2.6
         target_end[1] += 0.35
     elif movement == "crane_down":
-        end[1] = max(1.3, end[1] - 1.5)
+        end_offset[1] = max(0.15, end_offset[1] - 1.5)
         target_end[1] -= 0.25
     elif movement == "orbit":
-        end = [cx - base_distance * 0.8, 3.1, cz + base_distance * 0.45]
-        target_end = [cx, 1.15, cz]
+        end_offset = [-base_distance * 0.8, 1.95, base_distance * 0.45]
     elif movement == "tracking":
-        # Camera follows the centerline; start/end framing includes a modest lead.
-        end = [cx - 1.5, 3.0, cz + base_distance * 0.85]
-        target_end = [cx + 1.0, 1.15, cz]
+        end_offset = [start_offset[0] - 1.5, start_offset[1], base_distance * 0.85]
+        target_end[0] += 0.25
     elif movement == "push_pull":
-        end = [cx + base_distance * 0.9, 3.0, cz + base_distance * 1.5]
-        target_end = [cx, 1.15, cz]
-    midpoint = [(start[i] + end[i]) / 2 for i in range(3)]
-    target_mid = [(target_start[i] + target_end[i]) / 2 for i in range(3)]
+        end_offset = [base_distance * 0.9, 1.85, base_distance * 1.5]
+    start = [start_center[i] + start_offset[i] for i in range(3)]
+    midpoint = [mid_center[i] + (start_offset[i] + end_offset[i]) / 2 for i in range(3)]
+    end = [end_center[i] + end_offset[i] for i in range(3)]
     keyframes = [
         {"time_seconds": 0.0, "position": [round(v, 4) for v in start],
          "target": [round(v, 4) for v in target_start], "fov": start_fov},
@@ -133,6 +159,9 @@ def validate_camera_path(data: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(frames, list) or not 2 <= len(frames) <= 200:
         raise CameraDirectorError("Camera path requires 2–200 keyframes.")
     duration = _finite(data.get("duration_seconds"), "duration_seconds", 0.5, 600)
+    fps_value = data.get("fps", 24)
+    if isinstance(fps_value, bool) or not isinstance(fps_value, int) or fps_value not in (12, 24, 30, 60):
+        raise CameraDirectorError("fps must be 12, 24, 30 or 60.")
     normalized = []
     previous = -1.0
     for frame in frames:
@@ -149,9 +178,17 @@ def validate_camera_path(data: dict[str, Any]) -> dict[str, Any]:
                 raise CameraDirectorError(f"{field} must be a 3D vector.")
             vectors[field] = [round(_finite(v, field, -100, 100), 4) for v in vector]
         normalized.append({"time_seconds": time, **vectors, "fov": _finite(frame.get("fov", 42), "fov", 18, 90)})
-    if normalized[-1]["time_seconds"] > duration:
-        raise CameraDirectorError("Final camera keyframe exceeds path duration.")
+    if abs(normalized[0]["time_seconds"]) > 1e-4:
+        raise CameraDirectorError("Camera path must begin at time zero.")
+    if abs(normalized[-1]["time_seconds"] - duration) > 1e-3:
+        raise CameraDirectorError("Final camera keyframe must cover the full path duration.")
+    for frame in normalized:
+        if math.dist(frame["position"], frame["target"]) < 0.05:
+            raise CameraDirectorError("Camera position must remain distinct from its look target.")
     result = dict(data)
+    result["fps"] = fps_value
     result["duration_seconds"] = duration
     result["keyframes"] = normalized
+    if "focus_distance_metres" in result:
+        result["focus_distance_metres"] = _finite(result["focus_distance_metres"], "focus_distance_metres", 0.5, 100)
     return result
