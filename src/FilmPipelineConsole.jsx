@@ -23,6 +23,7 @@ export default function FilmPipelineConsole({request,apiBase}){
   const [referencesJson,setReferencesJson]=useState("[]");
   const [continuityReview,setContinuityReview]=useState(null);
   const [qualityReview,setQualityReview]=useState(null);
+  const [repairTasks,setRepairTasks]=useState([]);
   const [qualityApprovalNote,setQualityApprovalNote]=useState("");
   const [ackFlags,setAckFlags]=useState(false);
   const [result,setResult]=useState(null);
@@ -82,6 +83,12 @@ export default function FilmPipelineConsole({request,apiBase}){
       }else if(action==="quality"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/quality-review",{method:"POST"});
         setQualityReview(data);setNotice("Visual quality preflight completed. Review all findings before approval.");
+      }else if(action==="prepareRepairs"){
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/repair-tasks",{method:"POST"});
+        setRepairTasks(data.tasks||[]);setNotice(data.tasks_created+" repair briefs prepared. No generation credits were used.");
+      }else if(action==="loadRepairs"){
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/repair-tasks");
+        setRepairTasks(data.tasks||[]);setNotice("Saved repair briefs loaded.");
       }else if(action==="approveQuality"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/quality-review/approve",{method:"POST",body:JSON.stringify({note:qualityApprovalNote})});
         setQualityReview({...qualityReview,status:data.status});setNotice("Visual quality review approved. Film assembly can proceed if continuity is also approved.");
@@ -146,6 +153,13 @@ export default function FilmPipelineConsole({request,apiBase}){
       {qualityReview.shots?.map(shot=><div className="pcc-status" key={shot.shot_id}><span><b>{shot.shot_id}</b> · {shot.status} · {shot.metadata?.width}×{shot.metadata?.height} · Score {shot.quality_score}/100 · {shot.samples_analyzed} frames</span><p className="story-note">Luma variation: {shot.temporal_metrics?.luminance_stddev} · Flicker indicator: {shot.temporal_metrics?.flicker_score} · Frame-change spikes: {shot.temporal_metrics?.frame_difference_spikes} · Global movement: {shot.temporal_metrics?.estimated_global_translation_mean}px · Motion jitter: {shot.temporal_metrics?.global_motion_jitter} · Optical-flow pairs: {shot.temporal_metrics?.optical_flow_pairs} · Flow global: {shot.temporal_metrics?.optical_flow_global_motion_mean ?? "not installed"} · Flow local: {shot.temporal_metrics?.optical_flow_local_motion_mean ?? "not installed"} · Flow jitter: {shot.temporal_metrics?.optical_flow_jitter ?? "not installed"} · Edge centroid: {shot.samples?.[Math.floor((shot.samples?.length||1)/2)]?.edge_centroid?.join(", ")}</p>{shot.semantic_review&&<><p className="story-note"><b>SEMANTIC REVIEW · {shot.semantic_review.status}</b> · Confidence {shot.semantic_review.confidence??"—"} · {shot.semantic_review.summary||shot.semantic_review.reason||"No semantic summary."}</p>{shot.semantic_review.composition_notes?.map((note,i)=><p className="story-note" key={shot.shot_id+"-composition-"+i}>Composition: {note}</p>)}{shot.semantic_review.findings?.map((finding,i)=><p className="story-note" key={shot.shot_id+"-semantic-"+i}><b>AI {finding.severity.toUpperCase()} · {finding.category}</b>: {finding.description} {finding.recommendation} (confidence {finding.confidence})</p>)}</>}{shot.findings?.map((finding,i)=><p className="story-note" key={shot.shot_id+"-"+i}><b>{finding.severity.toUpperCase()} · {finding.code}</b>: {finding.message} {finding.recommendation}</p>)}</div>)}
       {qualityReview.limitations?.map((item,i)=><p className="story-note" key={"quality-limit-"+i}>{item}</p>)}
       {qualityReview.status==="awaiting_human_approval"&&<><label className="pcc-pipeline-label">HUMAN REVIEW NOTE<input value={qualityApprovalNote} onChange={e=>setQualityApprovalNote(e.target.value)} placeholder="Describe your review of the picture and warnings (minimum 8 characters)"/></label><button className="primary-button" disabled={busy||qualityApprovalNote.trim().length<8} onClick={()=>run("approveQuality")}>Approve visual quality review</button></>}</>}
+    </div>
+    <div className="panel pcc-panel">
+      <div className="eyebrow">AUTOMATIC VISUAL REPAIR INTELLIGENCE</div><h3>Turn QA findings into repair briefs</h3>
+      <p className="story-note">Convert technical and semantic warnings into shot-specific repair instructions with target timestamps, canonical character references and previous/next-shot context. Preparing briefs does not call a video provider, spend credits or replace source footage.</p>
+      <div className="pcc-pipeline-actions"><button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("prepareRepairs")}>Prepare repair tasks from latest QA</button><button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("loadRepairs")}>Load saved tasks</button></div>
+      {repairTasks.map(task=><div className="pcc-status" key={task.task_id}><span><b>{task.shot_id}</b> · {task.finding?.severity?.toUpperCase()} · {task.finding?.code||task.finding?.category} · target {task.target_timestamp_seconds}s · {task.status}</span><p className="story-note">{task.finding?.description||task.finding?.message}</p><p className="story-note">Repair prompt</p><textarea rows="5" readOnly value={task.repair_prompt}/><p className="story-note">References: {task.canonical_references?.map(ref=>ref.name).join(", ")||"No canonical references saved"} · Previous: {task.neighbor_context?.previous?.shot_id||"none"} · Next: {task.neighbor_context?.next?.shot_id||"none"}</p></div>)}
+      {repairTasks.length>0&&<p className="story-note">These are reviewed repair instructions only. The existing Kling Omni repair adapter remains a separate generation workflow; plan-level automatic submission, replacement evaluation and timeline swapping are not enabled by this milestone.</p>}
     </div>
     <div className="panel pcc-panel">
       <div className="eyebrow">CONTINUITY RELEASE GATE</div><h3>Verify character identity before export</h3>
