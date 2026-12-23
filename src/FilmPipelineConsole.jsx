@@ -11,6 +11,16 @@ export default function FilmPipelineConsole({request,apiBase}){
   const [character,setCharacter]=useState("Narrator");
   const [voice,setVoice]=useState("alloy");
   const [dialogue,setDialogue]=useState("");
+  const [correctionText,setCorrectionText]=useState("");
+  const [correctionEmotion,setCorrectionEmotion]=useState("neutral");
+  const [correctionDelivery,setCorrectionDelivery]=useState("natural");
+  const [correctionInstructions,setCorrectionInstructions]=useState("Keep the character identity and accent consistent. Preserve every supplied word.");
+  const [replaceDialogueId,setReplaceDialogueId]=useState("");
+  const [dialogueAssets,setDialogueAssets]=useState([]);
+  const [dialogueCandidate,setDialogueCandidate]=useState(null);
+  const [dialogueAnimation,setDialogueAnimation]=useState(null);
+  const [dialogueApprovalNote,setDialogueApprovalNote]=useState("");
+  const [ackUnsyncedDialogue,setAckUnsyncedDialogue]=useState(false);
   const [start,setStart]=useState(0);
   const [duration,setDuration]=useState("");
   const [musicJson,setMusicJson]=useState("[]");
@@ -62,6 +72,28 @@ export default function FilmPipelineConsole({request,apiBase}){
         setNotice("Dialogue voice generated and saved to this plan.");setDialogue("");
         const current=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/readiness");
         setReadiness(current);setResult(data);
+      }else if(action==="loadDialogueAssets"){
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/audio-assets");
+        const active=(data.assets||[]).filter(item=>item.kind==="dialogue");
+        setDialogueAssets(active);setNotice("Loaded "+active.length+" active dialogue takes. Previous approved takes remain archived as backups.");
+      }else if(action==="generateDialogueCorrection"){
+        if(!correctionText.trim())throw new Error("Enter the corrected dialogue exactly as it should be spoken.");
+        const body={text:correctionText,character,voice,instructions:correctionInstructions,emotion:correctionEmotion,delivery:correctionDelivery};
+        if(replaceDialogueId)body.replaces_asset_id=replaceDialogueId;
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/dialogue-corrections",{method:"POST",body:JSON.stringify(body)});
+        setDialogueCandidate(data.candidate);setDialogueAnimation(null);setDialogueApprovalNote("");setAckUnsyncedDialogue(false);
+        setNotice("Corrected voice take generated. "+(data.lip_sync.status==="aligned"?"Audio word timing and facial keyframes created.":"Lip-sync alignment unavailable; manual sync review is required.")+" Original dialogue remains active until approval.");
+      }else if(action==="loadDialogueLipSync"){
+        if(!dialogueCandidate)throw new Error("Generate a dialogue correction candidate first.");
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/dialogue-corrections/"+encodeURIComponent(dialogueCandidate.id)+"/lip-sync");
+        setDialogueAnimation(data);setNotice("Audio-aligned facial performance loaded: "+data.aligned_words.length+" timed words and "+data.keyframe_count+" keyframes.");
+      }else if(action==="approveDialogueCorrection"){
+        if(!dialogueCandidate)throw new Error("Generate a dialogue correction candidate first.");
+        if(dialogueApprovalNote.trim().length<8)throw new Error("Enter an approval note of at least 8 characters.");
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/dialogue-corrections/"+encodeURIComponent(dialogueCandidate.id)+"/approve",{method:"POST",body:JSON.stringify({note:dialogueApprovalNote,acknowledge_unsynced:ackUnsyncedDialogue})});
+        setDialogueCandidate(data.asset);setDialogueApprovalNote("");setNotice("Corrected dialogue approved and set active. Original take retained as backup. Reassemble the film to use it.");
+        const assets=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/audio-assets");
+        setDialogueAssets((assets.assets||[]).filter(item=>item.kind==="dialogue"));
       }else if(action==="saveReferences"){
         const references=JSON.parse(referencesJson||"[]");
         if(!Array.isArray(references)||!references.length)throw new Error("Add at least one canonical reference.");
@@ -224,6 +256,50 @@ export default function FilmPipelineConsole({request,apiBase}){
       <label className="pcc-pipeline-label">DIALOGUE TEXT<textarea rows="4" value={dialogue} onChange={e=>setDialogue(e.target.value)} placeholder="Enter the exact line to be spoken…"/></label>
       <button className="primary-button" disabled={busy||!dialogue.trim()} onClick={()=>run("dialogue")}>Generate & save voice take</button>
       <p className="story-note">Speech is generated from the text you enter. Start and duration are editable estimates; review timing and lip-sync before export.</p>
+    </div>
+    <div className="panel pcc-panel">
+      <div className="eyebrow">DIALOGUE & PERFORMANCE CORRECTION</div><h3>Correct a line and regenerate the performance</h3>
+      <p className="story-note">Create a new voice take with a directed emotional tone and delivery style. Hifield attempts word-timestamp alignment and creates facial animation keyframes. The current approved take stays active until you approve the replacement.</p>
+      <div className="pcc-pipeline-actions"><button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("loadDialogueAssets")}>Load active dialogue takes</button></div>
+      <label className="pcc-pipeline-label">REPLACE EXISTING TAKE (OPTIONAL)
+        <select value={replaceDialogueId} onChange={e=>setReplaceDialogueId(e.target.value)}>
+          <option value="">Create a new dialogue take</option>
+          {dialogueAssets.map(asset=><option key={asset.id} value={asset.id}>{asset.character||"Narrator"} · {asset.text?.slice(0,90)||asset.label} · {asset.id}</option>)}
+        </select>
+      </label>
+      <label className="pcc-pipeline-label">CORRECTED DIALOGUE<textarea rows="4" value={correctionText} onChange={e=>setCorrectionText(e.target.value)} placeholder="Enter the exact corrected words. Hifield instructs the voice provider not to paraphrase."/></label>
+      <div className="pcc-pipeline-grid">
+        <label className="pcc-pipeline-label">EMOTIONAL INTENTION
+          <select value={correctionEmotion} onChange={e=>setCorrectionEmotion(e.target.value)}>
+            {["neutral","happy","sad","angry","fearful","surprised"].map(value=><option key={value} value={value}>{value}</option>)}
+          </select>
+        </label>
+        <label className="pcc-pipeline-label">VOCAL DELIVERY
+          <select value={correctionDelivery} onChange={e=>setCorrectionDelivery(e.target.value)}>
+            {["whisper","natural","restrained","projected","shout","singing","urgent"].map(value=><option key={value} value={value}>{value}</option>)}
+          </select>
+        </label>
+      </div>
+      <label className="pcc-pipeline-label">PERFORMANCE DIRECTION<textarea rows="2" value={correctionInstructions} onChange={e=>setCorrectionInstructions(e.target.value)}/></label>
+      <button className="primary-button" disabled={busy||!planId.trim()||!correctionText.trim()} onClick={()=>run("generateDialogueCorrection")}>Generate corrected voice & lip-sync</button>
+      {dialogueCandidate&&<div className="pcc-status">
+        <span>Candidate <b>{dialogueCandidate.id}</b></span>
+        <span>Status <b>{dialogueCandidate.status}</b></span>
+        <span>Lip-sync <b>{dialogueCandidate.lip_sync?.status}</b></span>
+        <span>Timed words <b>{dialogueCandidate.lip_sync?.aligned_word_count||0}</b></span>
+        <span>Facial keyframes <b>{dialogueCandidate.lip_sync?.keyframe_count||0}</b></span>
+        <span>Delivery <b>{dialogueCandidate.delivery} · {dialogueCandidate.emotion}</b></span>
+        <audio controls preload="metadata" style={{width:"100%"}} src={apiBase+dialogueCandidate.url}/>
+        {dialogueCandidate.lip_sync?.status==="aligned"&&<button className="outline-button" disabled={busy} onClick={()=>run("loadDialogueLipSync")}>Load facial animation timeline</button>}
+        {dialogueAnimation&&<><p className="story-note">Audio timing: {dialogueAnimation.timing_method} · {dialogueAnimation.aligned_words.length} words · {dialogueAnimation.keyframe_count} frames at {dialogueAnimation.fps} fps.</p><p className="story-note">Timed words: {dialogueAnimation.aligned_words.slice(0,40).map(item=>item.word+" ("+item.start.toFixed(2)+"–"+item.end.toFixed(2)+"s)").join(" · ")}</p><p className="story-note">Animation endpoint: /api/v1/platform/pipeline/plans/{planId}/dialogue-corrections/{dialogueCandidate.id}/lip-sync</p></>}
+        {dialogueCandidate.status==="pending_approval"&&<>
+          <label className="pcc-pipeline-label">APPROVAL NOTE<textarea rows="2" value={dialogueApprovalNote} onChange={e=>setDialogueApprovalNote(e.target.value)} placeholder="Confirm that the corrected wording and voice performance are acceptable."/></label>
+          {dialogueCandidate.lip_sync?.status!=="aligned"&&<label className="pcc-pipeline-label"><input type="checkbox" checked={ackUnsyncedDialogue} onChange={e=>setAckUnsyncedDialogue(e.target.checked)}/> I reviewed the audio and acknowledge that automatic lip-sync alignment is unavailable.</label>}
+          <button className="primary-button" disabled={busy||dialogueApprovalNote.trim().length<8||(dialogueCandidate.lip_sync?.status!=="aligned"&&!ackUnsyncedDialogue)} onClick={()=>run("approveDialogueCorrection")}>Approve corrected take & replace active dialogue</button>
+        </>}
+        {dialogueCandidate.status==="approved"&&<p className="story-note">Approved and active. The original dialogue take is retained as a backup. Reassemble the film to use the corrected take.</p>}
+      </div>}
+      <p className="story-note">Alignment uses audio-derived word boundaries with estimated visemes inside each word; it is not phoneme-level forced alignment. A compatible transcription endpoint and API key are required. Approval never deletes the original voice take.</p>
     </div>
     <div className="panel pcc-panel">
       <div className="eyebrow">AI VISUAL QUALITY SUPERVISOR</div><h3>Inspect picture quality before export</h3>
