@@ -20,7 +20,6 @@ BODY_MAP = {
     "wrist_turn.L": ("hand.L", 2, 1.0), "wrist_turn.R": ("hand.R", 2, 1.0),
     "knee_bend.L": ("shin.L", 0, 1.0), "knee_bend.R": ("shin.R", 0, 1.0),
     "foot_roll.L": ("foot.L", 0, 1.0), "foot_roll.R": ("foot.R", 0, 1.0),
-    "gaze_x": ("eye.L", 2, 0.35), "gaze_y": ("eye.L", 0, 0.25),
 }
 
 FACE_MAP = {
