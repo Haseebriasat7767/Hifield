@@ -3,6 +3,7 @@ import {Box,Check,Download,ExternalLink,RefreshCw,Sparkles,TriangleAlert,WandSpa
 import CharacterModelViewer from "./CharacterModelViewer.jsx";
 import "./CharacterReconstructionStudio.css";
 
+const FACIAL_PRESETS={neutral:{},smile:{jaw_open:0.04,mouth_wide:0.16,smile:0.8,cheek_raise:0.45},anger:{jaw_tension:0.55,brow_furrow:0.75,eye_squint:0.4,lip_press:0.35},sadness:{frown:0.7,brow_raise:0.3,mouth_closed:0.3,eye_squint:0.2},surprise:{jaw_open:0.75,eye_wide:0.8,brow_raise:0.75,mouth_round:0.5},speech:{jaw_open:0.42,mouth_wide:0.35,mouth_round:0.22}};
 export default function CharacterReconstructionStudio({apiBase,onStageAsset}){
   const [name,setName]=useState("");
   const [referenceUrls,setReferenceUrls]=useState({front:"",left:"",right:"",back:""});
@@ -12,6 +13,9 @@ export default function CharacterReconstructionStudio({apiBase,onStageAsset}){
   const [rigging,setRigging]=useState(null);
   const [previewUrl,setPreviewUrl]=useState("");
   const [compatibility,setCompatibility]=useState(null);
+  const [facialPreset,setFacialPreset]=useState("neutral");
+  const [facialIntensity,setFacialIntensity]=useState(1);
+  const [facialProfileSaved,setFacialProfileSaved]=useState(false);
   const [retargetResult,setRetargetResult]=useState(null);
   const [choreographyJson,setChoreographyJson]=useState(JSON.stringify({format:"hifield_multi_character_choreography_v1",choreography_id:"paste-your-choreography-id",fps:24,actors:[{character_name:"Character",duration_seconds:1,keyframes:[{frame:0,time_seconds:0,root_translation:[0,0,0],root_rotation_euler:[0,0,0],bone_rotation_euler:{}}]}]},null,2));
   const [busy,setBusy]=useState(false);
@@ -132,7 +136,33 @@ export default function CharacterReconstructionStudio({apiBase,onStageAsset}){
             {!["succeeded","failed","canceled"].includes(rigging.status)&&<button className="outline-button" type="button" onClick={refreshRigging} disabled={busy}><RefreshCw size={14}/> Refresh rigging status</button>}
           </div>}
           {generation.asset_url&&<div className="character-preview-switch"><button type="button" className="outline-button" onClick={()=>setPreviewUrl(generation.asset_url)}>Original mesh</button>{rigging?.rigged_asset_url&&<button type="button" className="outline-button" onClick={()=>{setPreviewUrl(rigging.rigged_asset_url);onStageAsset?.({characterName:generation?.character_name||name,modelUrl:apiBase+rigging.rigged_asset_url,retarget:retargetResult});}}>Rigged character</button>}{rigging?.walking_asset_url&&<button type="button" className="outline-button" onClick={()=>setPreviewUrl(rigging.walking_asset_url)}>Walk cycle</button>}{rigging?.running_asset_url&&<button type="button" className="outline-button" onClick={()=>setPreviewUrl(rigging.running_asset_url)}>Run cycle</button>}</div>}
-          {previewUrl&&<CharacterModelViewer modelUrl={apiBase+previewUrl} label="Interactive 3D character preview"/>}
+          {previewUrl&&<div className="facial-preview-workbench">
+            <div className="eyebrow">LIVE FACIAL PERFORMANCE / EXPRESSION CALIBRATION</div>
+            <p className="story-note">Preview available facial morphs. Unsupported controls remain unchanged.</p>
+            <label>EXPRESSION PRESET<select value={facialPreset} onChange={e=>{setFacialPreset(e.target.value);setFacialProfileSaved(false);}}>{Object.keys(FACIAL_PRESETS).map(key=><option key={key} value={key}>{key.toUpperCase()}</option>)}</select></label>
+            <label>EXPRESSION INTENSITY · {Math.round(facialIntensity*100)}%<input type="range" min="0" max="1.5" step="0.05" value={facialIntensity} onChange={e=>{setFacialIntensity(Number(e.target.value));setFacialProfileSaved(false);}}/></label>
+            <div className="character-preview-switch">
+              <button type="button" className="outline-button" onClick={()=>{
+                const channels=Object.fromEntries(Object.entries(FACIAL_PRESETS[facialPreset]||{}).map(([key,value])=>[key,Math.max(0,Math.min(1,value*facialIntensity))]));
+                onStageAsset?.({characterName:generation?.character_name||name,modelUrl:apiBase+(rigging?.rigged_asset_url||previewUrl),retarget:retargetResult,facialPreview:{preset:facialPreset,intensity:facialIntensity,channels}});
+                setNotice("Expression applied to the Digital Actor Stage.");setFacialProfileSaved(false);
+              }}>Apply expression to 3D Stage</button>
+              <button type="button" className="primary-button" onClick={()=>{
+                const characterName=generation?.character_name||name;
+                const profile={format:"hifield_facial_profile_v1",character_name:characterName,preset:facialPreset,intensity:facialIntensity,channels:Object.fromEntries(Object.entries(FACIAL_PRESETS[facialPreset]||{}).map(([key,value])=>[key,Math.max(0,Math.min(1,value*facialIntensity))])),approved_by_user:true,saved_at:new Date().toISOString()};
+                localStorage.setItem("hifield-facial-profile-"+characterName,JSON.stringify(profile));
+                onStageAsset?.({characterName,modelUrl:apiBase+(rigging?.rigged_asset_url||previewUrl),retarget:retargetResult,facialPreview:profile});
+                setFacialProfileSaved(true);setNotice("Facial profile saved in this browser and applied to the Digital Actor Stage.");
+              }}>Save approved character profile</button>
+              <button type="button" className="outline-button" onClick={()=>{
+                const characterName=generation?.character_name||name;const saved=localStorage.getItem("hifield-facial-profile-"+characterName);
+                if(!saved){setNotice("No saved profile for this character in this browser.");return;}
+                try{const profile=JSON.parse(saved);setFacialPreset(profile.preset||"neutral");setFacialIntensity(Number(profile.intensity)||1);onStageAsset?.({characterName,modelUrl:apiBase+(rigging?.rigged_asset_url||previewUrl),retarget:retargetResult,facialPreview:profile});setFacialProfileSaved(true);setNotice("Saved profile restored to the Digital Actor Stage.");}catch{setError("Saved facial profile is invalid.");}
+              }}>Load saved profile</button>
+            </div>
+            {facialProfileSaved&&<div className="reconstruction-notice"><Check size={15}/> Approved profile saved locally for {generation?.character_name||name}.</div>}
+          </div>}
+          {previewUrl&&<CharacterModelViewer modelUrl={apiBase+previewUrl} label="Interactive 3D character preview" facialPreview={{channels:Object.fromEntries(Object.entries(FACIAL_PRESETS[facialPreset]||{}).map(([key,value])=>[key,Math.max(0,Math.min(1,value*facialIntensity))]))}}/>}
           <p className="story-note">Mesh task: {generation.provider_task_id}</p>
           <p className="story-note">Rigging is separate from geometry generation. The rigged GLB is stored alongside—not over—the original mesh. Face blendshapes and production facial controls are not guaranteed by this provider rig.</p>
         </div>:<div className="story-placeholder compact"><div className="placeholder-mark"><Box size={24}/></div><p>Add one or more views and submit a reconstruction task.</p><span>NO 3D GENERATION YET</span></div>}
