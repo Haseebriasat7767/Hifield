@@ -1577,8 +1577,18 @@ def get_plan_dialogue_acting(plan_id: str, candidate_id: str, user=Depends(curre
             "SELECT acting_json FROM plan_dialogue_acting WHERE id=? AND user_id=? AND plan_id=?",
             (candidate_id, user["id"], plan_id),
         ).fetchone()
+        if not row:
+            rows = c.execute(
+                "SELECT acting_json FROM plan_dialogue_acting WHERE user_id=? AND plan_id=? ORDER BY created_at DESC",
+                (user["id"], plan_id),
+            ).fetchall()
+            row = next(
+                (item for item in rows
+                 if json.loads(item["acting_json"]).get("dialogue_asset_id") == candidate_id),
+                None,
+            )
     if not row:
-        raise HTTPException(404, "No unified acting track was found.")
+        raise HTTPException(404, "No unified acting track was found for this dialogue take.")
     return json.loads(row["acting_json"])
 
 
