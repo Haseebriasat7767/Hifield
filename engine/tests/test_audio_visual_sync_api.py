@@ -85,5 +85,40 @@ class AudioVisualSyncApiTests(unittest.TestCase):
                 self.assertEqual(error.exception.status_code, 409)
 
 
+    def test_visual_lip_sync_is_account_scoped_and_maps_words_to_shot_time(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "platform.sqlite3"
+            with patch.object(services, "DB", database):
+                services.init_platform()
+                now = time.time()
+                payload = {"plan_id": "plan-lip", "shot": {"shot_id": "shot-1", "duration_seconds": 4},
+                           "assembly_sequence": [{"shot_id": "shot-1"}]}
+                result = {"shot_id": "shot-1", "video_url": "/media/shot.mp4", "duration_seconds": 4}
+                asset = {"id": "dialogue-lip", "url": "/media/dialogue.mp3", "character": "Maya", "start": 1, "duration": 2}
+                acting = {"dialogue_asset_id": "dialogue-lip", "aligned_words": [{"word": "hello", "start": .2, "end": .8}]}
+                with services.db() as conn:
+                    conn.execute(
+                        "INSERT INTO jobs(id,user_id,kind,payload,status,attempts,created_at,updated_at,lease_until,result,error) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                        ("job-lip", "user-lip", "orchestrator_shot", json.dumps(payload), "succeeded", 1, now, now, None, json.dumps(result), None),
+                    )
+                    conn.execute("INSERT INTO plan_audio_assets(id,user_id,plan_id,kind,asset_json,created_at) VALUES(?,?,?,?,?,?)",
+                                 ("dialogue-lip", "user-lip", "plan-lip", "dialogue", json.dumps(asset), now))
+                    conn.execute("INSERT INTO plan_dialogue_acting(id,user_id,plan_id,acting_json,created_at) VALUES(?,?,?,?,?)",
+                                 ("acting-lip", "user-lip", "plan-lip", json.dumps(acting), now))
+                expected = {"format": "hifield_visual_lip_sync_v1", "shot_id": "shot-1", "status": "review_required", "score": 82}
+                with patch.object(services, "analyze_lip_sync_video", return_value=expected) as analyzer:
+                    report = services.verify_visual_lip_sync(
+                        "plan-lip", "shot-1", services.VisualLipSyncRequest(dialogue_asset_id="dialogue-lip"),
+                        {"id": "user-lip"})
+                self.assertEqual(report["dialogue_asset_id"], "dialogue-lip")
+                self.assertEqual(report["character"], "Maya")
+                self.assertEqual(analyzer.call_args.args[2][0]["start"], 1.2)
+                with self.assertRaises(HTTPException) as error:
+                    services.verify_visual_lip_sync(
+                        "plan-lip", "shot-1", services.VisualLipSyncRequest(dialogue_asset_id="dialogue-lip"),
+                        {"id": "another-user"})
+                self.assertEqual(error.exception.status_code, 404)
+
+
 if __name__ == "__main__":
     unittest.main()
