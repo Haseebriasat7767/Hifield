@@ -34,7 +34,7 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - Voice Studio generates dialogue and narration as MP3 using the configured speech endpoint.
 - Selectable voice identity and performance instructions; generated takes appear in a browser-local audio library with playback.
 - Uses `HIFIELD_API_KEY`, `HIFIELD_API_BASE` and `HIFIELD_AUDIO_MODEL` (default `gpt-4o-mini-tts`); audio files are stored under `engine/generated/audio` and served through `/media/audio`.
-- This first slice is speech synthesis only. Music composition, sound-effect generation, multi-speaker dialogue mixing and timeline synchronization are not implemented yet.
+- This first slice is speech synthesis only. Dialogue generated for a production plan can be placed on the EDL audio track with measured MP3 duration when FFprobe is available. Music composition and sound-effect audio generation are not implemented; existing local music assets can be attached to a plan and mixed by the FFmpeg renderer.
 
 ### FFmpeg Render Engine (initial local worker)
 - Server-side asynchronous render API: `POST /api/v1/render` and `GET /api/v1/render/{job_id}`.
@@ -44,6 +44,14 @@ Hifield is being built as an independent creative-production platform. Hifield o
 - Configure FFmpeg and worker settings with `HIFIELD_FFMPEG_PATH`, `HIFIELD_RENDER_TIMEOUT`, `HIFIELD_RENDER_PRESET` and `HIFIELD_RENDER_CRF` in `engine/.env`.
 - Install FFmpeg with libass support on the engine host (Ubuntu/Debian: `sudo apt-get update && sudo apt-get install -y ffmpeg libass-dev`). Verify with `ffmpeg -version` before starting the API. Render jobs use a SQLite-backed single-host queue with restart recovery and bounded manual retries. Configure `HIFIELD_RENDER_DB`, `HIFIELD_RENDER_POLL_INTERVAL` and `HIFIELD_RENDER_MAX_ATTEMPTS`. The worker runs in the API process; use one API worker per database until distributed worker leasing is implemented. Original audio embedded in source video is not yet mixed, and the current browser editor still uses localStorage for its timeline.
 - Rendering is not claimed as live-tested in this repository environment.
+
+
+### Plan-scoped continuity release gate
+- Each authenticated production plan can store up to 12 canonical identity references using local `/media/` images through `POST /api/v1/platform/pipeline/plans/{plan_id}/identity-references`.
+- `POST /api/v1/platform/pipeline/plans/{plan_id}/continuity-review` waits until every shot is complete, then runs the existing sampled-frame continuity supervisor against the plan references for every shot. The report is stored per account and plan.
+- A completed scan remains `awaiting_human_approval`. The owner must inspect the report and call `POST /api/v1/platform/pipeline/plans/{plan_id}/continuity-review/approve` with an explanatory note. If flags exist, the request must explicitly acknowledge them. Updating identity references resets previous reviews.
+- Plan assembly is blocked until the latest continuity review is approved. Readiness now reports reference count, review state and the correct next action.
+- This is a human release gate over sampled-frame screening, not automatic proof of identity continuity. It requires canonical local reference images and FFmpeg/ffprobe; unsampled changes may be missed. Do not treat a clean report as guaranteed correctness.
 
 ### Film Editor (editable timeline foundation)
 - Browser-local editable timeline with a media bin for completed Video Lab clips, Voice Studio takes and Media Lab stills.
