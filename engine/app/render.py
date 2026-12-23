@@ -125,6 +125,9 @@ def _run_render(job_id: str, edl: dict, title: str, width: int, height: int, fps
                 elapsed += meta["duration"]
             filters.append(f"{previous}null[vout]")
         audio_labels = []
+        dialogue_labels = []
+        duckable_labels = []
+        foreground_labels = []
         for n, clip in enumerate(audio_clips):
             input_index = len(video_meta) + n
             trim_in = max(0.0, float(clip.get("trimIn", 0)))
@@ -140,10 +143,32 @@ def _run_render(job_id: str, edl: dict, title: str, width: int, height: int, fps
                 audio_filter += f",afade=t=in:st=0:d={fade_in:.3f}"
             if fade_out:
                 audio_filter += f",afade=t=out:st={max(0.0,duration-fade_out):.3f}:d={fade_out:.3f}"
-            filters.append(audio_filter + f",adelay={delay}|{delay}[{label}]")
+            audio_filter += f",adelay={delay}|{delay}[{label}]"
+            filters.append(audio_filter)
             audio_labels.append(f"[{label}]")
+            role = str(clip.get("audio_role") or "dialogue").lower()
+            if role == "dialogue":
+                dialogue_labels.append(f"[{label}]")
+            elif bool(clip.get("dialogue_ducking", False)):
+                duckable_labels.append(f"[{label}]")
+            else:
+                foreground_labels.append(f"[{label}]")
         if audio_labels:
-            filters.append("".join(audio_labels) + f"amix=inputs={len(audio_labels)}:duration=longest:dropout_transition=2,alimiter=limit=0.95[aout]")
+            mix_inputs = []
+            if dialogue_labels:
+                filters.append("".join(dialogue_labels) + f"amix=inputs={len(dialogue_labels)}:duration=longest:dropout_transition=2[dialoguemix]")
+                mix_inputs.append("[dialoguemix]")
+            if duckable_labels:
+                filters.append("".join(duckable_labels) + f"amix=inputs={len(duckable_labels)}:duration=longest:dropout_transition=2[bedmix]")
+                if dialogue_labels:
+                    filters.append("[bedmix][dialoguemix]sidechaincompress=threshold=0.025:ratio=8:attack=20:release=420:makeup=1[duckedbed]")
+                    mix_inputs.append("[duckedbed]")
+                else:
+                    mix_inputs.append("[bedmix]")
+            if foreground_labels:
+                filters.append("".join(foreground_labels) + f"amix=inputs={len(foreground_labels)}:duration=longest:dropout_transition=2[foregroundmix]")
+                mix_inputs.append("[foregroundmix]")
+            filters.append("".join(mix_inputs) + f"amix=inputs={len(mix_inputs)}:duration=longest:dropout_transition=2,loudnorm=I=-16:LRA=11:TP=-1.5,alimiter=limit=0.95[aout]")
         subtitle_entries = []
         for meta in video_meta:
             if meta["subtitle"]:
