@@ -800,3 +800,12 @@ Limitations: paths are deterministic blocking templates based on initial actor p
 - Tests cover offset bounds, positive/negative shifts, original-track immutability, insufficient visual evidence, account scoping, approval persistence and stale-source rejection.
 
 Limitations: Sparse vision samples cannot infer a reliable phoneme offset, so a director-confirmed offset is required; a global shift cannot fix local timing drift or coarticulation. Word boundaries are audio-timed, but phoneme boundaries are estimated within words. Facial-track rebuild and replacement-shot findings are recommendations for existing workflows, not automatic generation actions. Visible corrections depend on the selected character rig having compatible morph targets and must be reviewed before export.
+
+## Intelligent Facial Performance Reconstruction
+- Added `engine/app/facial_reconstruction.py` to rebuild facial animation from the unified dialogue acting timeline.
+- Reconstructs speech articulation from timed phoneme/viseme sequences, with neighboring-viseme crossfades (coarticulation) to reduce abrupt mouth-shape changes.
+- Combines speech-owned mouth articulation with director-authored emotional beats and expression channels. Adds contradiction guards and temporal smoothing for non-articulation controls.
+- Adds canonical controls for mouth pucker/funnel, lip press, tongue, lower lip and teeth, with Hifield and ARKit-style target aliases.
+- Character-specific rig profiles are accepted by the acting API and Film Pipeline Console. Example: `{"profile_id":"MayaRig-v1","expression_gain":0.9,"disabled_channels":["nose_wrinkle"]}`.
+- Unified acting responses include reconstruction diagnostics, rig target aliases and per-frame facial/body channels. Stage and Blender importers support the additional controls.
+- Limitations: phoneme boundaries are estimated within audio word timestamps, not acoustic forced alignment. Emotional beats are authored, not inferred. Rig aliases are suggestions; visible results require matching blendshapes/shape keys. This is deterministic reconstruction, not a trained facial-motion model or muscle simulation.
