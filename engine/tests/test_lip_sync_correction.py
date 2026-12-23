@@ -57,8 +57,9 @@ class LipSyncCorrectionTests(unittest.TestCase):
         self.assertIsNone(plan["preview_acting_track"])
 
     def test_insufficient_face_evidence_recommends_shot_review(self):
-        plan = build_lip_sync_correction_plan({**report(), "status": "insufficient_evidence", "face_visible_samples": 1}, acting())
+        plan = build_lip_sync_correction_plan({**report(), "status": "insufficient_evidence", "face_visible_samples": 1}, acting(), 0.2)
         self.assertEqual(plan["actions"][0]["action"], "replacement_shot_review")
+        self.assertIsNone(plan["preview_acting_track"])
 
     def test_manual_offset_is_recorded_in_preview(self):
         plan = build_lip_sync_correction_plan(report(), acting(), -0.1)
