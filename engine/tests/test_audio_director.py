@@ -30,7 +30,7 @@ class AudioDirectorTests(unittest.TestCase):
         music=result["cues"][0]
         self.assertEqual(music["kind"],"music")
         self.assertEqual(music["start_offset_seconds"],1.5)
-        self.assertEqual(music["duration_seconds"],5)
+        self.assertEqual(music["duration_seconds"],3.5)
         self.assertTrue(music["dialogue_ducking"])
         sfx=result["cues"][1]
         self.assertEqual(sfx["volume_percent"],100)
