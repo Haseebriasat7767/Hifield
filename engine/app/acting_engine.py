@@ -7,6 +7,7 @@ from .performance_director import build_character_performance_director
 from .phoneme_alignment import build_phoneme_timeline
 from .facial_performance import build_facial_performance_track
 from .facial_reconstruction import reconstruct_facial_performance
+from .facial_acting_intelligence import direct_facial_acting
 
 DELIVERY_PROFILE = {
     "whisper": ("restrained", 0.5),
@@ -133,14 +134,17 @@ def build_audio_driven_acting(project_id: str, character_name: str, audio_url: s
     }
     facial_reconstruction = reconstruct_facial_performance(result, character_profile=character_profile)
     result["facial_reconstruction"] = facial_reconstruction
-    result["keyframes"] = facial_reconstruction["keyframes"]
+    advanced_facial = direct_facial_acting(facial_reconstruction, emotion_beats, character_profile)
+    result["facial_acting_intelligence"] = advanced_facial
+    result["keyframes"] = advanced_facial["keyframes"]
     result["keyframe_count"] = facial_reconstruction["keyframe_count"]
-    result["channel_groups"]["facial"] = facial_reconstruction["channel_groups"]["facial"]
+    result["channel_groups"]["facial"] = advanced_facial["channel_groups"]["facial"]
     result["facial_reconstruction_summary"] = {
         "format": facial_reconstruction["format"],
         "channels_generated": facial_reconstruction["quality"]["channels_generated"],
         "phonemes_used": facial_reconstruction["phonemes_used"],
         "emotion_beats_used": facial_reconstruction["emotion_beats_used"],
         "coarticulation_transition_seconds": facial_reconstruction["quality"]["coarticulation_transition_seconds"],
+        "advanced_facial_acting": advanced_facial["summary"],
     }
     return result
