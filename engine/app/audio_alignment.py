@@ -70,10 +70,13 @@ def _viseme_for_word(word: str) -> str:
     return "open"
 
 def build_audio_aligned_animation(project_id: str, character_name: str, audio_url: str,
-                                  fps: int=24, emotion: str="neutral") -> dict[str,Any]:
+                                  fps: int=24, emotion: str="neutral", delivery: str="natural") -> dict[str,Any]:
     aligned=transcribe_word_timestamps(audio_url)
     words=aligned["words"]
     duration=max(aligned["duration_seconds"],0.1)
+    if delivery not in {"whisper","natural","restrained","projected","shout","singing","urgent"}:
+        raise ValueError("Unsupported audio-aligned delivery preset.")
+    delivery_gain={"whisper":0.68,"natural":1.0,"restrained":0.82,"projected":1.12,"shout":1.25,"singing":0.92,"urgent":1.12}[delivery]
     frame_count=min(int(duration*fps)+1,3601)
     keyframes=[]
     for frame in range(frame_count):
@@ -81,11 +84,11 @@ def build_audio_aligned_animation(project_id: str, character_name: str, audio_ur
         current=next((w for w in words if w["start"]<=sec<=w["end"]),None)
         vis=_viseme_for_word(current["word"]) if current else "neutral"
         channels={"jaw_open":0.0,"mouth_wide":0.0,"mouth_round":0.0,"mouth_closed":0.0,"teeth_show":0.0}
-        if vis=="closed":channels["mouth_closed"]=0.88
-        elif vis=="teeth":channels.update({"jaw_open":0.18,"teeth_show":0.8})
-        elif vis=="round":channels.update({"jaw_open":0.42,"mouth_round":0.85})
-        elif vis=="wide":channels.update({"jaw_open":0.35,"mouth_wide":0.85})
-        elif vis=="open":channels["jaw_open"]=0.55
+        if vis=="closed":channels["mouth_closed"]=0.88*delivery_gain
+        elif vis=="teeth":channels.update({"jaw_open":0.18*delivery_gain,"teeth_show":0.8})
+        elif vis=="round":channels.update({"jaw_open":0.42*delivery_gain,"mouth_round":0.85})
+        elif vis=="wide":channels.update({"jaw_open":0.35*delivery_gain,"mouth_wide":0.85})
+        elif vis=="open":channels["jaw_open"]=0.55*delivery_gain
         # The transcription timestamps are audio-derived; viseme shape within a
         # word is a simplified estimate until phoneme-level forced alignment.
         channels["smile"]=0.45 if emotion=="happy" else 0.0
@@ -99,7 +102,7 @@ def build_audio_aligned_animation(project_id: str, character_name: str, audio_ur
         "format":"hifield_audio_aligned_facial_animation_v1","animation_id":uuid.uuid4().hex,
         "project_id":project_id,"character_name":character_name,"dialogue":aligned["text"],
         "language":aligned.get("language"),"audio_url":audio_url,"duration_seconds":duration,"fps":fps,
-        "emotion":emotion,"timing_method":"audio_word_timestamps_with_estimated_intra_word_visemes",
+        "emotion":emotion,"delivery":delivery,"timing_method":"audio_word_timestamps_with_estimated_intra_word_visemes",
         "aligned_words":words,"keyframes":keyframes,"keyframe_count":len(keyframes),
         "limitations":["Word boundaries are aligned to audio; mouth shapes inside each word are approximated, not phoneme-level forced alignment.","Emotion is a user-selected artistic preset, not inferred from vocal prosody.","Requires provider support for verbose_json word timestamps and an API key."],
     }
