@@ -68,7 +68,7 @@ function Stage3D({ choreography, characterAsset, facialAnimation }) {
       const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false }));
       label.scale.set(2.4, 0.45, 1); label.position.y = 2.2; group.add(label);
       scene.add(group);
-      return { group, fallback, actor, index, modelRoot: null, bones: {}, morphMeshes: [] };
+      return { group, fallback, actor, index, modelRoot: null, modelBasePosition: new THREE.Vector3(), bones: {}, morphMeshes: [] };
     });
 
     let disposed = false, raf = 0;
@@ -93,6 +93,7 @@ function Stage3D({ choreography, characterAsset, facialAnimation }) {
           if (object.isBone) selected.bones[object.name] = object;
         });
         selected.modelRoot = root;
+        selected.modelBasePosition.copy(root.position);
         selected.fallback.visible = false;
         selected.group.add(root);
         setModelStatus("Rigged GLB loaded · " + Object.keys(selected.bones).length + " bones · " + selected.morphMeshes.reduce((n,m)=>n+Object.keys(m.morphTargetDictionary||{}).length,0) + " morph targets");
@@ -117,7 +118,7 @@ function Stage3D({ choreography, characterAsset, facialAnimation }) {
 
   useEffect(() => {
     const host = mountRef.current, groups = host?.__hifieldActors || [];
-    groups.forEach(({ group, actor, index, modelRoot, bones, morphMeshes }) => {
+    groups.forEach(({ group, actor, index, modelRoot, modelBasePosition, bones, morphMeshes }) => {
       const frames = actor.keyframes || [];
       let frame = frames[0] || {};
       for (const candidate of frames) { if (Number(candidate.time_seconds || 0) <= time) frame = candidate; else break; }
@@ -132,9 +133,11 @@ function Stage3D({ choreography, characterAsset, facialAnimation }) {
         let motion = motionFrames[0];
         for (const candidate of motionFrames) { if (Number(candidate.time_seconds || 0) <= time) motion = candidate; else break; }
         const rootMove = motion.root_translation_y_up || [0,0,0];
-        modelRoot.position.x = Number(rootMove[0] || 0);
-        modelRoot.position.y = Number(rootMove[1] || 0);
-        modelRoot.position.z = Number(rootMove[2] || 0);
+        modelRoot.position.set(
+          modelBasePosition.x + Number(rootMove[0] || 0),
+          modelBasePosition.y + Number(rootMove[1] || 0),
+          modelBasePosition.z + Number(rootMove[2] || 0)
+        );
         const rootRot = motion.root_rotation_y_up || [0,0,0];
         modelRoot.rotation.set(Number(rootRot[0]||0), Number(rootRot[1]||0), Number(rootRot[2]||0));
         Object.entries(motion.bone_rotation_euler_y_up || {}).forEach(([boneName, angles]) => {
