@@ -45,6 +45,11 @@ class LipSyncCorrectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_retimed_acting_candidate(acting(), 1.6)
 
+    def test_requires_saved_word_timing_and_acting_keyframes(self):
+        incomplete = {**acting(), "aligned_words": []}
+        with self.assertRaises(ValueError):
+            build_lip_sync_correction_plan(report(), incomplete)
+
     def test_report_requires_matching_dialogue_asset(self):
         with self.assertRaises(ValueError):
             build_lip_sync_correction_plan({**report(), "dialogue_asset_id": "other"}, acting())
