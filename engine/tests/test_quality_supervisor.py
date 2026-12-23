@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from PIL import Image
-from app.quality_supervisor import _frame_metrics, _temporal_metrics, _source_manifest, inspect_plan_quality
+from app.quality_supervisor import _frame_metrics, _temporal_metrics, _source_manifest, _estimate_global_translation, inspect_plan_quality
 
 
 class QualitySupervisorTests(unittest.TestCase):
@@ -57,6 +57,22 @@ class QualitySupervisorTests(unittest.TestCase):
         manifest = _source_manifest(jobs)
         self.assertEqual(manifest[0]["video_url"], "/media/shot.mp4")
         self.assertEqual(manifest[0]["updated_at"], 12.5)
+
+    def test_global_translation_is_zero_for_identical_textured_frames(self):
+        with tempfile.TemporaryDirectory() as folder:
+            first = Path(folder) / "first.png"
+            second = Path(folder) / "second.png"
+            image = Image.new("RGB", (64, 64))
+            pixels = image.load()
+            for y in range(64):
+                for x in range(64):
+                    pixels[x, y] = ((x * 17) % 256, (y * 23) % 256, ((x+y) * 11) % 256)
+            image.save(first)
+            image.save(second)
+            motion = _estimate_global_translation(first, second)
+            self.assertEqual(motion["x"], 0)
+            self.assertEqual(motion["y"], 0)
+            self.assertEqual(motion["magnitude"], 0.0)
 
 
 if __name__ == "__main__":
