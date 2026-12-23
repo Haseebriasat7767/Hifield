@@ -8,6 +8,7 @@ export default function FilmPipelineConsole({request,apiBase,onActingTrack}){
   const [visualStyle,setVisualStyle]=useState("cinematic naturalism");
   const [runtime,setRuntime]=useState(120);
   const [readiness,setReadiness]=useState(null);
+  const [releaseReadiness,setReleaseReadiness]=useState(null);
   const [character,setCharacter]=useState("Narrator");
   const [voice,setVoice]=useState("alloy");
   const [dialogue,setDialogue]=useState("");
@@ -85,6 +86,9 @@ export default function FilmPipelineConsole({request,apiBase,onActingTrack}){
       }else if(action==="readiness"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/readiness");
         setReadiness(data);setNotice("Production readiness refreshed.");
+      }else if(action==="releaseReadiness"){
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/release-readiness");
+        setReleaseReadiness(data);setNotice("Integrated production and release checklist refreshed.");
       }else if(action==="dialogue"){
         if(!dialogue.trim())throw new Error("Enter dialogue text first.");
         const line={text:dialogue,character,voice,start:Number(start)||0};
@@ -325,6 +329,16 @@ export default function FilmPipelineConsole({request,apiBase,onActingTrack}){
       <div className="pcc-pipeline-actions"><button className="outline-button" disabled={busy} onClick={()=>run("readiness")}>Check readiness</button><button className="primary-button" disabled={busy||!planId.trim()||(readiness&&readiness.next_action!=="assemble")} onClick={()=>run("assemble")}>Assemble & render <span>↗</span></button></div>
       {readiness&&<div className="pcc-status"><span>Shots completed <b>{readiness.completed_shots}/{readiness.expected_shots}</b></span><span>Missing shots <b>{readiness.missing_shots?.length||0}</b></span><span>Dialogue assets <b>{readiness.dialogue_assets??0}</b></span><span>Identity refs <b>{readiness.identity_references??0}</b></span><span>Continuity <b>{readiness.continuity_review||"not_run"}</b></span><span>Audio/visual sync <b>{readiness.audio_visual_sync_review||"not_run"}</b></span><span>Next action <b>{readiness.next_action}</b></span></div>}
       {readiness?.missing_shots?.length>0&&<p className="story-note">Waiting for: {readiness.missing_shots.join(", ")}</p>}
+      <button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("releaseReadiness")}>Run integrated release checklist</button>
+      {releaseReadiness&&<div className="pcc-status">
+        <div className="eyebrow">UNIFIED PRODUCTION RELEASE GATE · {releaseReadiness.status?.replaceAll("_"," ")}</div>
+        <span>Completed shots <b>{releaseReadiness.production?.completed_shots}/{releaseReadiness.production?.expected_shots}</b></span>
+        <span>Blockers <b>{releaseReadiness.blocker_count}</b></span><span>Warnings <b>{releaseReadiness.warning_count}</b></span>
+        {releaseReadiness.stages?.map(stage=><span key={stage.id}>{stage.id.replaceAll("_"," ")} <b>{stage.status.replaceAll("_"," ")}</b></span>)}
+        {releaseReadiness.blockers?.map(item=><p className="story-note" key={item.code}>BLOCKER · {item.detail}</p>)}
+        {releaseReadiness.warnings?.map(item=><p className="story-note" key={item.code}>ADVISORY · {item.detail}</p>)}
+        <p className="story-note">Next action: {releaseReadiness.workflow?.next_action?.replaceAll("_"," ")}. Human approvals remain mandatory; rendering is a separate operation.</p>
+      </div>}
     </div>
     <div className="panel pcc-panel">
       <div className="eyebrow">VOICE PERFORMANCE</div><h3>Generate dialogue</h3>
