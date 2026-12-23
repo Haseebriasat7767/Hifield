@@ -486,10 +486,14 @@ def list_plan_audio_assets(plan_id: str, user=Depends(current_user)):
 @router.get("/pipeline/renders/{render_job_id}")
 def account_render_status(render_job_id: str, user=Depends(current_user)):
     with db() as c:
-        owned = c.execute(
-            "SELECT id FROM jobs WHERE user_id=? AND kind='film_render' AND payload LIKE ? LIMIT 1",
-            (user["id"], "%" + render_job_id + "%"),
-        ).fetchone()
+        records = c.execute(
+            "SELECT payload FROM jobs WHERE user_id=? AND kind='film_render'",
+            (user["id"],),
+        ).fetchall()
+    owned = any(
+        json.loads(row["payload"] or "{}").get("render_job_id") == render_job_id
+        for row in records
+    )
     if not owned:
         raise HTTPException(404, "Render job not found for this account.")
     try:
