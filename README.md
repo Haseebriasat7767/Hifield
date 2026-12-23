@@ -419,3 +419,12 @@ This milestone coordinates separate actor tracks and dialogue timing, but does n
 - Authentication is backend-only at this stage. The existing studio UI does not yet provide signup/login screens, and existing project/generation/render endpoints still need tenant authorization before public deployment.
 - SQLite queue primitives provide persistent jobs, leases and authenticated worker claim/completion. Generation tasks are not yet automatically dispatched to a distributed worker fleet; use a separate worker service and configure retries, dead-letter handling and observability before production.
 - S3 upload intents are optional and need a configured bucket, AWS credentials, bucket CORS/policy, encryption, retention, download authorization and lifecycle policies.
+
+
+### Intelligent Production Orchestrator (first integrated planning slice)
+- Authenticated endpoint: POST /api/v1/platform/pipeline/orchestrate. It accepts a creative brief, up to 20 scene descriptions, visual style, target runtime, character bible, world bible and explicit continuity facts.
+- The text model creates a linked creative direction, scene-by-scene shot plan, time-aware dialogue/sound guidance, editorial sequence and continuity review. Shot prompts include camera, lens intent, lighting, performance, start/end frame descriptions and continuity locks.
+- Hifield validates and normalizes shot IDs, durations and assembly references, then creates one persistent orchestrator_shot queue item per shot under the authenticated account. Each job carries a video_generation_request action and the complete shot prompt.
+- Response explicitly reports execution_state: queued_not_generated. A separate worker executor still needs to translate these queue items into configured image/video/voice adapters, collect generated assets, synchronize audio, run continuity checks and update the EDL. This endpoint does not generate media or render a film.
+- Current project records are not yet tenant-owned, so this endpoint treats project_id as caller-supplied metadata only; it does not read or modify shared project records. The returned creative plan is returned to the caller and is not yet persisted as a project workspace document.
+- Text model availability and provider charges apply. The plan is a model-generated draft and needs creative approval before production.
