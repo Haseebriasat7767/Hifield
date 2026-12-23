@@ -178,15 +178,22 @@ def prepare_repair_references(video_url, timestamp, profile_id, profile_referenc
     try:
         subprocess.run([ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{start:.3f}", "-i", str(source), "-t", f"{clip_duration:.3f}", "-map", "0:v:0", "-map", "0:a?", "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(video_path)], capture_output=True, text=True, timeout=180, check=True)
         still_urls = []
-        neighbors = list(neighbor_video_urls or [])
-        if neighbors:
-            for index, neighbor_url in enumerate(neighbors[:2]):
+        neighbors = neighbor_video_urls or {}
+        neighbor_slots = []
+        if isinstance(neighbors, dict) and (neighbors.get("previous") or neighbors.get("next")):
+            for index, role in enumerate(("previous", "next")):
+                neighbor_url = neighbors.get(role)
+                if not neighbor_url:
+                    neighbor_slots.append(None)
+                    continue
                 neighbor_path = _video_path(neighbor_url)
                 neighbor_duration = _duration(neighbor_path)
-                point = max(0.0, neighbor_duration - 0.15) if index == 0 else 0.0
+                point = max(0.0, neighbor_duration - 0.15) if role == "previous" else 0.0
                 still = root / f"neighbor_{index + 1}.jpg"
                 subprocess.run([ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{point:.3f}", "-i", str(neighbor_path), "-frames:v", "1", "-vf", "scale=1024:1024:force_original_aspect_ratio=decrease", str(still)], capture_output=True, text=True, timeout=45, check=True)
                 still_urls.append("/media/repair_inputs/" + repair_id + "/" + still.name)
+                neighbor_slots.append(public_base_url + "/media/repair_inputs/" + repair_id + "/" + still.name)
+            # Keep fixed opening/closing slots so a missing previous shot is not mistaken for the next shot.
         else:
             points = [max(0.0, start - 0.5), min(max(0.0, duration - 0.1), end + 0.5)]
             for index, point in enumerate(points):
@@ -200,7 +207,7 @@ def prepare_repair_references(video_url, timestamp, profile_id, profile_referenc
             "reference_video_url": public_base_url + video_ref,
             "reference_image_urls": [public_base_url + profile_reference_url, *[public_base_url + u for u in still_urls]],
             "source_segment_url": video_ref,
-            "neighbor_frame_urls": still_urls,
+            "neighbor_frame_urls": neighbor_slots if neighbor_slots else still_urls,
             "segment_start_seconds": round(start, 3),
             "segment_duration_seconds": round(clip_duration, 3),
         }
@@ -298,7 +305,9 @@ def evaluate_replacement_video(video_url, profiles, neighbor_reference_urls=None
     refs = neighbor_reference_urls or []
     if refs:
         for idx, (point, frame_url) in enumerate((frames[0], frames[-1])):
-            ref_url = refs[min(idx, len(refs)-1)]
+            ref_url = refs[idx] if idx < len(refs) else None
+            if not ref_url:
+                continue
             try:
                 report = compare_visuals(ref_url, frame_url, "Neighboring footage boundary")
                 boundary_results.append({"boundary": "opening" if idx == 0 else "closing", "similarity_score": report["similarity_score"], "verdict": report["verdict"], "reference_url": ref_url, "candidate_url": frame_url})
