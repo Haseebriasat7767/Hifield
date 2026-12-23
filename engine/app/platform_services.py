@@ -201,8 +201,17 @@ class ActingPerformanceRequest(BaseModel):
 
 class VisualLipSyncRequest(BaseModel):
     dialogue_asset_id: str
-    sample_fps: float = 2.0
-    tolerance_seconds: float = 0.22
+    sample_fps: float = Field(default=2.0, ge=0.5, le=4.0)
+    tolerance_seconds: float = Field(default=0.22, ge=0.05, le=1.0)
+
+
+class LipSyncCorrectionRequest(BaseModel):
+    dialogue_asset_id: str
+    manual_offset_seconds: float | None = Field(default=None, ge=-1.5, le=1.5)
+
+
+class LipSyncCorrectionApproval(BaseModel):
+    note: str = Field(min_length=8, max_length=1000)
 
 
 class AudioVisualSyncRequest(BaseModel):
