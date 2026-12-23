@@ -8,6 +8,8 @@ export default function CharacterModelViewer({modelUrl,label="Character preview"
   const [status,setStatus]=useState("Loading 3D viewer...");
   const [hasAnimation,setHasAnimation]=useState(false);
   const [playing,setPlaying]=useState(true);
+  const playingRef=useRef(true);
+  useEffect(()=>{playingRef.current=playing;},[playing]);
   useEffect(()=>{
     if(!host.current)return;
     const element=host.current;
@@ -64,7 +66,7 @@ export default function CharacterModelViewer({modelUrl,label="Character preview"
       if(disposed)return;
       frame=requestAnimationFrame(animate);
       const delta=Math.min(clock.getDelta(),0.05);
-      if(mixer&&playing)mixer.update(delta);
+      if(mixer&&playingRef.current)mixer.update(delta);
       controls.update();
       renderer.render(scene,camera);
     };
@@ -74,7 +76,7 @@ export default function CharacterModelViewer({modelUrl,label="Character preview"
       if(root)root.traverse(obj=>{if(obj.geometry)obj.geometry.dispose();if(obj.material){const mats=Array.isArray(obj.material)?obj.material:[obj.material];mats.forEach(m=>{for(const value of Object.values(m)){if(value?.isTexture)value.dispose();}m.dispose();});}});
       renderer.dispose();if(renderer.domElement.parentNode===element)element.removeChild(renderer.domElement);
     };
-  },[modelUrl,playing]);
+  },[modelUrl]);
   return <div className="character-model-viewer">
     <div className="character-viewer-head"><span>{label}</span>{hasAnimation&&<button type="button" onClick={()=>setPlaying(v=>!v)}>{playing?"Pause motion":"Play motion"}</button>}</div>
     <div className="character-viewer-canvas" ref={host}/>
