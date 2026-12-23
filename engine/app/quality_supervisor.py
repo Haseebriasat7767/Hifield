@@ -242,9 +242,16 @@ def inspect_shot(video_url: str, shot_id: str) -> dict:
 
 
 def _source_manifest(jobs: list[dict]) -> list[dict]:
-    return [{"job_id": row["id"], "shot_id": (row.get("payload", {}).get("shot") or {}).get("shot_id") or row["id"],
-             "video_url": (row.get("result") or {}).get("video_url"), "updated_at": row.get("updated_at")}
-            for row in jobs]
+    manifest = []
+    for row in jobs:
+        url = (row.get("result") or {}).get("video_url")
+        path = _resolve_video(url)
+        stat = path.stat()
+        manifest.append({"job_id": row["id"],
+            "shot_id": (row.get("payload", {}).get("shot") or {}).get("shot_id") or row["id"],
+            "video_url": url, "updated_at": row.get("updated_at"),
+            "media_size_bytes": stat.st_size, "media_modified_ns": stat.st_mtime_ns})
+    return manifest
 
 
 def inspect_plan_quality(plan_id: str, jobs: list[dict]) -> dict:
