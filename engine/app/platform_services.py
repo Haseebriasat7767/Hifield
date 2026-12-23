@@ -1818,7 +1818,7 @@ def verify_visual_lip_sync(plan_id: str, shot_id: str, data: VisualLipSyncReques
     report_id = uuid.uuid4().hex
     manifest_payload = {"video_job_id": shot_job.get("id"), "video_url": (shot_job.get("result") or {}).get("video_url"),
                         "dialogue_asset_id": data.dialogue_asset_id, "asset": asset,
-                        "acting_id": report.get("acting_id"), "aligned_words": local_words}
+                        "acting_id": report.get("acting_id")}
     source_manifest = hashlib.sha256(json.dumps(manifest_payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     report["report_id"] = report_id
     report["source_manifest"] = source_manifest
