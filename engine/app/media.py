@@ -6,6 +6,7 @@ import uuid
 from pathlib import Path
 from .config import settings
 from .providers import EngineConfigurationError
+from .platform_services import record_usage_event
 
 class MediaProviderError(RuntimeError):
     pass
@@ -30,6 +31,7 @@ def generate_image(prompt: str, size: str, quality: str) -> dict:
         root.mkdir(parents=True, exist_ok=True)
         filename = f"{uuid.uuid4().hex}.png"
         (root / filename).write_bytes(image_bytes)
+        record_usage_event(None, "image_generation", settings.provider, settings.image_model, 1, "images", {"size": size, "quality": quality})
         return {"id": filename[:-4], "url": f"/media/{filename}", "prompt": prompt, "model": settings.image_model, "size": size, "quality": quality}
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")[:1200]
