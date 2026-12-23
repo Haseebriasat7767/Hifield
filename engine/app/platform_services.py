@@ -11,6 +11,7 @@ from .orchestrator import build_orchestration_plan, build_shot_job_payloads
 from .film_assembly import inspect_plan_jobs, build_plan_edl
 from .film_director import build_director_report
 from .director_cuts import build_director_cut_versions
+from .final_cut_director import build_final_cut_report
 from .render import submit_render, get_render_status, RenderError
 from .quality_supervisor import inspect_plan_quality, _source_manifest, QualityReviewError
 from .repair_intelligence import build_repair_tasks
@@ -915,6 +916,39 @@ def _approved_release_manifest(plan_id: str, user_id: str, jobs: list[dict]) -> 
         if report.get("source_manifest") != manifest:
             raise HTTPException(409, f"{label} approval is stale. Rerun the release review.")
     return manifest
+
+
+@router.post("/pipeline/plans/{plan_id}/final-cut-review", status_code=201)
+def run_plan_final_cut_review(plan_id: str, user=Depends(current_user)):
+    """Build dialogue-aware editorial recommendations without mutating the approved EDL."""
+    jobs = _account_plan_jobs(plan_id, user["id"])
+    if not jobs:
+        raise HTTPException(404, "Production plan not found for this account.")
+    if not inspect_plan_jobs(plan_id, jobs).get("ready"):
+        raise HTTPException(409, "All planned shots must succeed before final-cut analysis.")
+    with db() as c:
+        director_row = c.execute(
+            "SELECT report_json FROM plan_director_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+            (user["id"], plan_id),
+        ).fetchone()
+        audio_rows = c.execute(
+            "SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='dialogue' ORDER BY created_at",
+            (user["id"], plan_id),
+        ).fetchall()
+    if not director_row:
+        raise HTTPException(409, "Run the film-level director review before final-cut analysis.")
+    director_report = json.loads(director_row["report_json"])
+    if director_report.get("source_manifest") != _quality_source_manifest(jobs):
+        raise HTTPException(409, "The source footage changed after director review. Run a fresh director review.")
+    try:
+        report = build_final_cut_report(
+            director_report, [json.loads(row["asset_json"]) for row in audio_rows]
+        )
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    report["plan_id"] = plan_id
+    report["source_manifest"] = _quality_source_manifest(jobs)
+    return report
 
 
 @router.post("/pipeline/plans/{plan_id}/director-cuts", status_code=201)
