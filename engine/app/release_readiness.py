@@ -27,7 +27,7 @@ def _review_state(review: dict[str, Any] | None, current_manifest: Any) -> dict[
         return {"status": "not_run", "current": False, "approved": False}
     status = str(review.get("status") or "unknown")
     manifest = review.get("source_manifest")
-    current = manifest is None or current_manifest is None or manifest == current_manifest
+    current = manifest is None or (current_manifest is not None and manifest == current_manifest)
     if not current and status == "approved":
         status = "stale"
     return {"status": status, "current": current,
