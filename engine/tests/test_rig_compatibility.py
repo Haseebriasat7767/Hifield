@@ -12,7 +12,7 @@ def make_glb(names):
         node["children"] = [index + 1]
     document = {"asset": {"version": "2.0"}, "nodes": nodes,
                 "skins": [{"joints": list(range(len(nodes)))}],
-                "animations": [{"name": "idle", "channels": []}], "meshes": [{"name":"Face","extras":{"targetNames":["jawOpen","mouthClosed","mouthSmileLeft","mouthSmileRight","eyeBlinkLeft","eyeBlinkRight","browInnerUp"]},"primitives":[{"attributes":{"POSITION":0},"targets":[{},{},{},{},{},{},{}]}]}]}
+                "animations": [{"name": "idle", "channels": []}], "meshes": [{"name":"Face","extras":{"targetNames":["jawOpen","mouthClosed","mouthWide","mouthRound","mouthSmileLeft","mouthSmileRight","eyeBlinkLeft","eyeBlinkRight","browInnerUp"]},"primitives":[{"attributes":{"POSITION":0},"targets":[{},{},{},{},{},{},{},{},{}]}]}]}
     raw = json.dumps(document, separators=(",", ":")).encode("utf-8")
     raw += b" " * ((4 - len(raw) % 4) % 4)
     total = 12 + 8 + len(raw)
@@ -46,7 +46,7 @@ class RigCompatibilityTests(unittest.TestCase):
         report = self.compatibility
         facial = report["facial_rig_calibration"]
         self.assertEqual(facial["status"], "ready_for_preview")
-        self.assertEqual(facial["morph_target_count"], 7)
+        self.assertEqual(facial["morph_target_count"], 9)
         self.assertEqual(facial["mappings"]["jaw_open"]["targets"], ["jawOpen"])
         self.assertEqual(facial["mappings"]["smile"]["targets"], ["mouthSmileLeft", "mouthSmileRight"])
         self.assertIn("eyeBlinkLeft", report["morph_target_names"])
