@@ -13,6 +13,8 @@ class RenderClip(BaseModel):
     trimIn: float = Field(default=0, ge=0, le=1800)
     trimOut: float = Field(default=0, ge=0, le=1800)
     volume: float = Field(default=100, ge=0, le=150)
+    audio_role: Literal["dialogue", "music", "sfx", "ambience"] = "dialogue"
+    dialogue_ducking: bool = False
     subtitle: str = Field(default="", max_length=2000)
     transition: Literal["cut", "cross-dissolve", "fade-through-black", "dip-to-white"] = "cut"
     fadeIn: float = Field(default=0, ge=0, le=30)
