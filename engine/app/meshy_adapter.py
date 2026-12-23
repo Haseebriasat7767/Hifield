@@ -60,8 +60,8 @@ def submit_image_to_3d(
         raise MeshyError("Meshy requires a publicly reachable HTTPS image URL. Configure HIFIELD_PUBLIC_BASE_URL for local /media references.")
     model = ai_model or settings.meshy_model
     texture = texture_model or settings.meshy_texture_model
-    if model not in {"meshy-7.5", "meshy-7.1", "meshy-t2.5", "meshy-t2", "meshy-t3-preview"}:
-        raise MeshyError("Unsupported Meshy model. Choose meshy-7.5, meshy-7.1, meshy-t2.5, meshy-t2 or meshy-t3-preview.")
+    if model not in {"meshy-7.5", "meshy-7.1", "meshy-6-lite"}:
+        raise MeshyError("Unsupported Meshy model. Choose meshy-7.5, meshy-7.1 or meshy-6-lite.")
     if texture not in {"meshy-7", "meshy-n1", "meshy-6-lite"}:
         raise MeshyError("Unsupported Meshy texture model.")
     if pose_mode not in {"a-pose", "t-pose"}:
@@ -80,9 +80,10 @@ def submit_image_to_3d(
         "multi_view_thumbnails": True,
         "thumbnail_resolution": 1024,
     }
-    if model == "meshy-t3-preview":
+    if model in {"meshy-7.5", "meshy-7.1"}:
+        payload["should_remesh"] = True
+        payload["target_polycount"] = 30000
         payload["topology"] = "quad"
-        payload["auto_polycount"] = True
     if texture_prompt and texture != "meshy-n1":
         payload["texture_prompt"] = texture_prompt
     task, headers = _request("/image-to-3d", "POST", payload, timeout=90)
