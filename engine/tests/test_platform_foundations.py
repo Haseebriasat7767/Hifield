@@ -1,4 +1,9 @@
 import unittest
+import sqlite3
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+from app import platform_services
 from app.platform_services import _hash_password, _verify_password, choose_route, estimate_cost
 from app.provider_gateway import candidates, retryable_status
 class PlatformFoundationTests(unittest.TestCase):
@@ -28,6 +33,15 @@ class PlatformFoundationTests(unittest.TestCase):
         finally:
             if previous is None: os.environ.pop("HIFIELD_MODEL_ROUTES",None)
             else: os.environ["HIFIELD_MODEL_ROUTES"]=previous
+    def test_platform_initializes_repair_task_table(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "platform.sqlite3"
+            with patch.object(platform_services, "DB", database):
+                platform_services.init_platform()
+            with sqlite3.connect(database) as conn:
+                names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            self.assertIn("plan_repair_tasks", names)
+
     def test_retry_policy_is_limited_to_transient_statuses(self):
         self.assertTrue(retryable_status(429))
         self.assertTrue(retryable_status(503))
