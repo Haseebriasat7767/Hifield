@@ -1378,6 +1378,8 @@ def render_director_cut(plan_id: str, version_id: str, user=Depends(current_user
 
 @router.post("/pipeline/plans/{plan_id}/assemble", status_code=202)
 def assemble_production_plan(plan_id: str, data: PlanAssemblyRequest, user=Depends(current_user)):
+    if data.voice_assets or data.music_assets:
+        raise HTTPException(409, "Save dialogue, music and sound assets to the production plan first, then rerun and approve audio-visual synchronization.")
     jobs = _account_plan_jobs(plan_id, user["id"])
     if not jobs:
         raise HTTPException(404, "Production plan not found for this account.")
