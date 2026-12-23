@@ -205,6 +205,7 @@ function App() {
   const [cameraStartFov,setCameraStartFov]=useState(42);
   const [cameraEndFov,setCameraEndFov]=useState(34);
   const [cameraFocusDistance,setCameraFocusDistance]=useState(6);
+  const [cameraSafeFraming,setCameraSafeFraming]=useState(true);
   const [cameraLoading,setCameraLoading]=useState(false);
   const [cameraError,setCameraError]=useState("");
 
@@ -1079,7 +1080,7 @@ function App() {
     try{
       const response=await fetch(apiBase+"/api/v1/projects/"+encodeURIComponent(activeProjectId)+"/camera-path/solve",{
         method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({choreography:choreoResult,movement:cameraMovement,duration_seconds:Number(cameraDuration),start_fov:Number(cameraStartFov),end_fov:Number(cameraEndFov),focus_distance:Number(cameraFocusDistance)})
+        body:JSON.stringify({choreography:choreoResult,movement:cameraMovement,duration_seconds:Number(cameraDuration),start_fov:Number(cameraStartFov),end_fov:Number(cameraEndFov),focus_distance:Number(cameraFocusDistance),safe_framing:cameraSafeFraming,aspect_ratio:16/9,frame_margin:0.08})
       });
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(payload.detail||"Camera path generation failed.");
@@ -1659,10 +1660,11 @@ function App() {
                 <label>START LENS (FOV DEGREES)<input type="number" min="18" max="90" value={cameraStartFov} onChange={e=>setCameraStartFov(Number(e.target.value))}/></label>
                 <label>END LENS (FOV DEGREES)<input type="number" min="18" max="90" value={cameraEndFov} onChange={e=>setCameraEndFov(Number(e.target.value))}/></label>
                 <label>FOCUS DISTANCE (METRES)<input type="number" min="0.5" max="100" step="0.5" value={cameraFocusDistance} onChange={e=>setCameraFocusDistance(Number(e.target.value))}/></label>
+                <label className="checkbox-line"><input type="checkbox" checked={cameraSafeFraming} onChange={e=>setCameraSafeFraming(e.target.checked)}/> AUTO SAFE FRAMING · actor bounds</label>
               </div>
               <button className="primary-button story-submit" type="button" onClick={generateCameraPath} disabled={cameraLoading||!choreoResult}>{cameraLoading?"Planning camera move...":"Generate camera path & preview"} <ArrowUpRight size={14}/></button>
               {cameraError&&<div className="engine-error">{cameraError}</div>}
-              {cameraPath&&<><div className="supervisor-summary"><div><span>CAMERA MOVE</span><b>{cameraPath.movement?.replaceAll("_"," ")}</b></div><div><span>KEYFRAMES</span><b>{cameraPath.keyframes?.length||0}</b></div><div><span>FOCUS DISTANCE</span><b>{cameraPath.focus_distance_metres}m</b></div></div><div className="animation-export-links"><a className="text-button" href={apiBase+cameraPath.report_url} target="_blank" rel="noreferrer">Download camera path JSON</a><button className="text-button" type="button" onClick={()=>setCameraPath(null)}>Clear generated path</button></div><p className="story-note">{(cameraPath.limitations||[]).join(" ")}</p></>}
+              {cameraPath&&<><div className="supervisor-summary"><div><span>CAMERA MOVE</span><b>{cameraPath.movement?.replaceAll("_"," ")}</b></div><div><span>KEYFRAMES</span><b>{cameraPath.keyframes?.length||0}</b></div><div><span>FOCUS DISTANCE</span><b>{cameraPath.focus_distance_metres}m</b></div><div><span>FRAME WARNINGS</span><b>{cameraPath.safety_report?.summary?.warning_count??0}</b></div></div><div className="animation-export-links"><a className="text-button" href={apiBase+cameraPath.report_url} target="_blank" rel="noreferrer">Download camera path JSON</a><button className="text-button" type="button" onClick={()=>setCameraPath(null)}>Clear generated path</button></div><p className="story-note">{(cameraPath.safety_report?.warnings||[]).slice(0,5).map(w=>w.code.replaceAll("_"," ")+ " @ "+w.time_seconds+"s").join(" · ")}</p><p className="story-note">{(cameraPath.limitations||[]).join(" ")}</p></>}
               <p className="story-note">For a custom move, use Capture camera keyframe in the Stage controls at different timeline positions. Captured paths are preview-only until exported or saved.</p>
             </div>
             <div className="stage3d-notes"><div><b>What this stage does</b><p>Renders a real 3D preview with orbit controls, actor markers, stage grid, lighting and camera framing. When choreography is available, actor positions follow its keyframes as you scrub.</p></div><div><b>Next production upgrade</b><p>Multiple rigged actors can now share the stage; choose a director framing preset and preview their coordinated movement with synchronized playback controls.</p></div></div>
