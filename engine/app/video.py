@@ -12,6 +12,9 @@ from .provider_gateway import candidates, api_base, retryable_status
 class VideoProviderError(RuntimeError):
     pass
 
+class VideoProviderNetworkError(VideoProviderError):
+    pass
+
 class VideoProviderHTTPError(VideoProviderError):
     def __init__(self, status_code: int, message: str):
         super().__init__(message)
@@ -29,7 +32,7 @@ def _request(url: str, method: str = "GET", payload: dict | None = None, wait: b
         detail = exc.read().decode("utf-8", errors="replace")[:1200]
         raise VideoProviderHTTPError(exc.code, f"Video provider returned HTTP {exc.code}: {detail}") from exc
     except (urllib.error.URLError, TimeoutError) as exc:
-        raise VideoProviderError(f"Could not reach video provider: {exc}") from exc
+        raise VideoProviderNetworkError(f"Could not reach video provider: {exc}") from exc
     except (ValueError, json.JSONDecodeError) as exc:
         raise VideoProviderError("Video provider returned invalid JSON.") from exc
 
@@ -106,8 +109,8 @@ def submit_video_job(data: dict) -> dict:
             last_error = exc
             if not retryable_status(exc.status_code):
                 raise
-        except (urllib.error.URLError, TimeoutError) as exc:
-            last_error = VideoProviderError(f"Could not reach video provider {model}: {exc}")
+        except VideoProviderNetworkError as exc:
+            last_error = exc
     raise last_error or VideoProviderError("No video provider route could complete the request.")
 
 def refresh_video_job(job_id: str) -> dict:
