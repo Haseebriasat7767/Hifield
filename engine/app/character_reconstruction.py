@@ -123,6 +123,8 @@ def reconstruction_capabilities() -> dict[str, Any]:
     return {
         "brief_builder": True,
         "meshy_image_to_3d_adapter": True,
+        "meshy_multi_image_to_3d_adapter": True,
+        "meshy_humanoid_rigging_adapter": True,
         "reference_validation": True,
         "multi_view_coverage": True,
         "identity_locks": True,
