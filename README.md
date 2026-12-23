@@ -760,3 +760,13 @@ Limitations: paths are deterministic blocking templates based on initial actor p
 - Hifield's procedural Blender character blockout now creates starter shape keys for brow furrow, cheek raise, eye squint/widen, nose wrinkle, upper-lip raise, jaw tension and smirk in addition to the existing mouth and brow controls. These are simple stylized deformations, not anatomically accurate facial muscles.
 - API: add `emotion_beats` to `POST /api/v1/platform/pipeline/plans/{plan_id}/dialogue-corrections/{candidate_id}/acting`. Retrieve the combined acting and facial performance document from the existing `GET .../acting` endpoint.
 - This is authored acting direction, not emotion detection from voice, text or facial biometrics. Generic channels only produce visible changes when the selected GLB/Blender rig contains corresponding morph targets or shape keys. Gaze requires compatible eye controls; no learned facial motion capture, muscle simulation, phoneme-level forced alignment or automatic psychological inference is claimed.
+
+
+## Film-Wide Audio-Visual Synchronization Engine
+- Authenticated plan endpoints: `POST/GET /api/v1/platform/pipeline/plans/{plan_id}/audio-visual-sync` and `POST .../audio-visual-sync/approve`.
+- Builds a sequential picture timeline from the plan's actual completed shot durations and compares it with active dialogue, music, sound-effect and ambience asset positions/durations.
+- Links each active dialogue asset to its saved unified acting track by dialogue asset ID. Reports acting duration drift, word/phoneme timing that extends beyond the audio take, missing acting tracks, dialogue extending outside available picture, same-character dialogue overlaps and soundtrack cues that extend beyond the film.
+- Pending dialogue correction candidates and archived backup takes are excluded from the active timeline. Report includes per-shot and per-audio timing, picture coverage, acting keyframe/word/phoneme counts and prioritized recommendations.
+- Human approval is a release gate for final assembly. Warnings require explicit acknowledgement. Approval is bound to a SHA-256 manifest of shot jobs, active and pending audio asset records, and acting tracks; changes make the report stale and require a fresh review. Readiness reports the next sync action.
+- This is a metadata/timeline audit, not waveform cross-correlation, speech diarization, visual lip-motion measurement or proof that the visible actor is speaking. Dialogue overlaps may be intentional. It does not retime or alter the EDL, audio, acting or footage. Human review remains required.
+- The engine does not yet automatically shift dialogue, generate missing acting tracks, retime phonemes, or repair picture/audio; it proposes targeted corrections for the editor.
