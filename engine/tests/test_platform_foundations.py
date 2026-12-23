@@ -41,6 +41,7 @@ class PlatformFoundationTests(unittest.TestCase):
             with sqlite3.connect(database) as conn:
                 names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             self.assertIn("plan_repair_tasks", names)
+            self.assertIn("plan_dialogue_animations", names)
 
     def test_retry_policy_is_limited_to_transient_statuses(self):
         self.assertTrue(retryable_status(429))
