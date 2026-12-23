@@ -36,6 +36,9 @@ export default function FilmPipelineConsole({request,apiBase,onActingTrack}){
   const [generatedAudio,setGeneratedAudio]=useState([]);
   const [audioStart,setAudioStart]=useState(0);
   const [audioDirection,setAudioDirection]=useState(null);
+  const [audioVisualSync,setAudioVisualSync]=useState(null);
+  const [syncApprovalNote,setSyncApprovalNote]=useState("Reviewed the film-wide audio-visual synchronization report.");
+  const [ackSyncFlags,setAckSyncFlags]=useState(false);
   const [referencesJson,setReferencesJson]=useState("[]");
   const [continuityReview,setContinuityReview]=useState(null);
   const [qualityReview,setQualityReview]=useState(null);
@@ -233,6 +236,16 @@ export default function FilmPipelineConsole({request,apiBase,onActingTrack}){
       }else if(action==="approve"){
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/continuity-review/approve",{method:"POST",body:JSON.stringify({acknowledge_flags:ackFlags,note:"Reviewed continuity report and accepted the production release decision."})});
         setContinuityReview({...continuityReview,status:data.status});setNotice("Continuity review approved. Film assembly is now unlocked.");
+      }else if(action==="audioVisualSync"){
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/audio-visual-sync",{method:"POST",body:JSON.stringify({tolerance_seconds:0.12})});
+        setAudioVisualSync(data);setAckSyncFlags(false);setNotice("Film-wide audio-visual synchronization report generated. Review dialogue, acting, music and picture coverage before approval.");
+      }else if(action==="loadAudioVisualSync"){
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/audio-visual-sync");
+        setAudioVisualSync(data);setAckSyncFlags(false);setNotice(data.stale?"Saved synchronization report is stale; rerun the review.":"Saved synchronization report loaded.");
+      }else if(action==="approveAudioVisualSync"){
+        if(syncApprovalNote.trim().length<8)throw new Error("Enter an approval note of at least 8 characters.");
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/audio-visual-sync/approve",{method:"POST",body:JSON.stringify({note:syncApprovalNote,acknowledge_flags:ackSyncFlags})});
+        setAudioVisualSync({...audioVisualSync,review_status:data.status,approval_note:syncApprovalNote});setNotice("Audio-visual synchronization approved. Assembly is unlocked if all other release gates remain current.");
       }else if(action==="assemble"){
         const music=JSON.parse(musicJson||"[]");
         if(!Array.isArray(music))throw new Error("Music assets must be a JSON array.");
@@ -505,6 +518,19 @@ export default function FilmPipelineConsole({request,apiBase,onActingTrack}){
       <div className="eyebrow">MUSIC & SOUND</div><h3>Attach music assets</h3>
       <label className="pcc-pipeline-label">MUSIC ASSETS JSON<textarea rows="4" value={musicJson} onChange={e=>setMusicJson(e.target.value)} /></label>
       <p className="story-note">Optional: attach additional existing local /media/ music assets. Original music and sound effects can now be generated in the panel above.</p><button className="outline-button" disabled={busy} onClick={()=>run("saveMusic")}>Save music assets to plan</button>
+    </div>
+    <div className="panel pcc-panel">
+      <div className="eyebrow">FILM-WIDE AUDIO-VISUAL SYNCHRONIZATION</div><h3>Synchronize picture, dialogue and performance</h3>
+      <p className="story-note">Build a film timeline and audit dialogue coverage, acting-track duration, missing character performances, same-character overlaps and soundtrack tails. The report is advisory; it never edits your footage or EDL.</p>
+      <div className="pcc-pipeline-actions"><button className="primary-button" disabled={busy||!planId.trim()} onClick={()=>run("audioVisualSync")}>Run synchronization review</button><button className="outline-button" disabled={busy||!planId.trim()} onClick={()=>run("loadAudioVisualSync")}>Load saved review</button></div>
+      {audioVisualSync&&<><div className="pcc-status"><span>Review <b>{audioVisualSync.review_status||audioVisualSync.status}</b></span><span>Runtime <b>{audioVisualSync.duration_seconds}s</b></span><span>Dialogue <b>{audioVisualSync.summary?.dialogue_assets||0}</b></span><span>Acting tracks <b>{audioVisualSync.summary?.acting_tracks||0}</b></span></div>
+        <div className="pcc-status"><span>Shots <b>{audioVisualSync.summary?.completed_shots||0}/{audioVisualSync.summary?.shots||0}</b></span><span>Warnings <b>{audioVisualSync.summary?.issue_counts?.warning||0}</b></span><span>Info <b>{audioVisualSync.summary?.issue_counts?.info||0}</b></span></div>
+        {audioVisualSync.issues?.map((issue,i)=><div className="pcc-status" key={issue.code+"-"+i}><span><b>{issue.severity?.toUpperCase()}</b> · {issue.title}</span><span>{issue.asset_id||issue.shot_id||""}</span><p>{issue.detail}</p><p>{issue.recommendation}</p></div>)}
+        {audioVisualSync.stale&&<p className="engine-error">This report is stale because picture, audio or acting assets changed. Run a fresh review.</p>}
+        {audioVisualSync.review_status==="awaiting_human_approval"&&!audioVisualSync.stale&&<><label className="pcc-pipeline-label">APPROVAL NOTE<input value={syncApprovalNote} onChange={e=>setSyncApprovalNote(e.target.value)}/></label><label className="pcc-pipeline-label"><input type="checkbox" checked={ackSyncFlags} onChange={e=>setAckSyncFlags(e.target.checked)}/> I reviewed and acknowledge the synchronization warnings.</label><button className="primary-button" disabled={busy||syncApprovalNote.trim().length<8||((audioVisualSync.summary?.issue_counts?.warning||0)>0&&!ackSyncFlags)} onClick={()=>run("approveAudioVisualSync")}>Approve synchronization for assembly</button></>}
+        <details><summary>Shot and audio timeline</summary>{audioVisualSync.shot_timeline?.map(shot=><p className="story-note" key={shot.shot_id}>{shot.shot_id} · {shot.start_seconds}s–{shot.end_seconds}s · {shot.status}</p>)}{audioVisualSync.audio_timeline?.map(asset=><p className="story-note" key={asset.asset_id}>{asset.label} · {asset.start_seconds}s–{asset.end_seconds}s · picture coverage {Math.round(asset.picture_coverage*100)}%</p>)}</details>
+        {audioVisualSync.limitations?.map((item,i)=><p className="story-note" key={"sync-limit-"+i}>{item}</p>)}
+      </>}
     </div>
     {(result||renderStatus)&&<div className="panel pcc-panel"><div className="eyebrow">ASSEMBLY RESULT</div><h3>{renderStatus?.status||result?.execution_state||"Ready"}</h3>{result?.render?.job_id&&<><p className="story-note">Render job: {result.render.job_id}</p><button className="outline-button" disabled={busy} onClick={()=>run("poll")}>Refresh render status</button></>}{renderStatus?.output_url&&<p><a href={apiBase+renderStatus.output_url} target="_blank" rel="noreferrer">Open rendered film</a></p>}</div>}
     {error&&<div className="engine-error">{error}</div>}{notice&&<div className="pcc-result">{notice}</div>}
