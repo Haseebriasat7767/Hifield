@@ -14,6 +14,9 @@ export default function FilmPipelineConsole({request,apiBase}){
   const [start,setStart]=useState(0);
   const [duration,setDuration]=useState("");
   const [musicJson,setMusicJson]=useState("[]");
+  const [referencesJson,setReferencesJson]=useState("[]");
+  const [continuityReview,setContinuityReview]=useState(null);
+  const [ackFlags,setAckFlags]=useState(false);
   const [result,setResult]=useState(null);
   const [renderStatus,setRenderStatus]=useState(null);
   const [busy,setBusy]=useState(false);
@@ -39,6 +42,17 @@ export default function FilmPipelineConsole({request,apiBase}){
         setNotice("Dialogue voice generated and saved to this plan.");setDialogue("");
         const current=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/readiness");
         setReadiness(current);setResult(data);
+      }else if(action==="saveReferences"){
+        const references=JSON.parse(referencesJson||"[]");
+        if(!Array.isArray(references)||!references.length)throw new Error("Add at least one canonical reference.");
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/identity-references",{method:"POST",body:JSON.stringify({references})});
+        setContinuityReview(null);setNotice(data.references_saved+" canonical identity references saved. Previous approvals were reset.");
+      }else if(action==="continuity"){
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/continuity-review",{method:"POST"});
+        setContinuityReview(data);setAckFlags(false);setNotice("Continuity scan completed. Human approval is required before assembly.");
+      }else if(action==="approve"){
+        const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/continuity-review/approve",{method:"POST",body:JSON.stringify({acknowledge_flags:ackFlags,note:"Reviewed continuity report and accepted the production release decision."})});
+        setContinuityReview({...continuityReview,status:data.status});setNotice("Continuity review approved. Film assembly is now unlocked.");
       }else if(action==="assemble"){
         const music=JSON.parse(musicJson||"[]");
         if(!Array.isArray(music))throw new Error("Music assets must be a JSON array.");
@@ -85,6 +99,14 @@ export default function FilmPipelineConsole({request,apiBase}){
       <label className="pcc-pipeline-label">DIALOGUE TEXT<textarea rows="4" value={dialogue} onChange={e=>setDialogue(e.target.value)} placeholder="Enter the exact line to be spoken…"/></label>
       <button className="primary-button" disabled={busy||!dialogue.trim()} onClick={()=>run("dialogue")}>Generate & save voice take</button>
       <p className="story-note">Speech is generated from the text you enter. Start and duration are editable estimates; review timing and lip-sync before export.</p>
+    </div>
+    <div className="panel pcc-panel">
+      <div className="eyebrow">CONTINUITY RELEASE GATE</div><h3>Verify character identity before export</h3>
+      <label className="pcc-pipeline-label">CANONICAL REFERENCES JSON<textarea rows="5" value={referencesJson} onChange={e=>setReferencesJson(e.target.value)} placeholder="Add JSON references using local /media/ image URLs"/></label>
+      <p className="story-note">Save at least one canonical character or prop reference. Updating references resets previous approval.</p>
+      <div className="pcc-pipeline-actions"><button className="outline-button" disabled={busy} onClick={()=>run("saveReferences")}>Save references</button><button className="outline-button" disabled={busy} onClick={()=>run("continuity")}>Run continuity scan</button></div>
+      {continuityReview&&<div className="pcc-status"><span>Review status <b>{continuityReview.status}</b></span><span>Shots checked <b>{continuityReview.shots_reviewed}</b></span><span>Flags <b>{continuityReview.flagged_comparisons}</b></span></div>}
+      {continuityReview?.status==="awaiting_human_approval"&&<><label className="pcc-pipeline-label"><input type="checkbox" checked={ackFlags} onChange={e=>setAckFlags(e.target.checked)}/> I reviewed and acknowledge the flagged comparisons.</label><button className="primary-button" disabled={busy||(continuityReview.flagged_comparisons>0&&!ackFlags)} onClick={()=>run("approve")}>Approve continuity for assembly</button></>}
     </div>
     <div className="panel pcc-panel">
       <div className="eyebrow">MUSIC & SOUND</div><h3>Attach music assets</h3>
