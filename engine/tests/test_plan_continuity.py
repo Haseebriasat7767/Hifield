@@ -2,7 +2,7 @@ import unittest
 
 from pydantic import ValidationError
 
-from app.platform_services import PlanIdentityReferenceBatch, ContinuityApproval
+from app.platform_services import PlanIdentityReferenceBatch, ContinuityApproval, PlanMusicAssetBatch
 
 
 class PlanContinuitySchemaTests(unittest.TestCase):
@@ -17,6 +17,10 @@ class PlanContinuitySchemaTests(unittest.TestCase):
         ]
         with self.assertRaises(ValidationError):
             PlanIdentityReferenceBatch(references=refs)
+
+    def test_music_asset_batch_accepts_a_local_asset_shape(self):
+        batch = PlanMusicAssetBatch(assets=[{"url": "/media/music.mp3", "volume": 35}])
+        self.assertEqual(batch.assets[0].volume, 35)
 
     def test_approval_requires_a_review_note(self):
         with self.assertRaises(ValidationError):
