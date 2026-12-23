@@ -196,6 +196,7 @@ class ActingPerformanceRequest(BaseModel):
     performance_style: Literal["conversational", "confident", "restrained", "emphatic", "storytelling"] | None = None
     acting_intensity: float | None = Field(default=None, ge=0.25, le=1.5)
     emotion_beats: list[dict] = Field(default_factory=list, max_length=40)
+    character_profile: dict = Field(default_factory=dict)
 
 
 
@@ -1605,7 +1606,7 @@ def create_plan_dialogue_acting(plan_id: str, candidate_id: str, data: ActingPer
             delivery=data.delivery or asset.get("delivery") or "natural",
             fps=data.fps, performance_style=data.performance_style,
             acting_intensity=data.acting_intensity,
-            emotion_beats=data.emotion_beats,
+            emotion_beats=data.emotion_beats, character_profile=data.character_profile,
         )
     except (AudioAlignmentError, PerformanceDirectorError, FileNotFoundError, ValueError) as exc:
         raise HTTPException(422, str(exc)[:800]) from exc
@@ -1623,6 +1624,7 @@ def create_plan_dialogue_acting(plan_id: str, candidate_id: str, data: ActingPer
             "phoneme_count": acting.get("phoneme_timeline", {}).get("phoneme_count", 0),
             "phoneme_method": acting.get("phoneme_timeline", {}).get("method", "unavailable"),
             "emotion_beats": len(acting.get("facial_performance", {}).get("beats", [])),
+            "facial_reconstruction": acting.get("facial_reconstruction_summary", {}),
             "facial_performance_id": acting.get("facial_performance", {}).get("performance_id"),
             "facial_channels": len(acting["channel_groups"]["facial"]),
             "body_gaze_channels": len(acting["channel_groups"]["body_and_gaze"]),
