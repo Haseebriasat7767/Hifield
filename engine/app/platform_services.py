@@ -1392,7 +1392,7 @@ def render_director_cut(plan_id: str, version_id: str, user=Depends(current_user
     edl = version["edl"]
     try:
         render_job = submit_render(edl, edl.get("title", version.get("name", "Hifield Film")),
-                                   int(edl.get("width", 1920)), int(edl.get("height", 1080)), int(edl.get("fps", 24)))
+                                   int(edl.get("width", 1920)), int(edl.get("height", 1080)), int(edl.get("fps", 24)), owner_id=user["id"])
     except RenderError as exc:
         raise HTTPException(422, str(exc)) from exc
     record_id = uuid.uuid4().hex
@@ -1458,7 +1458,7 @@ def assemble_production_plan(plan_id: str, data: PlanAssemblyRequest, user=Depen
     render_job = None
     if data.render:
         try:
-            render_job = submit_render(edl, data.title, data.width, data.height, data.fps)
+            render_job = submit_render(edl, data.title, data.width, data.height, data.fps, owner_id=user["id"])
             with db() as c:
                 c.execute(
                     "INSERT INTO jobs(id,user_id,kind,payload,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
@@ -2011,7 +2011,7 @@ def account_render_status(render_job_id: str, user=Depends(current_user)):
     if not owned:
         raise HTTPException(404, "Render job not found for this account.")
     try:
-        return get_render_status(render_job_id)
+        return get_render_status(render_job_id, user["id"])
     except FileNotFoundError as exc:
         raise HTTPException(404, "Render job is not available.") from exc
 
