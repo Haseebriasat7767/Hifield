@@ -10,6 +10,7 @@ from .provider_gateway import describe_routes
 from .orchestrator import build_orchestration_plan, build_shot_job_payloads
 from .film_assembly import inspect_plan_jobs, build_plan_edl
 from .film_director import build_director_report
+from .director_cuts import build_director_cut_versions
 from .render import submit_render, get_render_status, RenderError
 from .quality_supervisor import inspect_plan_quality, _source_manifest, QualityReviewError
 from .repair_intelligence import build_repair_tasks
@@ -40,7 +41,9 @@ def init_platform():
         CREATE TABLE IF NOT EXISTS plan_quality_reviews(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL,updated_at REAL NOT NULL,approved_by TEXT,approval_note TEXT);
         CREATE TABLE IF NOT EXISTS plan_repair_tasks(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,task_json TEXT NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS plan_director_reviews(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,report_json TEXT NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL,updated_at REAL NOT NULL,approved_by TEXT,approval_note TEXT);
-        CREATE INDEX IF NOT EXISTS idx_plan_director_reviews ON plan_director_reviews(user_id,plan_id,created_at);\n        CREATE INDEX IF NOT EXISTS idx_plan_repair_tasks ON plan_repair_tasks(user_id,plan_id,created_at);
+        CREATE INDEX IF NOT EXISTS idx_plan_director_reviews ON plan_director_reviews(user_id,plan_id,created_at);
+        CREATE TABLE IF NOT EXISTS plan_director_cuts(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,version_id TEXT NOT NULL,cut_json TEXT NOT NULL,source_manifest TEXT NOT NULL,created_at REAL NOT NULL,UNIQUE(user_id,plan_id,version_id));
+        CREATE INDEX IF NOT EXISTS idx_plan_director_cuts ON plan_director_cuts(user_id,plan_id,created_at);\n        CREATE INDEX IF NOT EXISTS idx_plan_repair_tasks ON plan_repair_tasks(user_id,plan_id,created_at);
         """)
 
 def _hash_password(password: str, salt: bytes | None = None) -> str:
@@ -166,6 +169,9 @@ class QualityReviewApproval(BaseModel):
 
 class DirectorReviewApproval(BaseModel):
     note: str = Field(min_length=8, max_length=1000)
+
+class DirectorCutRequest(BaseModel):
+    title: str = Field(default="Hifield Film", min_length=1, max_length=160)
 
 class PlanAssemblyRequest(BaseModel):
     title: str = Field(default="Hifield Film", min_length=1, max_length=160)
@@ -890,6 +896,109 @@ def approve_plan_director_review(plan_id: str, data: DirectorReviewApproval, use
         c.execute("UPDATE plan_director_reviews SET report_json=?,status='approved',updated_at=?,approved_by=?,approval_note=? WHERE id=? AND user_id=?",
                   (json.dumps(report), time.time(), user["id"], data.note, row["id"], user["id"]))
     return {"plan_id": plan_id, "review_id": row["id"], "status": "approved"}
+
+
+def _approved_release_manifest(plan_id: str, user_id: str, jobs: list[dict]) -> str:
+    manifest = _quality_source_manifest(jobs)
+    checks = [
+        ("plan_director_reviews", "Film-level director review"),
+        ("plan_continuity_reviews", "Continuity review"),
+        ("plan_quality_reviews", "Visual quality review"),
+    ]
+    for table, label in checks:
+        with db() as c:
+            row = c.execute(f"SELECT status,report_json FROM {table} WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                            (user_id, plan_id)).fetchone()
+        if not row or row["status"] != "approved":
+            raise HTTPException(409, f"{label} must be approved before creating or rendering alternative cuts.")
+        report = json.loads(row["report_json"])
+        if report.get("source_manifest") != manifest:
+            raise HTTPException(409, f"{label} approval is stale. Rerun the release review.")
+    return manifest
+
+
+@router.post("/pipeline/plans/{plan_id}/director-cuts", status_code=201)
+def create_director_cuts(plan_id: str, data: DirectorCutRequest, user=Depends(current_user)):
+    jobs = _account_plan_jobs(plan_id, user["id"])
+    if not jobs:
+        raise HTTPException(404, "Production plan not found for this account.")
+    manifest = _approved_release_manifest(plan_id, user["id"], jobs)
+    with db() as c:
+        director = c.execute("SELECT report_json FROM plan_director_reviews WHERE user_id=? AND plan_id=? AND status='approved' ORDER BY created_at DESC LIMIT 1",
+                             (user["id"], plan_id)).fetchone()
+        voice_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='dialogue' ORDER BY created_at",
+                               (user["id"], plan_id)).fetchall()
+        music_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind IN ('music','sfx') ORDER BY created_at",
+                               (user["id"], plan_id)).fetchall()
+    if not director:
+        raise HTTPException(409, "Approve a director review before generating alternative cuts.")
+    try:
+        base = build_plan_edl(plan_id, jobs, data.title,
+                              [json.loads(x["asset_json"]) for x in voice_rows],
+                              [json.loads(x["asset_json"]) for x in music_rows])
+        report = json.loads(director["report_json"])
+        versions = build_director_cut_versions(base, report)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    now = time.time()
+    response = []
+    with db() as c:
+        for version in versions:
+            version["source_manifest"] = manifest
+            version["plan_id"] = plan_id
+            c.execute("INSERT INTO plan_director_cuts(id,user_id,plan_id,version_id,cut_json,source_manifest,created_at) VALUES(?,?,?,?,?,?,?) "
+                      "ON CONFLICT(user_id,plan_id,version_id) DO UPDATE SET id=excluded.id,cut_json=excluded.cut_json,source_manifest=excluded.source_manifest,created_at=excluded.created_at",
+                      (uuid.uuid4().hex, user["id"], plan_id, version["version_id"], json.dumps(version), manifest, now))
+            response.append({k: v for k, v in version.items() if k != "edl"})
+    return {"plan_id": plan_id, "versions": response,
+            "note": "Three separate editable EDL versions were saved. The original cut remains unchanged; render a version to preview it."}
+
+
+@router.get("/pipeline/plans/{plan_id}/director-cuts")
+def list_director_cuts(plan_id: str, user=Depends(current_user)):
+    jobs = _account_plan_jobs(plan_id, user["id"])
+    if not jobs:
+        raise HTTPException(404, "Production plan not found for this account.")
+    manifest = _quality_source_manifest(jobs)
+    with db() as c:
+        rows = c.execute("SELECT version_id,cut_json,source_manifest FROM plan_director_cuts WHERE user_id=? AND plan_id=? ORDER BY created_at,version_id",
+                         (user["id"], plan_id)).fetchall()
+    versions = []
+    for row in rows:
+        item = json.loads(row["cut_json"])
+        item["stale"] = row["source_manifest"] != manifest
+        versions.append({k: v for k, v in item.items() if k != "edl"})
+    return {"plan_id": plan_id, "versions": versions}
+
+
+@router.post("/pipeline/plans/{plan_id}/director-cuts/{version_id}/render", status_code=202)
+def render_director_cut(plan_id: str, version_id: str, user=Depends(current_user)):
+    jobs = _account_plan_jobs(plan_id, user["id"])
+    if not jobs:
+        raise HTTPException(404, "Production plan not found for this account.")
+    manifest = _approved_release_manifest(plan_id, user["id"], jobs)
+    with db() as c:
+        row = c.execute("SELECT cut_json,source_manifest FROM plan_director_cuts WHERE user_id=? AND plan_id=? AND version_id=?",
+                        (user["id"], plan_id, version_id)).fetchone()
+    if not row:
+        raise HTTPException(404, "Director cut version not found.")
+    if row["source_manifest"] != manifest:
+        raise HTTPException(409, "This cut was built from different source footage. Generate fresh alternatives.")
+    version = json.loads(row["cut_json"])
+    edl = version["edl"]
+    try:
+        render_job = submit_render(edl, edl.get("title", version.get("name", "Hifield Film")),
+                                   int(edl.get("width", 1920)), int(edl.get("height", 1080)), int(edl.get("fps", 24)))
+    except RenderError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    record_id = uuid.uuid4().hex
+    with db() as c:
+        c.execute("INSERT INTO jobs(id,user_id,kind,payload,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                  (record_id, user["id"], "film_render",
+                   json.dumps({"plan_id": plan_id, "render_job_id": render_job["job_id"], "director_cut": version_id}),
+                   "queued", time.time(), time.time()))
+    return {"plan_id": plan_id, "version_id": version_id, "render": render_job,
+            "render_status_endpoint": "/api/v1/platform/pipeline/renders/" + render_job["job_id"]}
 
 
 @router.post("/pipeline/plans/{plan_id}/assemble", status_code=202)
