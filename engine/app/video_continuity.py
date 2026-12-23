@@ -260,7 +260,7 @@ def merge_replacement_segment(source_video_url, replacement_video_url, segment_s
         raise VideoContinuityError("Could not merge the replacement segment with the original shot.") from exc
 
 
-def evaluate_replacement_video(video_url, profiles, neighbor_reference_urls=None, threshold=65):
+def evaluate_replacement_video(video_url, profiles, neighbor_reference_urls=None, threshold=65, focus_timestamp=None):
     """Screen replacement frames against canonical identities and original neighboring context."""
     path = _video_path(video_url)
     duration = _duration(path)
@@ -270,7 +270,11 @@ def evaluate_replacement_video(video_url, profiles, neighbor_reference_urls=None
     scan_id = uuid.uuid4().hex
     folder = (MEDIA_ROOT / "continuity_frames" / ("repair_" + scan_id)).resolve()
     folder.mkdir(parents=True, exist_ok=False)
-    samples = sorted(set([0.25, duration / 2, max(0.0, duration - 0.25)]))
+    samples = [0.25, duration / 2, max(0.0, duration - 0.25)]
+    if focus_timestamp is not None:
+        focus = max(0.0, min(duration - 0.05, float(focus_timestamp)))
+        samples.extend([max(0.0, focus - 1.0), focus, min(duration - 0.05, focus + 1.0)])
+    samples = sorted(set(round(point, 3) for point in samples))
     frames = []
     for i, point in enumerate(samples):
         target = folder / f"frame_{i:02d}.jpg"
