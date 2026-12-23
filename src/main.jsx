@@ -1088,6 +1088,26 @@ function App() {
     finally{setCameraLoading(false);}
   }
 
+  async function saveManualCameraPath(path){
+    if(!activeProjectId||!choreoResult){setCameraError("Select a saved project and generate choreography first.");return;}
+    if(!path?.keyframes||path.keyframes.length<2){setCameraError("Capture at least two camera keyframes.");return;}
+    if(Math.abs(Number(path.keyframes[0].time_seconds))>0.001||Math.abs(Number(path.keyframes[path.keyframes.length-1].time_seconds)-Number(path.duration_seconds))>0.01){
+      setCameraError("Capture the first keyframe at 0 seconds and the final keyframe at the full scene duration.");
+      return;
+    }
+    setCameraLoading(true);setCameraError("");
+    try{
+      const response=await fetch(apiBase+"/api/v1/projects/"+encodeURIComponent(activeProjectId)+"/camera-path/solve",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({choreography:choreoResult,camera_path:path})
+      });
+      const payload=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(payload.detail||"Could not save the camera path.");
+      setCameraPath(payload);setToast("Manual camera path saved to the project.");
+    }catch(error){setCameraError(error.message||"Could not save the camera path.");}
+    finally{setCameraLoading(false);}
+  }
+
   async function generateSoundPlan(e){
     e.preventDefault();setSoundLoading(true);setSoundError("");
     try{
@@ -1615,7 +1635,7 @@ function App() {
           </section> : active === "3D Character Lab" ? <CharacterReconstructionStudio apiBase={apiBase} onStageAsset={publishStageAsset} /> : active === "3D Stage" ? <section className="stage3d-workspace">
             <div className="story-intro"><div><div className="eyebrow">06 / VIRTUAL PRODUCTION</div><h2>Direct the scene in 3D.</h2><p>Preview choreography on a navigable virtual stage. Use the generated actor tracks as the starting point for blocking, framing and performance review.</p></div><div className="story-orb"><Box size={32}/></div></div>
             <div className="stage3d-toolbar"><div><span className="editor-live-dot"/><b>{choreoResult ? "Choreography connected" : "Preview environment"}</b><small>{choreoResult ? (choreoResult.actors||[]).length+" actors · "+(choreoResult.duration_seconds||0)+" sec" : "Sample actors · load a rigged character from Character Lab"}</small></div><button className="outline-button" type="button" onClick={()=>setActive("Scene planner")}>Open scene planner <ArrowUpRight size={13}/></button></div>
-            <Stage3D choreography={choreoResult} characterAssets={stageCharacters} facialAnimation={stageActingTrack||audioAlignedAnimation} interactionReport={interactionReport} cameraPath={cameraPath} />
+            <Stage3D choreography={choreoResult} characterAssets={stageCharacters} facialAnimation={stageActingTrack||audioAlignedAnimation} interactionReport={interactionReport} cameraPath={cameraPath} onSaveCameraPath={saveManualCameraPath} />
             <div className="supervisor-report interaction-workbench">
               <div className="section-kicker">PROFESSIONAL CHARACTER INTERACTION & MOTION</div>
               <p>Resolve actor spacing, prop/point hand contacts and planted-foot constraints from the current choreography. Source choreography remains unchanged.</p>
