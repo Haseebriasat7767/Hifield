@@ -18,6 +18,7 @@ class WorkerQueueTests(unittest.TestCase):
                 "payload TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,"
                 "created_at REAL NOT NULL,updated_at REAL NOT NULL,lease_until REAL,result TEXT,error TEXT)"
             )
+            conn.execute("CREATE TABLE plan_repair_tasks(id TEXT PRIMARY KEY,task_json TEXT NOT NULL,status TEXT NOT NULL)")
             now = 1000.0
             conn.execute(
                 "INSERT INTO jobs(id,user_id,kind,payload,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
@@ -26,6 +27,9 @@ class WorkerQueueTests(unittest.TestCase):
             conn.execute(
                 "INSERT INTO jobs(id,user_id,kind,payload,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
                 ("shot", "u1", "orchestrator_shot", json.dumps({"shot": {"shot_id": "S1"}}), "queued", now + 1, now + 1),
+            )
+            conn.execute(
+                "INSERT INTO jobs(id,user_id,kind,payload,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
                 ("repair", "u1", "orchestrator_repair", json.dumps({"repair_task_id": "repair-1"}), "queued", now + 2, now + 2),
             )
         self.patch_db = patch.object(worker, "DB", self.db_path)
