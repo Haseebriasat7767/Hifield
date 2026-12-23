@@ -18,7 +18,7 @@ function Stage3D({ choreography, characterAssets = [], facialAnimation }) {
   const [playing, setPlaying] = useState(false);
   const [cameraShot, setCameraShot] = useState("director");
   const [runtime, setRuntime] = useState({});
-  const duration = Math.max(0.1, Number(choreography?.duration_seconds) || ...characterAssets.map(a=>Number(a.retarget?.duration_seconds)||0), 5);
+  const duration = Math.max(0.1, Number(choreography?.duration_seconds)||0, ...characterAssets.map(a=>Number(a.retarget?.duration_seconds)||0), 5);
   const actors = choreography?.actors?.length ? choreography.actors : characterAssets.map(a=>({character_name:a.characterName,initial_stage_position:{x:0,z:0},keyframes:[]}));
   const actorKey = useMemo(() => actors.map(a => a.character_name).join("|"), [actors]);
   const assetKey = useMemo(() => JSON.stringify(characterAssets.map(a=>({name:a.characterName,url:a.modelUrl,retargetId:a.retarget?.retarget_id,retargetFrames:a.retarget?.frame_count||a.retarget?.keyframes?.length||0,faceId:a.facialAnimation?.animation_id,faceFrames:a.facialAnimation?.keyframe_count||a.facialAnimation?.keyframes?.length||0}))), [characterAssets]);
