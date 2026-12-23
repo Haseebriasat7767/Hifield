@@ -458,3 +458,5 @@ This milestone coordinates separate actor tracks and dialogue timing, but does n
 - Music generation is not yet implemented as an audio-generation adapter. Existing sound design planning can guide music/SFX work, but actual music files must be generated externally and supplied as local `/media/` assets.
 
 - Film render jobs are associated with the authenticated account in the platform queue. Use the authenticated platform render-status endpoint rather than exposing the legacy unauthenticated render status route in a multi-user client.
+
+- The Production Control Center now includes a Film Pipeline tab for plan readiness, dialogue generation, music-asset attachment, assembly submission and authenticated render-status polling.
