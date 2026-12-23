@@ -843,3 +843,16 @@ Limitations: Sparse vision samples cannot infer a reliable phoneme offset, so a 
 - Optional emotion-beat fields: `gesture` (`open`, `restrained`, `defensive`, `point`, `reach`, `withdraw`, `grounded`), `reaction` (`partner_speaks`, `interruption`, `reveal`, `threat`, `silence`, `touch`), `posture` (`upright`, `forward`, `withdrawn`, `relaxed`), and normalized `gaze_x`/`gaze_y`. Existing facial fields remain supported.
 - Character profiles can set `body_emotion_gain` and `body_gesture_gain` from 0–1. API diagnostics report emotional, gesture and reactive frame counts.
 - This is additive procedural direction, not automatic perception of scene events or partner speech. Cues must be authored/timed; physical interaction, IK, balance and rig-specific calibration remain separate systems. Real Blender and browser playback on production rigs still require validation.
+
+
+## Intelligent Multi-Character Reactive Acting
+
+The reactive choreography director adds reviewable actor-to-actor attention and reaction cues over an existing `hifield_multi_character_choreography_v1` track. It coordinates speaker/listener attention, anticipatory turn-taking, overlapping-dialogue interruptions and recovery, authored scene-event reactions (reveal, threat, silence and touch), per-character reaction gain, and advisory camera-coverage warnings.
+
+Authenticated plan endpoints:
+- `POST /api/v1/platform/pipeline/plans/{plan_id}/reactive-choreography`
+- `GET /api/v1/platform/pipeline/plans/{plan_id}/reactive-choreography`
+
+The POST body contains `choreography`, optional `reaction_events`, `actor_profiles`, and `camera_shots`. The endpoint is scoped to an authenticated account's production plan and persists the generated report. Each directive includes actor, time, duration, attention target, authored emotion/gesture/posture, intensity and a human-review flag. The original choreography is not mutated, and no animation or edit is automatically approved or applied.
+
+Limitations: the engine uses supplied dialogue timing and authored events; it does not understand dialogue semantics or infer emotion. Attention targets are actor names and require a downstream rig/stage adapter to become eye/head rotations. Camera warnings rely on supplied visible-character metadata, not rendered-frame inspection. Shared IK, contact, collision avoidance, balance and automatic animation application remain separate pending work.
