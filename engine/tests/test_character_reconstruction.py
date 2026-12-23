@@ -47,6 +47,8 @@ class CharacterReconstructionTests(unittest.TestCase):
         self.assertTrue(caps["brief_builder"])
         self.assertTrue(caps["neural_geometry_generation"])
         self.assertTrue(caps["meshy_image_to_3d_adapter"])
+        self.assertTrue(caps["meshy_multi_image_to_3d_adapter"])
+        self.assertTrue(caps["meshy_humanoid_rigging_adapter"])
         self.assertFalse(caps["production_skinning"])
 
 
