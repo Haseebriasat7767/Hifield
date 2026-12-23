@@ -73,7 +73,7 @@ def _download_video(output_url: str, local_id: str) -> str:
         raise VideoProviderError(f"Could not download generated video: {exc}") from exc
 
 def submit_video_job(data: dict) -> dict:
-    if not settings.video_api_key or not settings.video_model:
+    if not settings.video_api_key:
         raise EngineConfigurationError("Video generation is not configured. Set HIFIELD_VIDEO_API_KEY and HIFIELD_VIDEO_MODEL in engine/.env.")
     try:
         route = candidates("video", "replicate", settings.video_model, {"replicate"})
