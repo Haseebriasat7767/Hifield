@@ -9,7 +9,7 @@ from .config import settings
 from .provider_gateway import describe_routes
 from .orchestrator import build_orchestration_plan, build_shot_job_payloads
 from .film_assembly import inspect_plan_jobs, build_plan_edl
-from .render import submit_render, RenderError
+from .render import submit_render, get_render_status, RenderError
 
 router = APIRouter(prefix="/api/v1/platform", tags=["platform"])
 DB = Path(__file__).resolve().parent.parent / "generated" / "platform.sqlite3"
@@ -417,12 +417,19 @@ def assemble_production_plan(plan_id: str, data: PlanAssemblyRequest, user=Depen
     if data.render:
         try:
             render_job = submit_render(edl, data.title, data.width, data.height, data.fps)
+            with db() as c:
+                c.execute(
+                    "INSERT INTO jobs(id,user_id,kind,payload,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                    (uuid.uuid4().hex, user["id"], "film_render",
+                     json.dumps({"plan_id": plan_id, "render_job_id": render_job["job_id"]}),
+                     "queued", time.time(), time.time()),
+                )
         except RenderError as exc:
             raise HTTPException(422, str(exc)) from exc
     return {
         "plan_id": plan_id, "edl": edl, "render": render_job,
         "execution_state": "render_queued" if render_job else "edl_ready",
-        "render_status_endpoint": ("/api/v1/render/" + render_job["job_id"]) if render_job else None,
+        "render_status_endpoint": ("/api/v1/platform/pipeline/renders/" + render_job["job_id"]) if render_job else None,
         "note": "Dialogue/music are included only when valid local /media/ assets are supplied. Continuity approval remains a separate human review gate."
     }
 
@@ -472,5 +479,22 @@ def list_plan_audio_assets(plan_id: str, user=Depends(current_user)):
             (user["id"], plan_id),
         ).fetchall()
     return {"plan_id": plan_id, "assets": [json.loads(row["asset_json"]) for row in rows]}
+
+
+
+
+@router.get("/pipeline/renders/{render_job_id}")
+def account_render_status(render_job_id: str, user=Depends(current_user)):
+    with db() as c:
+        owned = c.execute(
+            "SELECT id FROM jobs WHERE user_id=? AND kind='film_render' AND payload LIKE ? LIMIT 1",
+            (user["id"], "%" + render_job_id + "%"),
+        ).fetchone()
+    if not owned:
+        raise HTTPException(404, "Render job not found for this account.")
+    try:
+        return get_render_status(render_job_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, "Render job is not available.") from exc
 
 
