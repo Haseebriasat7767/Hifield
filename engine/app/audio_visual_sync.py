@@ -48,7 +48,14 @@ def build_audio_visual_sync_report(plan_id: str, jobs: list[dict[str, Any]], aud
             intervals.setdefault(character.casefold(),[]).append((start,end,aid)); track=acting_by_asset.get(aid)
             if track:
                 acting_duration=_number(track.get("duration_seconds"),f"{aid} acting duration",duration); drift=acting_duration-duration
-                entry["acting_track"]={"acting_id":track.get("acting_id"),"duration_seconds":round(acting_duration,3),"duration_drift_seconds":round(drift,3),"keyframe_count":int(track.get("keyframe_count") or 0),"phoneme_count":int((track.get("phoneme_timeline") or {}).get("phoneme_count") or 0)}
+                words = track.get("aligned_words") or []
+                phoneme_data = track.get("phoneme_timeline") or {}
+                phones = phoneme_data.get("phonemes") or []
+                last_word_end = max((_number(word.get("end"), "word end") for word in words if isinstance(word, dict)), default=0.0)
+                last_phone_end = max((_number(phone.get("end"), "phoneme end") for phone in phones if isinstance(phone, dict)), default=0.0)
+                entry["acting_track"]={"acting_id":track.get("acting_id"),"duration_seconds":round(acting_duration,3),"duration_drift_seconds":round(drift,3),"keyframe_count":int(track.get("keyframe_count") or 0),"word_count":len(words),"last_word_end_seconds":round(last_word_end,3),"phoneme_count":int(phoneme_data.get("phoneme_count") or len(phones)),"last_phoneme_end_seconds":round(last_phone_end,3),"fps":track.get("fps")}
+                if last_word_end > duration + tolerance or last_phone_end > duration + tolerance:
+                    issues.append({"severity":"warning","code":"speech_timing_exceeds_audio","asset_id":aid,"title":"Speech timing extends beyond dialogue audio","detail":f"Last word/phoneme ends at {max(last_word_end,last_phone_end):.3f}s but audio duration is {duration:.3f}s.","recommendation":"Rebuild word and phoneme timing from the current dialogue take before export."})
                 if abs(drift)>tolerance: issues.append({"severity":"warning","code":"acting_duration_drift","asset_id":aid,"title":"Acting track duration differs from dialogue","detail":f"Acting is {drift:+.3f}s relative to the audio take.","recommendation":"Regenerate or retime the acting track against the currently active dialogue asset."})
             else:
                 entry["acting_track"]=None; issues.append({"severity":"warning","code":"missing_acting_track","asset_id":aid,"title":"Dialogue has no unified acting track","detail":"No saved facial/body acting track is linked to this active dialogue asset.","recommendation":"Generate an audio-driven acting track and review lip articulation before export."})
