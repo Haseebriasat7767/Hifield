@@ -59,7 +59,11 @@ def build_audio_direction(plan_jobs: list[dict]) -> dict:
         try: duration=float(cue.get("duration_seconds",shot["duration_seconds"] if shot else 10))
         except (TypeError,ValueError): duration=5
         max_duration=float(shot.get("duration_seconds",30)) if shot else 180
-        duration=max(.5,min(duration,max_duration if kind!="music" else 180))
+        if shot:
+            start=min(start,max(0,max_duration-0.5))
+            duration=max(.5,min(duration,max(.5,max_duration-start)))
+        else:
+            duration=max(.5,min(duration,180))
         try: volume=max(0,min(100,float(cue.get("volume_percent",35 if kind=="music" else 75))))
         except (TypeError,ValueError): volume=35 if kind=="music" else 75
         try: fade_in=max(0,min(30,float(cue.get("fade_in_seconds",1 if kind=="music" else 0))))
