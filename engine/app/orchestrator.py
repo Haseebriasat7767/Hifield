@@ -101,7 +101,7 @@ def build_orchestration_plan(data: dict) -> dict:
     return result
 
 
-def build_shot_job_payloads(plan: dict, project_id: str | None, plan_id: str) -> list[dict]:
+def build_shot_job_payloads(plan: dict, project_id: str | None, plan_id: str, video_route: dict | None = None) -> list[dict]:
     jobs = []
     for scene in plan.get("scenes", []):
         for shot in scene.get("shots", []):
@@ -113,6 +113,7 @@ def build_shot_job_payloads(plan: dict, project_id: str | None, plan_id: str) ->
                     "project_id": project_id,
                     "scene_id": scene.get("scene_id"),
                     "shot": shot,
+                    "provider_route": video_route or {"configured": False, "selection": "not_configured"},
                     "status": "awaiting_worker_execution",
                     "note": "This is a queued generation request, not a generated video asset."
                 }
