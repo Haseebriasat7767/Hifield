@@ -127,7 +127,7 @@ def analyze_lip_sync_video(video_url: str, shot_id: str, words: list[dict[str, A
     parsed = []
     for offset in range(0, len(observations), 8):
         batch = observations[offset:offset+8]
-        content = [{"type": "text", "text": "For each chronological frame, return its timestamp exactly, whether the target speaking character's face is visible, mouth aperture from 0 (closed) to 1 (wide open), and confidence 0-1. Do not infer speech from the image. Frames: " +
+        content = [{"type": "text", "text": "For each chronological frame, return JSON object frames: [{time_seconds:number, face_visible:boolean, mouth_aperture:number|null, confidence:number}]. Preserve timestamps exactly. Mouth aperture is 0 (closed) to 1 (wide open). Do not infer speech from the image. Frames: " +
                     json.dumps([{"time_seconds": x["time_seconds"]} for x in batch])}]
         content.extend([{"type": "image_url", "image_url": {"url": _image_data_url(x["image_url"]), "detail": "high"}} for x in batch])
         payload = {"model": settings.vision_model, "messages": [
