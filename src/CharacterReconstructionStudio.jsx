@@ -1,5 +1,6 @@
 import React,{useMemo,useState} from "react";
 import {Box,Check,Download,ExternalLink,RefreshCw,Sparkles,TriangleAlert,WandSparkles} from "lucide-react";
+import CharacterModelViewer from "./CharacterModelViewer.jsx";
 import "./CharacterReconstructionStudio.css";
 
 export default function CharacterReconstructionStudio({apiBase}){
@@ -9,6 +10,7 @@ export default function CharacterReconstructionStudio({apiBase}){
   const [brief,setBrief]=useState(null);
   const [generation,setGeneration]=useState(null);
   const [rigging,setRigging]=useState(null);
+  const [previewUrl,setPreviewUrl]=useState("");
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -20,7 +22,7 @@ export default function CharacterReconstructionStudio({apiBase}){
     return data;
   };
   const create=async(e)=>{
-    e.preventDefault();setBusy(true);setError("");setNotice("");setGeneration(null);setRigging(null);
+    e.preventDefault();setBusy(true);setError("");setNotice("");setGeneration(null);setRigging(null);setPreviewUrl("");
     try{
       const references=Object.entries(referenceUrls).filter(([,url])=>url.trim()).map(([view,url])=>({image_url:url.trim(),view,is_primary:view==="front"}));
       if(!references.length)throw new Error("Add at least one public image URL.");
@@ -37,7 +39,7 @@ export default function CharacterReconstructionStudio({apiBase}){
   const refresh=async()=>{
     if(!generation?.generation_id)return;
     setBusy(true);setError("");
-    try{const latest=await request("/characters/reconstruction/generations/"+encodeURIComponent(generation.generation_id));setGeneration(latest);setNotice(latest.status==="succeeded"?"3D mesh generated and saved. You can now submit the separate rigging stage.":latest.status==="failed"?"Provider generation failed. Review the error below.":"Generation is "+latest.status+" ("+(latest.progress||0)+"%).")}
+    try{const latest=await request("/characters/reconstruction/generations/"+encodeURIComponent(generation.generation_id));setGeneration(latest);if(latest.status==="succeeded"&&!previewUrl)setPreviewUrl(latest.asset_url||"");setNotice(latest.status==="succeeded"?"3D mesh generated and saved. You can now submit the separate rigging stage.":latest.status==="failed"?"Provider generation failed. Review the error below.":"Generation is "+latest.status+" ("+(latest.progress||0)+"%).")}
     catch(err){setError(err.message)}finally{setBusy(false)}
   };
   const startRigging=async()=>{
@@ -49,7 +51,7 @@ export default function CharacterReconstructionStudio({apiBase}){
   const refreshRigging=async()=>{
     if(!rigging?.rigging_id)return;
     setBusy(true);setError("");
-    try{const latest=await request("/characters/reconstruction/riggings/"+encodeURIComponent(rigging.rigging_id));setRigging(latest);setNotice(latest.status==="succeeded"?"Rigged character and available motion previews saved to Hifield.":"Rigging is "+latest.status+" ("+(latest.progress||0)+"%).")}
+    try{const latest=await request("/characters/reconstruction/riggings/"+encodeURIComponent(rigging.rigging_id));setRigging(latest);if(latest.status==="succeeded"&&latest.rigged_asset_url)setPreviewUrl(latest.rigged_asset_url);setNotice(latest.status==="succeeded"?"Rigged character and available motion previews saved to Hifield.":"Rigging is "+latest.status+" ("+(latest.progress||0)+"%).")}
     catch(err){setError(err.message)}finally{setBusy(false)}
   };
   return <section className="reconstruction-workspace">
@@ -85,6 +87,8 @@ export default function CharacterReconstructionStudio({apiBase}){
             {rigging.task_error&&<div className="engine-error">{rigging.task_error}</div>}
             {!["succeeded","failed","canceled"].includes(rigging.status)&&<button className="outline-button" type="button" onClick={refreshRigging} disabled={busy}><RefreshCw size={14}/> Refresh rigging status</button>}
           </div>}
+          {generation.asset_url&&<div className="character-preview-switch"><button type="button" className="outline-button" onClick={()=>setPreviewUrl(generation.asset_url)}>Original mesh</button>{rigging?.rigged_asset_url&&<button type="button" className="outline-button" onClick={()=>setPreviewUrl(rigging.rigged_asset_url)}>Rigged character</button>}{rigging?.walking_asset_url&&<button type="button" className="outline-button" onClick={()=>setPreviewUrl(rigging.walking_asset_url)}>Walk cycle</button>}{rigging?.running_asset_url&&<button type="button" className="outline-button" onClick={()=>setPreviewUrl(rigging.running_asset_url)}>Run cycle</button>}</div>}
+          {previewUrl&&<CharacterModelViewer modelUrl={apiBase+previewUrl} label="Interactive 3D character preview"/>}
           <p className="story-note">Mesh task: {generation.provider_task_id}</p>
           <p className="story-note">Rigging is separate from geometry generation. The rigged GLB is stored alongside—not over—the original mesh. Face blendshapes and production facial controls are not guaranteed by this provider rig.</p>
         </div>:<div className="story-placeholder compact"><div className="placeholder-mark"><Box size={24}/></div><p>Add one or more views and submit a reconstruction task.</p><span>NO 3D GENERATION YET</span></div>}
