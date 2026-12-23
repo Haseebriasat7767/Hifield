@@ -61,12 +61,23 @@ class RigCompatibilityApiTests(unittest.TestCase):
     def test_retarget_saves_account_scoped_json_asset(self):
         choreography = {
             "format": "hifield_multi_character_choreography_v1",
-            "choreography_id": "choreo-1", "fps": 24,
-            "actors": [{"character_name": "Maya", "duration_seconds": 1,
-                        "keyframes": [{"frame": 0, "time_seconds": 0,
-                                       "root_translation": [0, 0, 0],
-                                       "root_rotation_euler": [0, 0, 0],
-                                       "bone_rotation_euler": {"upper_arm.L": [0.1, 0, 0]}]}]}],
+            "choreography_id": "choreo-1",
+            "fps": 24,
+            "actors": [
+                {
+                    "character_name": "Maya",
+                    "duration_seconds": 1,
+                    "keyframes": [
+                        {
+                            "frame": 0,
+                            "time_seconds": 0,
+                            "root_translation": [0, 0, 0],
+                            "root_rotation_euler": [0, 0, 0],
+                            "bone_rotation_euler": {"upper_arm.L": [0.1, 0, 0]},
+                        }
+                    ],
+                }
+            ],
         }
         result = retarget_character_choreography(
             "rig-1", CharacterRetargetRequest(choreography=choreography), self.user
