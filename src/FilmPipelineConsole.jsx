@@ -245,7 +245,7 @@ export default function FilmPipelineConsole({request,apiBase,onActingTrack}){
       }else if(action==="approveAudioVisualSync"){
         if(syncApprovalNote.trim().length<8)throw new Error("Enter an approval note of at least 8 characters.");
         const data=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/audio-visual-sync/approve",{method:"POST",body:JSON.stringify({note:syncApprovalNote,acknowledge_flags:ackSyncFlags})});
-        setAudioVisualSync({...audioVisualSync,review_status:data.status,approval_note:syncApprovalNote});setNotice("Audio-visual synchronization approved. Assembly is unlocked if all other release gates remain current.");
+        setAudioVisualSync({...audioVisualSync,review_status:data.status,approval_note:syncApprovalNote});const current=await request("/pipeline/plans/"+encodeURIComponent(planId)+"/readiness");setReadiness(current);setNotice("Audio-visual synchronization approved. Assembly is unlocked if all other release gates remain current.");
       }else if(action==="assemble"){
         const music=JSON.parse(musicJson||"[]");
         if(!Array.isArray(music))throw new Error("Music assets must be a JSON array.");
@@ -256,7 +256,7 @@ export default function FilmPipelineConsole({request,apiBase,onActingTrack}){
         const data=await request("/pipeline/renders/"+encodeURIComponent(result.render.job_id));
         setRenderStatus(data);setNotice("Render status refreshed.");
       }
-    }catch(e){setError(e instanceof SyntaxError?"Music assets must be valid JSON.":e.message||"Pipeline action failed.");}
+    }catch(e){setError(e instanceof SyntaxError?"Check the JSON fields and try again.":e.message||"Pipeline action failed.");}
     finally{setBusy(false);}
   }
 
