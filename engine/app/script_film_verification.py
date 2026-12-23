@@ -67,6 +67,7 @@ def _visual_compare(shot: dict, scene: dict, frame_urls: list[str]) -> dict:
     if not frame_urls:
         raise RuntimeError("No sampled visual frames are available for this shot.")
     required = {
+        "screenplay_context": str(scene.get("screenplay_context", ""))[:1600],
         "scene_description": scene.get("description", ""),
         "required_actions": _clean_list(scene.get("required_actions")),
         "required_characters": _clean_list(scene.get("required_characters")),
@@ -173,6 +174,8 @@ def build_script_verification_report(
         sid = str(shot.get("shot_id") or "")
         scene_id = str(shot.get("scene_id") or "")
         scene = scene_by_id.get(scene_id, {})
+        if screenplay_text and not scene.get("screenplay_context"):
+            scene = {**scene, "screenplay_context": screenplay_text[:1600]}
         shot_req = next((x for x in scene.get("shot_requirements", []) if isinstance(x, dict) and str(x.get("shot_id")) == sid), {})
         effective_scene = {**scene, **shot_req}
         visual = visual_by_id.get(sid, {})
