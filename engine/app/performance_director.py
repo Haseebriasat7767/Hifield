@@ -59,11 +59,11 @@ def _features(samples: list[int], rate: int, window_s: float=0.08) -> list[dict[
     return result
 
 def build_character_performance_director(project_id: str, character_name: str, audio_url: str,
-                                         fps: int=24, acting_intensity: float=0.7, performance_style: str="conversational") -> dict[str,Any]:
+                                         fps: int=24, acting_intensity: float=0.7, performance_style: str="conversational", aligned_data: dict[str,Any] | None=None) -> dict[str,Any]:
     if not 0.25<=acting_intensity<=1.5: raise ValueError("acting_intensity must be between 0.25 and 1.5.")
     if performance_style not in {"conversational","confident","restrained","emphatic","storytelling"}: raise ValueError("Unsupported performance style.")
     audio_path=_audio_file(audio_url)
-    aligned=transcribe_word_timestamps(audio_url)
+    aligned=aligned_data or transcribe_word_timestamps(audio_url)
     samples,rate=_decode_pcm(audio_path)
     features=_features(samples,rate)
     if not features: raise PerformanceDirectorError("Could not extract vocal dynamics.")
