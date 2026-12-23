@@ -23,7 +23,8 @@ def build_audio_driven_acting(project_id: str, character_name: str, audio_url: s
                               emotion: str = "neutral", delivery: str = "natural",
                               fps: int = 24, performance_style: str | None = None,
                               acting_intensity: float | None = None,
-                              emotion_beats: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                              emotion_beats: list[dict[str, Any]] | None = None,
+                              character_profile: dict[str, Any] | None = None) -> dict[str, Any]:
     """Create one synchronized performance track from a single transcription."""
     if delivery not in DELIVERY_PROFILE:
         raise ValueError("Unsupported dialogue delivery preset.")
@@ -130,7 +131,7 @@ def build_audio_driven_acting(project_id: str, character_name: str, audio_url: s
             "A human animator should review the acting before final rendering.",
         ],
     }
-    facial_reconstruction = reconstruct_facial_performance(result)
+    facial_reconstruction = reconstruct_facial_performance(result, character_profile=character_profile)
     result["facial_reconstruction"] = facial_reconstruction
     result["keyframes"] = facial_reconstruction["keyframes"]
     result["keyframe_count"] = facial_reconstruction["keyframe_count"]
