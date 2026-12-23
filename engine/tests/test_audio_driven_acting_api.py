@@ -59,6 +59,8 @@ class AudioDrivenActingApiTests(unittest.TestCase):
         self.assertEqual(build.call_args.kwargs["emotion_beats"], [])
         loaded = get_plan_dialogue_acting("plan-1", "acting-1", self.user)
         self.assertEqual(loaded["format"], "hifield_audio_driven_acting_v1")
+        loaded_by_asset = get_plan_dialogue_acting("plan-1", "take-1", self.user)
+        self.assertEqual(loaded_by_asset["acting_id"], "acting-1")
 
 
     def test_acting_request_accepts_bounded_authored_emotion_beats(self):
