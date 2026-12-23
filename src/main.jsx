@@ -186,7 +186,8 @@ function App() {
   const [choreoDialogue,setChoreoDialogue]=useState("We need to talk.");
   const [choreoSpeaker,setChoreoSpeaker]=useState("Character A");
   const [choreoResult,setChoreoResult]=useState(null);
-  const [stageCharacter,setStageCharacter]=useState(null);
+  const [stageCharacters,setStageCharacters]=useState([]);
+  const publishStageAsset=(update)=>setStageCharacters(current=>{const currentAsset=current.find(item=>item.characterName===(typeof update==="function"?undefined:update?.characterName));const next=typeof update==="function"?update(currentAsset||{}):update;if(!next?.characterName||!next?.modelUrl)return current;return [...current.filter(item=>item.characterName!==next.characterName),next];});
   const [choreoLoading,setChoreoLoading]=useState(false);
   const [choreoError,setChoreoError]=useState("");
   const [choreoShot,setChoreoShot]=useState("two_shot");
@@ -1561,11 +1562,11 @@ function App() {
               </div>}
               {continuityScanHistory.length>0&&<div className="visual-method"><span>PROJECT SCAN HISTORY</span>{continuityScanHistory.slice(0,10).map(scan=><p key={scan.scan_id}>{new Date(scan.created_at*1000).toLocaleString()} · {scan.flagged_comparisons} flags · {scan.overall_status.replaceAll("_"," ")}</p>)}</div>}
             </div>
-          </section> : active === "3D Character Lab" ? <CharacterReconstructionStudio apiBase={apiBase} onStageAsset={setStageCharacter} /> : active === "3D Stage" ? <section className="stage3d-workspace">
+          </section> : active === "3D Character Lab" ? <CharacterReconstructionStudio apiBase={apiBase} onStageAsset={publishStageAsset} /> : active === "3D Stage" ? <section className="stage3d-workspace">
             <div className="story-intro"><div><div className="eyebrow">06 / VIRTUAL PRODUCTION</div><h2>Direct the scene in 3D.</h2><p>Preview choreography on a navigable virtual stage. Use the generated actor tracks as the starting point for blocking, framing and performance review.</p></div><div className="story-orb"><Box size={32}/></div></div>
             <div className="stage3d-toolbar"><div><span className="editor-live-dot"/><b>{choreoResult ? "Choreography connected" : "Preview environment"}</b><small>{choreoResult ? (choreoResult.actors||[]).length+" actors · "+(choreoResult.duration_seconds||0)+" sec" : "Sample actors · load a rigged character from Character Lab"}</small></div><button className="outline-button" type="button" onClick={()=>setActive("Scene planner")}>Open scene planner <ArrowUpRight size={13}/></button></div>
-            <Stage3D choreography={choreoResult} characterAsset={stageCharacter} facialAnimation={audioAlignedAnimation} />
-            <div className="stage3d-notes"><div><b>What this stage does</b><p>Renders a real 3D preview with orbit controls, actor markers, stage grid, lighting and camera framing. When choreography is available, actor positions follow its keyframes as you scrub.</p></div><div><b>Next production upgrade</b><p>Replace procedural actor stand-ins with imported Hifield humanoid meshes and retargeted animation, then add live camera and lighting controls.</p></div></div>
+            <Stage3D choreography={choreoResult} characterAssets={stageCharacters} facialAnimation={audioAlignedAnimation} />
+            <div className="stage3d-notes"><div><b>What this stage does</b><p>Renders a real 3D preview with orbit controls, actor markers, stage grid, lighting and camera framing. When choreography is available, actor positions follow its keyframes as you scrub.</p></div><div><b>Next production upgrade</b><p>Multiple rigged actors can now share the stage; choose a director framing preset and preview their coordinated movement with synchronized playback controls.</p></div></div>
           </section> : active === "Scene planner" ? <section className="scene-workspace">
             <div className="story-intro"><div><div className="eyebrow">05 / SCENE INTELLIGENCE</div><h2>Turn the story into filmable scenes.</h2><p>Build a causal scene sequence with character movement, conflict, emotional turns and continuity — ready for shot design.</p></div><div className="story-orb"><Clapperboard size={32}/></div></div>
             <div className="scene-layout">
