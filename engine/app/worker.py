@@ -18,7 +18,7 @@ from .config import settings
 from .platform_services import DB, init_platform, record_usage_event
 from .video import submit_video_job, refresh_video_job, VideoProviderError
 from .video_adapters import submit_kling_omni_repair
-from .video_continuity import prepare_repair_references
+from .video_continuity import prepare_repair_references, merge_replacement_segment
 
 logging.basicConfig(
     level=os.getenv("HIFIELD_WORKER_LOG_LEVEL", "INFO"),
