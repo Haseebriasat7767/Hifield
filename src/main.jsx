@@ -254,7 +254,7 @@ function App() {
   const [renderLoading,setRenderLoading]=useState(false);
   const [renderError,setRenderError]=useState("");
   const [renderPoll,setRenderPoll]=useState(false);
-  const apiBase=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\\/$/,"");
+  const apiBase=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\/$/,"");
   useEffect(() => {
     if (!activeProjectId) { setContinuityFacts([]); return; }
     let cancelled = false;
