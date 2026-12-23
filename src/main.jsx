@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import Stage3D from "./Stage3D.jsx";
+import ProductionControlCenter from "./ProductionControlCenter.jsx";
 import {
   Activity, ArrowUpRight, Bell, BookOpen, Box, Check, ChevronDown, Clapperboard, ImagePlus, Music, ScanSearch,
   Clock3, Command, Film, FolderOpen, Gauge, Headphones, HelpCircle, Layers3, Video,
@@ -36,7 +37,8 @@ const navGroups = [
     { name: "Clip editor", icon: Clapperboard },
     { name: "Film editor", icon: Film },
     { name: "Assets library", icon: FolderOpen }
-  ]}
+  ]},
+  { label: "STUDIO OPERATIONS", items: [{ name: "Production Control Center", icon: Gauge }] }
 ];
 
 function App() {
@@ -1712,6 +1714,7 @@ function App() {
             <div className="editor-preview"><div><div className="eyebrow">PROGRAM MONITOR</div><h3>Selected source preview</h3></div>{selectedTimelineClip?.kind==="video"?<video controls src={selectedTimelineClip.url}/>:selectedTimelineClip?.kind==="voice"?<audio controls src={selectedTimelineClip.url}/>:selectedTimelineClip?.kind==="image"?<div className="editor-still"><img src={selectedTimelineClip.url} alt={selectedTimelineClip.label}/></div>:<div className="story-placeholder compact"><p>Select a timeline clip to preview its source media.</p><span>NO CLIP SELECTED</span></div>}</div>
             <p className="story-note">The FFmpeg worker renders an MP4 from local Hifield assets. Embedded source-video audio is not mixed yet; timelines and render jobs use local browser storage and single-process server files in this development release.</p>
           </section>
+ : active === "Production Control Center" ? <ProductionControlCenter apiBase={apiBase} />
  : <section className="empty-workspace"><div className="empty-icon"><WandSparkles size={25}/></div><div className="eyebrow">COMING INTO FOCUS</div><h2>{active}</h2><p>This workspace is part of the Hifield production roadmap. Phase 1 establishes the studio foundation; this module will become active as the engine grows.</p><button className="outline-button" onClick={() => setActive("Overview")}>Back to overview <ArrowUpRight size={14}/></button></section>}
         </div>
         <footer className="footer"><span>HIFIELD / CREATIVE SYSTEM <i/> BUILD 001</span><span>A film begins with a feeling.</span></footer>
