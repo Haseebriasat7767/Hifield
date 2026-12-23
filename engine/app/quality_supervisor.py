@@ -14,6 +14,7 @@ from fractions import Fraction
 from pathlib import Path
 from PIL import Image, ImageStat, ImageFilter, ImageChops
 from .config import settings
+from .semantic_quality import review_semantic_quality
 
 MEDIA_ROOT = (Path(__file__).resolve().parent.parent / settings.media_dir).resolve()
 MAX_BYTES = 2 * 1024 * 1024 * 1024
@@ -307,7 +308,17 @@ def inspect_plan_quality(plan_id: str, jobs: list[dict]) -> dict:
     for row in jobs:
         shot = row.get("payload", {}).get("shot") or {}
         shot_id = shot.get("shot_id") or row["id"]
-        reports.append(inspect_shot(row["result"]["video_url"], shot_id))
+        report = inspect_shot(row["result"]["video_url"], shot_id)
+        if settings.quality_vision_enabled and len(reports) < settings.quality_vision_max_shots:
+            try:
+                report["semantic_review"] = review_semantic_quality(_resolve_video(row["result"]["video_url"]), shot)
+            except Exception as exc:
+                report["semantic_review"] = {"status": "unavailable", "reason": str(exc)[:300]}
+        else:
+            report["semantic_review"] = {"status": "disabled" if not settings.quality_vision_enabled else "skipped_limit",
+                "reason": "Vision-model review is disabled." if not settings.quality_vision_enabled else
+                          f"Per-review limit reached ({settings.quality_vision_max_shots} shots)."}
+        reports.append(report)
     for previous, current in zip(reports, reports[1:]):
         a = sum(x["mean_luminance"] for x in previous["samples"]) / len(previous["samples"])
         b = sum(x["mean_luminance"] for x in current["samples"]) / len(current["samples"])
@@ -343,14 +354,22 @@ def inspect_plan_quality(plan_id: str, jobs: list[dict]) -> dict:
             current["quality_score"] = max(0, current["quality_score"]-8)
     critical = sum(1 for report in reports for finding in report["findings"] if finding["severity"] == "critical")
     warnings = sum(1 for report in reports for finding in report["findings"] if finding["severity"] == "warning")
+    semantic_warnings = sum(1 for report in reports
+        for finding in (report.get("semantic_review") or {}).get("findings", [])
+        if finding.get("severity") == "warning")
+    semantic_completed = sum(1 for report in reports
+        if (report.get("semantic_review") or {}).get("status") == "completed")
     average_score = round(sum(x["quality_score"] for x in reports)/len(reports))
     return {"review_id": uuid.uuid4().hex, "plan_id": plan_id, "shots_reviewed": len(reports),
         "frames_analyzed": sum(x["samples_analyzed"] for x in reports),
         "average_quality_score": average_score, "critical_findings": critical, "warnings": warnings,
+        "semantic_reviews_completed": semantic_completed, "semantic_warnings": semantic_warnings,
+        "semantic_review_enabled": settings.quality_vision_enabled,
         "shots": reports, "source_manifest": _source_manifest(jobs),
         "status": "blocked" if critical else "awaiting_human_approval",
         "limitations": ["Temporal analysis samples at up to 1 frame per second, capped at 240 frames per shot; shorter defects can still be missed.",
             "Noise, blur, flicker and image-difference thresholds are heuristic and may flag intentional grain, motion, lighting changes or cuts.",
             "Composition reports describe edge distribution and visual balance proxies; they do not identify subjects or understand narrative intent.",
-            "Frame differences do not distinguish camera movement from actor movement or an edit. No optical-flow stabilization or semantic scene understanding is claimed.",
+            "Frame differences do not distinguish camera movement from actor movement or an edit. Optical flow is diagnostic only and does not stabilize footage.",
+            "Optional vision-model semantic findings are probabilistic, can miss or misinterpret artifacts, are not blocking and require human verification. Only a bounded number of shots are reviewed per run.",
             "Quality scores are technical screening indicators, not an objective measure of cinematic quality. Human review remains required."]}
