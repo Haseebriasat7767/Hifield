@@ -13,7 +13,7 @@ class ScriptFilmVerificationTests(unittest.TestCase):
         self.scenes=[{"scene_id":"scene1","description":"Maya discovers a letter in the locked room.",
             "required_actions":["opens the locked door","finds the letter"],
             "required_characters":["Maya"],"character_intentions":{"Maya":"She is afraid but determined."},
-            "expected_dialogue":[{"character":"Maya","text":"I finally found it."}]}]
+            "shot_requirements":[{"shot_id":"s1","expected_dialogue":[{"character":"Maya","text":"I finally found it."}]}]}]
     def analyzer(self, shot, scene, frames):
         if shot["shot_id"]=="s1":
             return {"action_status":"partial","action_evidence":"Door opens; letter not visible.",
