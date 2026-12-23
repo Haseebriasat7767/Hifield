@@ -120,28 +120,42 @@ def _visual_compare(shot: dict, scene: dict, frame_urls: list[str]) -> dict:
     }
 
 
-def _dialogue_check(expected_lines: list[dict], transcript: dict | None, error: str | None) -> dict:
+def _dialogue_check(expected_lines: list[dict], transcripts: list[dict | None] | dict | None, error: str | None) -> dict:
     if not expected_lines:
         return {"status": "not_specified", "expected_lines": [], "transcript": None, "comparisons": []}
-    if transcript is None:
-        return {"status": "unverified", "expected_lines": expected_lines, "transcript": None,
-                "comparisons": [], "note": (error or "Audio transcription unavailable")[:500]}
-    actual = str(transcript.get("text", "")).strip()
+    if transcripts is None:
+        transcripts = [None] * len(expected_lines)
+    elif isinstance(transcripts, dict):
+        transcripts = [transcripts] * len(expected_lines)
     comparisons = []
-    for line in expected_lines:
+    transcript_texts = []
+    for index, line in enumerate(expected_lines):
+        transcript = transcripts[index] if index < len(transcripts) else None
         expected = str(line.get("text", "")).strip()
+        if transcript is None:
+            comparisons.append({
+                "character": str(line.get("character", ""))[:120],
+                "expected": expected[:1000], "transcribed": "",
+                "similarity": None, "status": "unverified",
+            })
+            continue
+        actual = str(transcript.get("text", "")).strip()
+        if actual:
+            transcript_texts.append(actual)
         similarity = _dialogue_similarity(expected, actual)
         status = "match" if similarity >= 0.82 else "partial" if similarity >= 0.55 else "mismatch"
         comparisons.append({
             "character": str(line.get("character", ""))[:120],
             "expected": expected[:1000], "transcribed": actual[:1500],
             "similarity": similarity, "status": status,
+            "language": transcript.get("language"),
         })
     statuses = [x["status"] for x in comparisons]
-    overall = "mismatch" if "mismatch" in statuses else "partial" if "partial" in statuses else "match"
-    return {"status": overall, "expected_lines": expected_lines, "transcript": actual[:2000],
-            "language": transcript.get("language"), "comparisons": comparisons,
-            "note": "Transcript similarity is advisory. ASR may omit words, mishear names, or merge speakers; speaker attribution is not verified."}
+    overall = "mismatch" if "mismatch" in statuses else "partial" if "partial" in statuses else "unverified" if "unverified" in statuses else "match"
+    return {"status": overall, "expected_lines": expected_lines,
+            "transcript": " / ".join(transcript_texts)[:2000] if transcript_texts else None,
+            "comparisons": comparisons,
+            "note": "Transcript similarity is advisory. ASR may omit words or mishear names; speaker attribution is not verified. " + str(error or "")[:300]}
 
 
 def build_script_verification_report(
@@ -152,6 +166,7 @@ def build_script_verification_report(
     dialogue_assets: list[dict] | None = None,
     visual_analyzer: Callable | None = None,
     transcriber: Callable | None = None,
+    asset_transcriber: Callable | None = None,
     include_audio_transcription: bool = True,
 ) -> dict:
     shots = director_report.get("shot_sequence") or []
@@ -172,6 +187,7 @@ def build_script_verification_report(
         scene_shot_counts[key] = scene_shot_counts.get(key, 0) + 1
     analyzer = visual_analyzer or _visual_compare
     audio_reader = transcriber or _transcribe_video_audio
+    asset_reader = asset_transcriber or transcribe_word_timestamps
     results, findings, replacements = [], [], []
     timeline_cursor = 0.0
     for shot in shots:
@@ -196,7 +212,7 @@ def build_script_verification_report(
             except (TypeError, ValueError):
                 continue
             if duration and start < shot_end and start + duration > shot_start and item.get("text"):
-                expected_dialogue.append({"character": item.get("character", ""), "text": item["text"]})
+                expected_dialogue.append({"character": item.get("character", ""), "text": item["text"], "audio_url": item.get("url")})
         for line in effective_scene.get("expected_dialogue", [])[:20]:
             if isinstance(line, dict) and line.get("text"):
                 expected_dialogue.append({"character": line.get("character", ""), "text": line["text"]})
@@ -207,13 +223,26 @@ def build_script_verification_report(
                              "action_status": "uncertain", "character_checks": [],
                              "intention_alignment": "uncertain", "story_deviation": "uncertain",
                              "targeted_replacement": "", "confidence": 0}
-        transcript, transcript_error = None, None
+        transcripts, transcript_errors = [], []
+        video_transcript, video_transcript_error = None, None
         if expected_dialogue and include_audio_transcription:
-            try:
-                transcript = audio_reader(shot.get("video_url", ""))
-            except Exception as exc:
-                transcript_error = str(exc)[:500]
-        dialogue_result = _dialogue_check(expected_dialogue, transcript, transcript_error)
+            for line in expected_dialogue:
+                try:
+                    if line.get("audio_url"):
+                        transcripts.append(asset_reader(line["audio_url"]))
+                    else:
+                        if video_transcript is None and video_transcript_error is None:
+                            video_transcript = audio_reader(shot.get("video_url", ""))
+                        transcripts.append(video_transcript)
+                except Exception as exc:
+                    transcripts.append(None)
+                    transcript_errors.append(str(exc)[:300])
+                    if not line.get("audio_url"):
+                        video_transcript_error = str(exc)[:500]
+        else:
+            transcripts = None
+        dialogue_result = _dialogue_check(expected_dialogue, transcripts,
+            "; ".join(transcript_errors) if transcript_errors else video_transcript_error)
         action_status = visual_result.get("action_status", "uncertain")
         if action_status in {"partial", "not_evident"}:
             findings.append({"code": "required_action_gap", "severity": "warning" if action_status == "partial" else "review",
