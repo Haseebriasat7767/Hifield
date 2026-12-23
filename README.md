@@ -714,3 +714,20 @@ Limitations: Multi-view fusion quality depends on consistent images of the same 
 - Added synchronized play/pause/reset playback and a director camera selector: auto-frame, wide master, two-shot, medium, close-up and over-the-shoulder. Camera target and distance respond to actor stage positions as the scene is scrubbed; the camera marker follows the virtual camera.
 - Per-actor diagnostics show GLB loading/failure, skeleton bone count and morph-target count. A failed asset does not remove its stand-in.
 - Limitations: camera presets are framing templates rather than editable camera keyframe tracks, lens choreography, focus pulling or collision-aware camera planning. Retargeting remains name/Euler-based without IK, rest-pose solving or foot locking. Facial animation requires matching morph targets. Actual multi-asset browser playback and provider-generated character combinations need validation in a configured browser session.
+
+
+## Professional Character Interaction & Motion Engine
+
+- New solver: `engine/app/interaction_engine.py`. It accepts an existing `hifield_multi_character_choreography_v1` track and produces a separate `hifield_interaction_solve_v1` report; the source choreography is never overwritten.
+- Collision-aware stage blocking: synchronized actor tracks are checked against a configurable minimum stage-footprint separation. A deterministic symmetric correction pushes actors apart, with unresolved boundary cases reported as warnings.
+- Hand-to-prop / hand-to-point contact: supports `hand_contact` events for left or right hands. An analytic two-bone arm solver estimates shoulder, elbow and wrist world-space targets and reports reach residuals for unreachable targets.
+- Foot planting: `foot_lock` events preserve a stage-space foot anchor over a time interval by adjusting the actor root track. This is a simplified constraint, not a terrain-aware gait solver.
+- Static props: up to 40 named props can be placed as contact targets. Up to 100 events and 5,000 source/output keyframes are accepted per solve.
+- API: `POST /api/v1/projects/{project_id}/interaction/solve`. The body contains `choreography`, optional `props`, optional `events`, and `minimum_actor_separation`. The JSON report is saved under `/media/interaction_solves/{project_id}/`.
+- The 3D Stage now has an Interaction Workbench with a sample briefcase handoff, editable JSON for props/events, collision separation control, solve diagnostics and a download link. Solved actor positions drive the Stage preview; elbow, wrist and planted-foot targets appear as markers.
+- Event examples:
+  - `{"type":"hand_contact","actor":"Character A","hand":"right","start_seconds":0.5,"end_seconds":2.5,"prop_id":"briefcase"}`
+  - `{"type":"foot_lock","actor":"Character B","foot":"left","start_seconds":0,"end_seconds":1.5}`
+- Tests: `engine/tests/test_interaction_engine.py` covers two-bone reach, unreachable targets, collision correction, prop contact, foot locking, validation and keyframe limits.
+
+Limitations: actor avoidance is a 2D stage-footprint approximation, not full-body collision detection or physics. Hand targets are calculated in world space but are not yet converted to provider-specific bone rotations or applied as mesh deformation in the live Stage. Foot locks do not solve ankle orientation, balance or uneven terrain. Props do not have grasp/release dynamics. Human review is required before production use.
