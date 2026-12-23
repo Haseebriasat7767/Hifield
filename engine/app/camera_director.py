@@ -154,7 +154,7 @@ def build_camera_path(
             "lens_start_mm_equivalent": round(36 / (2 * math.tan(math.radians(start_fov / 2))), 1),
             "lens_end_mm_equivalent": round(36 / (2 * math.tan(math.radians(end_fov / 2))), 1),
             "movement_description": movement.replace("_", " ").title(),
-            "subject_center": [round(cx, 4), round(cy + 1.15, 4), round(cz, 4)],
+            "subject_center": [round(start_center[0], 4), round(start_center[1], 4), round(start_center[2], 4)],
         },
         "limitations": [
             "This is a deterministic virtual camera blocking path based on initial actor positions, not an AI cinematographer's semantic shot decision.",
