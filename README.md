@@ -884,3 +884,18 @@ This is a preview adapter, not full facial/body retargeting. It does not yet map
 - Optional automatic safe framing iteratively widens the camera path and records the number of adjustments; the API returns safety warnings with the saved camera path.
 - The Stage workbench exposes the safe-framing option and displays camera safety warning counts and details.
 - Limitations: safe framing uses actor position/height proxies, not actual mesh bounds; obstruction tests require manually supplied proxies and do not ray-trace the scene graph; no lens distortion, depth-of-field, focus pulling, camera rig collision or semantic shot selection is implemented. Human review remains required.
+
+
+## Phase 11 — Integrated Film Production Pipeline
+- The existing orchestration and autonomous worker pipeline is complemented by a consolidated plan-level release dashboard: `GET /api/v1/platform/pipeline/plans/{plan_id}/release-readiness`.
+- The endpoint combines shot-job completion, saved dialogue/music/SFX assets, identity references, continuity approval, technical quality approval, director approval and film-wide audio-visual synchronization approval.
+- It reports ordered production stages, missing shots, failed shots, blockers, advisory warnings and a recommended next action. The Production Console exposes the report through **Run integrated release checklist**.
+- Rendering remains a separate explicit action after release gates are current. The existing assembly endpoint still produces the EDL and can queue the FFmpeg render; the dashboard does not silently generate media, approve reviews or start billable jobs.
+- Existing production worker execution, saved audio assets, EDL assembly and render status endpoints remain the execution path. Provider credentials, FFmpeg and a running worker are still required for actual production.
+
+## Phase 12 — Unified Film Intelligence & Release QA
+- Added `engine/app/release_readiness.py` to consolidate mandatory and advisory review states in the `hifield_release_readiness_v1` report.
+- Mandatory export gates: completed shots, canonical identity references, current continuity approval, current technical quality approval, current director approval and current audio-visual synchronization approval.
+- Stale mandatory approvals are treated as blockers. Semantic film understanding, film-level story intelligence and script-to-film verification are included as advisory review states; they never silently replace mandatory technical or human approvals.
+- The evaluator is deterministic, non-destructive and covered by unit tests for clean release, stale approvals, missing approvals, incomplete shots, advisory-only warnings and missing identity references.
+- A ready report is a release checklist result, not a guarantee of artistic quality, render success, legal clearance or distribution compliance. Human review remains mandatory.
