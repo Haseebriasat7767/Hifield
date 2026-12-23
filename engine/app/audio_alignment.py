@@ -70,8 +70,8 @@ def _viseme_for_word(word: str) -> str:
     return "open"
 
 def build_audio_aligned_animation(project_id: str, character_name: str, audio_url: str,
-                                  fps: int=24, emotion: str="neutral", delivery: str="natural") -> dict[str,Any]:
-    aligned=transcribe_word_timestamps(audio_url)
+                                  fps: int=24, emotion: str="neutral", delivery: str="natural", aligned_data: dict[str,Any] | None=None) -> dict[str,Any]:
+    aligned=aligned_data or transcribe_word_timestamps(audio_url)
     words=aligned["words"]
     duration=max(aligned["duration_seconds"],0.1)
     if delivery not in {"whisper","natural","restrained","projected","shout","singing","urgent"}:
