@@ -75,9 +75,9 @@ def build_reconstruction_brief(
         "style": style,
         "status": "brief_ready_not_reconstructed",
         "generation": {
-            "mode": "provider_neutral_reference_guided",
-            "geometry_backend": "not_configured",
-            "requires_neural_3d_adapter": True,
+            "mode": "provider_backed_reference_guided",
+            "geometry_backend": "meshy_api_v2",
+            "requires_neural_3d_adapter": False,
             "requires_human_review": True,
         },
         "references": normalized,
