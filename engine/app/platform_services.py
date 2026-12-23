@@ -170,11 +170,12 @@ class DialogueCorrectionApproval(BaseModel):
     acknowledge_unsynced: bool = False
 
 class ActingPerformanceRequest(BaseModel):
-    emotion: Literal["neutral", "happy", "sad", "angry", "fearful", "surprised"] | None = None
+    emotion: Literal["neutral", "happy", "sad", "angry", "fearful", "surprised", "disgusted", "contempt"] | None = None
     delivery: Literal["whisper", "natural", "restrained", "projected", "shout", "singing", "urgent"] | None = None
     fps: Literal[12, 24, 30] = 24
     performance_style: Literal["conversational", "confident", "restrained", "emphatic", "storytelling"] | None = None
     acting_intensity: float | None = Field(default=None, ge=0.25, le=1.5)
+    emotion_beats: list[dict] = Field(default_factory=list, max_length=40)
 
 
 
@@ -1542,6 +1543,7 @@ def create_plan_dialogue_acting(plan_id: str, candidate_id: str, data: ActingPer
             delivery=data.delivery or asset.get("delivery") or "natural",
             fps=data.fps, performance_style=data.performance_style,
             acting_intensity=data.acting_intensity,
+            emotion_beats=data.emotion_beats,
         )
     except (AudioAlignmentError, PerformanceDirectorError, FileNotFoundError, ValueError) as exc:
         raise HTTPException(422, str(exc)[:800]) from exc
@@ -1558,6 +1560,8 @@ def create_plan_dialogue_acting(plan_id: str, candidate_id: str, data: ActingPer
             "aligned_word_count": len(acting["aligned_words"]),
             "phoneme_count": acting.get("phoneme_timeline", {}).get("phoneme_count", 0),
             "phoneme_method": acting.get("phoneme_timeline", {}).get("method", "unavailable"),
+            "emotion_beats": len(acting.get("facial_performance", {}).get("beats", [])),
+            "facial_performance_id": acting.get("facial_performance", {}).get("performance_id"),
             "facial_channels": len(acting["channel_groups"]["facial"]),
             "body_gaze_channels": len(acting["channel_groups"]["body_and_gaze"]),
             "vocal_features": acting["vocal_features"], "performance_style": acting["performance_style"],
