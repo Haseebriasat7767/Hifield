@@ -96,7 +96,7 @@ class CameraDirectorTests(unittest.TestCase):
     def test_camera_safety_reports_actor_frame_and_obstruction(self):
         data = choreography()
         path = build_camera_path(data, movement="tracking")
-        report = evaluate_camera_safety(data, path, obstacles=[{"id": "pillar", "position": path["keyframes"][0]["target"], "radius": 0.5}])
+        camera = path["keyframes"][0]["position"]\n        target = path["keyframes"][0]["target"]\n        midpoint = [(camera[i] + target[i]) / 2 for i in range(3)]\n        report = evaluate_camera_safety(data, path, obstacles=[{"id": "pillar", "position": midpoint, "radius": 0.5}])
         self.assertEqual(report["format"], "hifield_camera_safety_v1")
         self.assertEqual(report["sample_count"], 3)
         self.assertGreaterEqual(report["summary"]["obstruction_count"], 1)
