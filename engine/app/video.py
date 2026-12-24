@@ -75,7 +75,7 @@ def _download_video(output_url: str, local_id: str) -> str:
     except (urllib.error.URLError, TimeoutError) as exc:
         raise VideoProviderError(f"Could not download generated video: {exc}") from exc
 
-def submit_video_job(data: dict) -> dict:
+def submit_video_job(data: dict, owner_id: str) -> dict:
     if not settings.video_api_key:
         raise EngineConfigurationError("Video generation is not configured. Set HIFIELD_VIDEO_API_KEY and HIFIELD_VIDEO_MODEL in engine/.env.")
     try:
@@ -100,6 +100,7 @@ def submit_video_job(data: dict) -> dict:
             record["provider_base_url"] = base
             record["request"] = request_data
             record["route_attempts"] = index + 1
+            record["owner_id"] = owner_id
             output_url = record.pop("provider_output_url", None)
             if record["status"] == "succeeded" and output_url:
                 record["video_url"] = _download_video(output_url, local_id)
@@ -113,12 +114,14 @@ def submit_video_job(data: dict) -> dict:
             last_error = exc
     raise last_error or VideoProviderError("No video provider route could complete the request.")
 
-def refresh_video_job(job_id: str) -> dict:
+def refresh_video_job(job_id: str, user_id: str) -> dict:
     safe_id = _safe_job_id(job_id)
     path = _jobs_dir() / f"{safe_id}.json"
     if not path.exists():
         raise FileNotFoundError(job_id)
     record = json.loads(path.read_text(encoding="utf-8"))
+    if not user_id or record.get("owner_id") != user_id:
+        raise FileNotFoundError(job_id)
     if record.get("status") not in ("succeeded", "failed", "canceled"):
         status_url = record.get("status_url")
         provider_base = record.get("provider_base_url") or settings.video_api_base
@@ -135,3 +138,16 @@ def refresh_video_job(job_id: str) -> dict:
         record = updated
         path.write_text(json.dumps(record, indent=2), encoding="utf-8")
     return {k: v for k, v in record.items() if k not in ("request", "status_url", "provider_job_id", "provider_base_url")}
+
+
+def video_job_owned_by(job_id: str, user_id: str) -> bool:
+    """Fail closed for missing, legacy, or differently owned video jobs."""
+    try:
+        safe_id = _safe_job_id(job_id)
+        record_path = _jobs_dir() / f"{safe_id}.json"
+        if not record_path.is_file():
+            return False
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        return bool(user_id and record.get("owner_id") == user_id)
+    except (OSError, ValueError, json.JSONDecodeError):
+        return False
