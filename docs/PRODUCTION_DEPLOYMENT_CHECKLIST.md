@@ -28,11 +28,11 @@ This checklist is an operational gate, not a declaration that production deploym
 - [ ] Use per-object ownership metadata, encryption at rest, short-lived signed downloads and lifecycle retention.
 - [ ] Keep object storage private; the upload-intent endpoint issues 10-minute account-prefixed PUT URLs with a signed 1–50 MiB size, allowlisted MIME type, restricted filename and AES-256 server-side encryption request.
 - [ ] Enforce bucket policy to require private access and encryption; verify the deployed bucket policy matches the upload contract.
-- [ ] Integrate malware scanning and file-signature validation for `pending_scan` assets; only transition assets to usable state after a clean scan, and quarantine/delete rejected objects.
-- [ ] Enable malware/content scanning and actual file-signature validation for user uploads before processing or provider submission.
+- [x] Implement a fail-closed scanner adapter: only a clean verdict with parser validation and SHA-256 evidence activates an asset; infected objects are quarantined. Configure and independently validate the actual scanner service before production.
+- [x] Enforce upload MIME/size/encryption and file-signature checks; uploads remain unavailable until the configured malware/parser scanner approves them.
 - [ ] Deploy a durable distributed queue with authenticated worker identities, leases and retry/dead-letter handling.
 - [ ] Configure automated encrypted backups and perform a documented restore drill.
-- [ ] Define account export, deletion, retention and legal/privacy workflows.
+- [x] Implement worker-driven storage retention: pending uploads 24h, rejected 7d, pending scan 14d, quarantined 30d; active assets are preserved. [ ] Define account export, deletion and legal/privacy workflows.
 
 ## Authentication and assurance
 
@@ -41,7 +41,7 @@ This checklist is an operational gate, not a declaration that production deploym
 - [ ] Add MFA, verified email, secure account recovery and per-device metadata.
 - [x] Expose tenant-scoped user-facing security audit history; centralized immutable forwarding and alerting remain separate requirements.
 - [ ] Implement verified email, MFA and secure account recovery before broad public access.
-- [ ] Complete endpoint-by-endpoint tenant authorization review and automated account-A/account-B denial tests.
+- [ ] Complete endpoint-by-endpoint tenant authorization review and automated account-A/account-B denial tests (partial regression coverage exists for projects, visual/analysis routes, provider jobs, Meshy tasks, billing, research, renders and uploads).
 - [ ] Forward append-only local security audit events to a centralized immutable/tamper-evident log sink; add security alerting, incident response and on-call ownership.
 - [ ] Run dependency, secret, container and infrastructure scanning.
 - [ ] Obtain an independent penetration test and remediate all high/critical findings.
@@ -54,3 +54,13 @@ This checklist is an operational gate, not a declaration that production deploym
 - [ ] Approve launch through a named security/release owner.
 
 **Current state:** pre-production. Public multi-tenant launch remains disabled until every applicable item is evidenced complete.
+
+
+### Storage scanner configuration
+
+- [ ] Set `HIFIELD_MALWARE_SCAN_URL` to the trusted HTTPS scanning service.
+- [ ] Set `HIFIELD_MALWARE_SCAN_TOKEN` in managed secrets; never commit it.
+- [ ] Confirm scanner service can access private objects and returns `verdict`, `format_valid`, `parser`, and `scanned_sha256`.
+- [ ] Run clean, infected, malformed-file, timeout, unavailable-service and oversized-object acceptance tests in staging.
+- [ ] Keep scanner egress, object read permissions and audit logs restricted.
+- [x] Worker loop invokes scan and retention maintenance at the configured interval (`HIFIELD_STORAGE_MAINTENANCE_INTERVAL`, default 900 seconds).
