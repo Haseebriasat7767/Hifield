@@ -389,11 +389,17 @@ class PlatformFoundationTests(unittest.TestCase):
                         "INSERT INTO storage_assets(id,user_id,object_key,filename,content_type,size_bytes,status,created_at,uploaded_at) "
                         "VALUES(?,?,?,?,?,?,?,?,?)",
                         [("stale-scan", "tenant-a", "users/a/stale.png", "stale.png", "image/png", 10, "pending_scan", now-15*86400, now-15*86400),
-                         ("old-quarantine", "tenant-a", "users/a/bad.png", "bad.png", "image/png", 10, "quarantined", now-31*86400, now-31*86400)],
+                         ("old-quarantine", "tenant-a", "users/a/bad.png", "bad.png", "image/png", 10, "quarantined", now-31*86400, now-31*86400),
+                         ("stale-delete", "tenant-a", "users/a/retry.png", "retry.png", "image/png", 10, "deleting", now-20*86400, now-2*3600)],
+                    )
+                    conn.execute(
+                        "UPDATE storage_assets SET cleanup_previous_status='pending_scan' WHERE id='stale-delete'"
                     )
                 result = platform_services.cleanup_abandoned_storage_assets({"id": "tenant-a"}, now)
-                self.assertEqual(result["deleted_count"], 2)
-                self.assertEqual(set(deleted_objects), {"users/a/stale.png", "users/a/bad.png"})
+                self.assertEqual(result["deleted_count"], 3)
+                self.assertEqual(set(deleted_objects), {
+                    "users/a/stale.png", "users/a/bad.png", "users/a/retry.png"
+                })
 
     def test_upload_intent_route_is_bound_to_upload_intent_handler(self):
         route = next(
