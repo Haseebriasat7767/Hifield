@@ -24,6 +24,26 @@ class ProductionPreflightTests(unittest.TestCase):
         self.assertFalse(report["launch_allowed"])
         self.assertTrue(report["limitations"])
 
+    def test_supabase_auth_requires_project_url_and_backend_secret(self):
+        valid = dict(self.env, HIFIELD_AUTH_BACKEND="supabase",
+                     SUPABASE_URL="https://project-ref.supabase.co",
+                     SUPABASE_SERVICE_ROLE_KEY="server-only-secret")
+        report = evaluate_environment(valid)
+        self.assertNotIn("supabase_auth_credentials", [
+            item["name"] for item in report["checks"] if item["status"] == "blocked"
+        ])
+        invalid = dict(valid, SUPABASE_SERVICE_ROLE_KEY="")
+        report = evaluate_environment(invalid)
+        self.assertIn("supabase_auth_credentials", [
+            item["name"] for item in report["checks"] if item["status"] == "blocked"
+        ])
+
+    def test_invalid_auth_backend_blocks(self):
+        report = evaluate_environment(dict(self.env, HIFIELD_AUTH_BACKEND="unknown"))
+        self.assertIn("auth_backend", [
+            item["name"] for item in report["checks"] if item["status"] == "blocked"
+        ])
+
     def test_missing_scanner_blocks(self):
         env = dict(self.env, HIFIELD_MALWARE_SCAN_URL="", HIFIELD_MALWARE_SCAN_TOKEN="")
         report = evaluate_environment(env)
