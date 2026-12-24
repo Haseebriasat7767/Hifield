@@ -18,7 +18,7 @@ The durable record workflows include:
 - Actor animation export packages.
 - Character reconstruction briefs, generation records and rigging task records.
 
-Canonical artifact replacement uses a transaction-backed RPC. Review and task state transitions use owner-scoped updates and preserve source manifests where the workflow depends on source freshness.
+Canonical artifact identity is composite across owner, plan, artifact type and record ID, so related records may safely reuse an ID in separate artifact types (for example, a dialogue candidate and its alignment). Canonical set replacement and dialogue-take approval use transaction-backed RPCs. Review and task state transitions use owner-scoped updates and preserve source manifests where the workflow depends on source freshness.
 
 ## Durable orchestrator queue
 
