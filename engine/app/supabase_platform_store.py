@@ -84,6 +84,64 @@ def queue_summary(user_id: str, *, client=None):
     return [{"kind": kind, "status": status, "count": count}
             for (kind, status), count in sorted(counts.items())]
 
+def list_jobs(user_id: str, kind: str, *, client=None):
+    return _rows(_client(client).table("hifield_platform_jobs").select(
+        "id,user_id,kind,payload,status,attempts,created_at,updated_at,lease_until,result,error"
+    ).eq("user_id", user_id).eq("kind", kind).order("created_at").execute())
+
+
+def update_job_result(job_id: str, user_id: str, result: dict, now: float, *, client=None) -> bool:
+    response = _client(client).table("hifield_platform_jobs").update({
+        "result": result, "updated_at": now,
+    }).eq("id", job_id).eq("user_id", user_id).eq("kind", "orchestrator_shot").select("id").execute()
+    return bool(_rows(response))
+
+
+def claim_orchestrator_job(now: float, lease_seconds: int = 900, *, client=None):
+    token = secrets.token_urlsafe(32)
+    response = _client(client).rpc("hifield_claim_orchestrator_job", {
+        "p_lease_token": token, "p_now": now, "p_lease_seconds": lease_seconds,
+    }).execute()
+    row = _one(response)
+    if not row:
+        return None
+    return {"id": row["id"], "user_id": row["user_id"], "kind": row["kind"],
+            "payload": row["payload"], "attempts": row["attempts"],
+            "lease_until": row["lease_until"], "lease_token": row["lease_token"]}
+
+
+def checkpoint_orchestrator_job(job_id: str, lease_token: str, now: float,
+                                payload: dict, lease_seconds: int = 900, *, client=None) -> bool:
+    response = _client(client).rpc("hifield_checkpoint_orchestrator_job", {
+        "p_job_id": job_id, "p_lease_token": lease_token, "p_now": now,
+        "p_payload": payload, "p_lease_seconds": lease_seconds,
+    }).execute()
+    data = getattr(response, "data", None)
+    return data is True or data == [True]
+
+
+def complete_orchestrator_job(job_id: str, lease_token: str, now: float,
+                              result: dict, *, client=None) -> bool:
+    response = _client(client).rpc("hifield_complete_orchestrator_job", {
+        "p_job_id": job_id, "p_lease_token": lease_token, "p_now": now,
+        "p_result": result,
+    }).execute()
+    data = getattr(response, "data", None)
+    return data is True or data == [True]
+
+
+def fail_orchestrator_job(job_id: str, lease_token: str, now: float,
+                          error: str, retry: bool, max_attempts: int = 3, *, client=None):
+    response = _client(client).rpc("hifield_fail_orchestrator_job", {
+        "p_job_id": job_id, "p_lease_token": lease_token, "p_now": now,
+        "p_error": error[:2000], "p_retry": bool(retry),
+        "p_max_attempts": int(max_attempts),
+    }).execute()
+    data = getattr(response, "data", None)
+    if isinstance(data, list):
+        data = data[0] if data else None
+    return data if data in {"queued", "failed"} else None
+
 
 def claim_job(now: float, lease_seconds: int = 300, *, client=None):
     token = secrets.token_urlsafe(32)
