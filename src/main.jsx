@@ -1848,7 +1848,7 @@ function ProjectCard({ project, onOpen }) {
   </article>;
 }
 
-const apiBaseForAuth = (import.meta.env.VITE_HIFIELD_API_URL || "http://localhost:8000").replace(/\\/$/, "");
+const apiBaseForAuth = (import.meta.env.VITE_HIFIELD_API_URL || "http://localhost:8000").replace(/\/$/, "");
 const nativeFetch = window.fetch.bind(window);
 let refreshInFlight = null;
 window.fetch = async (input, init = {}) => {
@@ -1856,7 +1856,7 @@ window.fetch = async (input, init = {}) => {
   let parsed;
   try { parsed = new URL(requestUrl, window.location.href); } catch { return nativeFetch(input, init); }
   const apiOrigin = new URL(apiBaseForAuth, window.location.href).origin;
-  if (parsed.origin !== apiOrigin || !parsed.pathname.startsWith("/api/v1/") || parsed.pathname.startsWith("/api/v1/platform/auth/")) return nativeFetch(input, init);
+  if (parsed.origin !== apiOrigin || !parsed.pathname.startsWith("/api/v1/") || /\/api\/v1\/platform\/auth\/(?:login|register|refresh|logout)$/.test(parsed.pathname)) return nativeFetch(input, init);
   const withToken = (token) => { const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined)); if (token) headers.set("Authorization", "Bearer " + token); return { ...init, headers }; };
   let response = await nativeFetch(input, withToken(localStorage.getItem("hifield-access-token")));
   if (response.status !== 401) return response;
