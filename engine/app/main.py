@@ -507,6 +507,14 @@ def upload_project_asset(
         raise HTTPException(status_code=415, detail="This file type is not supported for project assets.")
     if not settings.supabase_url or not settings.supabase_service_role_key:
         raise HTTPException(status_code=503, detail="Private Supabase Storage is not configured.")
+    scanner_url = os.getenv("HIFIELD_MALWARE_SCAN_URL", "").strip()
+    scanner_token = os.getenv("HIFIELD_MALWARE_SCAN_TOKEN", "").strip()
+    if not scanner_url or not scanner_token:
+        raise HTTPException(status_code=503, detail="Malware scanner is not configured; project uploads remain disabled.")
+    from urllib.parse import urlsplit
+    scanner_parsed = urlsplit(scanner_url)
+    if scanner_parsed.scheme != "https" or not scanner_parsed.hostname or scanner_parsed.username or scanner_parsed.password:
+        raise HTTPException(status_code=503, detail="Malware scanner must use a trusted HTTPS endpoint.")
     original_name = Path(file.filename or "asset").name
     suffix = Path(original_name).suffix.lower()
     if len(suffix) > 16 or any(ch not in ".abcdefghijklmnopqrstuvwxyz0123456789" for ch in suffix):
@@ -517,6 +525,11 @@ def upload_project_asset(
     object_filename = "assets/" + uuid.uuid4().hex + suffix
     total = 0
     try:
+        from .platform_services import upload_signature_matches
+        prefix = file.file.read(4096)
+        file.file.seek(0)
+        if not upload_signature_matches(content_type, prefix):
+            raise HTTPException(status_code=415, detail="Uploaded file signature does not match its declared media type.")
         with tempfile.NamedTemporaryFile(prefix="hifield-upload-", suffix=suffix, delete=False) as temp:
             temp_path = Path(temp.name)
             while True:
