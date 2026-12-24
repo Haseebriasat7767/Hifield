@@ -1,8 +1,10 @@
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from app.audio_generation import AudioGenerationError, generate_music, generate_sound_effect
+from app.audio_generation import AudioGenerationError, _save_audio, generate_music, generate_sound_effect
 
 
 class AudioGenerationValidationTests(unittest.TestCase):
@@ -15,6 +17,23 @@ class AudioGenerationValidationTests(unittest.TestCase):
         with patch.dict(os.environ, {"HIFIELD_ELEVENLABS_API_KEY": "test-key"}):
             with self.assertRaisesRegex(AudioGenerationError, "between 0.5 and 30"):
                 generate_sound_effect("A door slams in a hallway", 31, False, "user-1")
+
+    def test_generated_audio_is_stored_in_account_namespace(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(
+            os.environ, {"HIFIELD_MEDIA_DIR": folder}
+        ), patch("app.platform_services.record_usage_event"):
+            result = _save_audio(
+                b"ID3" + b"x" * 256, ".mp3", "test-provider", "test-model",
+                "test score", "tenant-a", "music_generation",
+            )
+            self.assertEqual(
+                result["url"].split("/")[:5],
+                ["", "media", "characters", "tenant-a", "audio"],
+            )
+            self.assertTrue(
+                (Path(folder) / "characters" / "tenant-a" / "audio" /
+                 (result["id"] + ".mp3")).is_file()
+            )
 
     def test_music_requires_provider_key(self):
         with patch.dict(os.environ, {"HIFIELD_STABILITY_API_KEY": ""}):
