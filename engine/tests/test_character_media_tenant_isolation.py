@@ -38,6 +38,14 @@ class CharacterMediaTenantIsolationTests(unittest.TestCase):
             "/media/characters/bob/images/frame.png", "alice"
         ))
 
+    def test_account_audio_assets_are_tenant_owned(self):
+        self.assertTrue(account_media_url_owned(
+            "/media/characters/alice/audio/voice.mp3", "alice"
+        ))
+        self.assertFalse(account_media_url_owned(
+            "/media/characters/bob/audio/voice.mp3", "alice"
+        ))
+
     def test_video_media_requires_owned_video_job(self):
         with patch("app.video.video_job_owned_by", return_value=False):
             self.assertFalse(account_media_url_owned("/media/videos/job123.mp4", "alice"))
