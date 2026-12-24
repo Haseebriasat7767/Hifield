@@ -137,6 +137,44 @@ class PlatformFoundationTests(unittest.TestCase):
                 with self.assertRaises(HTTPException):
                     platform_services.current_user("Bearer " + rotated["access_token"])
 
+    def test_security_audit_history_is_tenant_scoped_and_bounded(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "platform.sqlite3"
+            with patch.object(platform_services, "DB", database):
+                platform_services.init_platform()
+                with platform_services.db() as conn:
+                    conn.executemany(
+                        "INSERT INTO users(id,email,password_hash,created_at,role) VALUES(?,?,?,?,?)",
+                        [
+                            ("tenant-a", "a@example.test", "unused", 1, "user"),
+                            ("tenant-b", "b@example.test", "unused", 1, "user"),
+                        ],
+                    )
+                    conn.executemany(
+                        "INSERT INTO security_audit_events(id,actor_user_id,action,resource_type,resource_id,created_at,metadata_json) "
+                        "VALUES(?,?,?,?,?,?,?)",
+                        [
+                            ("a-1", "tenant-a", "session.created", "auth_session", "s1", 10, "{}"),
+                            ("a-2", "tenant-a", "session.revoked", "auth_session", "s2", 20, "{}"),
+                            ("b-1", "tenant-b", "session.created", "auth_session", "s3", 30, "{}"),
+                        ],
+                    )
+                page = platform_services.list_security_audit_events(
+                    limit=1, user={"id": "tenant-a"}
+                )
+                self.assertEqual([event["id"] for event in page["events"]], ["a-2"])
+                self.assertEqual(page["next_before"], 20)
+                older = platform_services.list_security_audit_events(
+                    limit=10, before=20, user={"id": "tenant-a"}
+                )
+                self.assertEqual([event["id"] for event in older["events"]], ["a-1"])
+                self.assertEqual(
+                    len(platform_services.list_security_audit_events(
+                        limit=1000, user={"id": "tenant-a"}
+                    )["events"]),
+                    2,
+                )
+
     def test_upload_asset_registry_is_account_scoped_and_waits_for_scan(self):
         with tempfile.TemporaryDirectory() as folder:
             database = Path(folder) / "platform.sqlite3"
