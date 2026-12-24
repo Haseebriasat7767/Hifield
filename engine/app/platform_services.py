@@ -253,6 +253,47 @@ def account_media_reference_allowed(url: str, user_id: str) -> bool:
                for part in parts[3:])
 
 
+
+def account_media_url_owned(url: str, user_id: str) -> bool:
+    """Prove a local media URL belongs to the requesting account before reuse."""
+    value = str(url or "")
+    try:
+        parsed = urlsplit(value)
+    except ValueError:
+        return False
+    if (parsed.scheme or parsed.netloc or parsed.query or parsed.fragment or
+        "%" in parsed.path or "\\" in parsed.path or not parsed.path.startswith("/media/")):
+        return False
+    parts = parsed.path.split("/")
+    if len(parts) < 4 or parts[0] != "" or parts[1] != "media" or any(
+        not part or part in {".", ".."} or not all(ch.isalnum() or ch in "-_." for ch in part)
+        for part in parts[2:]
+    ):
+        return False
+    namespace = parts[2]
+    if namespace == "characters":
+        return account_media_reference_allowed(value, user_id)
+    if namespace == "videos" and len(parts) == 4 and parts[3].endswith(".mp4"):
+        from .video import video_job_owned_by
+        return bool(video_job_owned_by(parts[3][:-4], user_id))
+    if namespace == "renders" and len(parts) == 4 and parts[3].endswith(".mp4"):
+        from .render_queue import get_job
+        try:
+            get_job(parts[3][:-4], user_id)
+            return True
+        except FileNotFoundError:
+            return False
+    project_namespaces = {
+        "facial_animations", "performance_director", "action_blocking",
+        "choreography", "interaction_solves", "camera_paths",
+        "rig_manifests", "character_meshes",
+    }
+    if namespace in project_namespaces and len(parts) >= 5:
+        from .projects import project_owned_by
+        return bool(project_owned_by(parts[3], user_id))
+    return False
+
+
 def approved_character_reference_url(url: str) -> bool:
     """Allow remote provider references only on explicitly configured HTTPS hosts."""
     try:
@@ -625,14 +666,14 @@ def assemble_pipeline(data:PipelineBuildRequest,user=Depends(current_user)):
     clips=[];cursor=0.0
     for i,shot in enumerate(data.shots):
         url=shot.get("video_url") or shot.get("url")
-        if not isinstance(url,str) or not url.startswith("/media/"):raise HTTPException(422,f"Shot {i+1} needs a local /media/ video_url.")
+        if not isinstance(url,str) or not account_media_url_owned(url,user["id"]):raise HTTPException(404,f"Shot {i+1} media is not available to this account.")
         duration=max(.1,min(float(shot.get("duration_seconds",shot.get("duration",5))),1800))
         clips.append({"id":str(shot.get("shot_id",f"shot-{i+1}")),"order":i,"label":str(shot.get("label",f"Shot {i+1}")),"kind":"video","url":url,"track":"V1","start":cursor,"duration":duration,"trimIn":0,"trimOut":0,"volume":0,"subtitle":str(shot.get("subtitle","")),"transition":shot.get("transition","cut")})
         cursor+=duration
     for assets in (data.voice_assets,data.music_assets):
         for asset in assets:
             url=asset.get("url")
-            if not isinstance(url,str) or not url.startswith("/media/"):raise HTTPException(422,"Audio assets must use local /media/ URLs.")
+            if not isinstance(url,str) or not account_media_url_owned(url,user["id"]):raise HTTPException(404,"Audio media is not available to this account.")
             clips.append({"id":str(asset.get("id",uuid.uuid4().hex)),"order":len(clips),"label":str(asset.get("label","Audio")),"kind":"voice","url":url,"track":"A1","start":max(0,float(asset.get("start",0))),"duration":max(.1,min(float(asset.get("duration",cursor)),3600)),"trimIn":0,"trimOut":0,"volume":float(asset.get("volume",100)),"fadeIn":float(asset.get("fade_in",0)),"fadeOut":float(asset.get("fade_out",0))})
     return {"format":"HIFIELD_EDL_V1","title":data.title,"width":data.width,"height":data.height,"fps":data.fps,"clips":clips,"duration_seconds":cursor,"tracks":{"video":1,"audio":len(data.voice_assets)+len(data.music_assets)},"render_endpoint":"/api/v1/render","sync":"voice/music time-aligned on A1 and mixed by FFmpeg renderer"}
 
@@ -748,8 +789,8 @@ def save_plan_identity_references(plan_id: str, data: PlanIdentityReferenceBatch
         raise HTTPException(404, "Production plan not found for this account.")
     profiles = []
     for item in data.references:
-        if not item.reference_image_url.startswith("/media/"):
-            raise HTTPException(422, "Identity reference images must be local /media/ assets.")
+        if not account_media_url_owned(item.reference_image_url, user["id"]):
+            raise HTTPException(404, "Identity reference image is not available to this account.")
         profiles.append({"profile_id": uuid.uuid4().hex, "entity_type": item.entity_type,
             "name": item.name, "reference_image_url": item.reference_image_url,
             "description": item.description, "visual_attributes": item.visual_attributes, "status": "active"})
@@ -1073,8 +1114,8 @@ def approve_plan_repair_task(plan_id: str, task_id: str, data: RepairApproval, u
         if result.get("video_url") != task.get("source_video_url"):
             raise HTTPException(409, "The source shot changed after this repair was prepared. Prepare a new repair task.")
         replacement = task.get("replacement_video_url")
-        if not isinstance(replacement, str) or not replacement.startswith("/media/"):
-            raise HTTPException(409, "The replacement media URL is invalid.")
+        if not isinstance(replacement, str) or not account_media_url_owned(replacement, user["id"]):
+            raise HTTPException(409, "The replacement media is not available to this account.")
         task["original_video_url"] = result["video_url"]
         task["replacement_approved"] = True
         task["status"] = "approved_replacement"
@@ -1849,8 +1890,8 @@ def save_plan_music_assets(plan_id: str, data: PlanMusicAssetBatch, user=Depends
         raise HTTPException(404, "Production plan not found for this account.")
     assets = []
     for item in data.assets:
-        if not item.url.startswith("/media/"):
-            raise HTTPException(422, "Music assets must use local /media/ URLs.")
+        if not account_media_url_owned(item.url, user["id"]):
+            raise HTTPException(404, "Music media is not available to this account.")
         asset = item.model_dump()
         asset["id"] = asset["id"] or uuid.uuid4().hex
         asset["volume"] = min(100, asset["volume"])
