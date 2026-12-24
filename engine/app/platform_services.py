@@ -2943,17 +2943,18 @@ def approve_plan_dialogue_correction(plan_id: str, candidate_id: str,
     candidate["approval_note"] = data.note
     candidate["approved_at"] = time.time()
     if cloud:
+        old_payload = None
         if old_id:
             old_row = _get_audio_asset(user["id"], plan_id, old_id, {"dialogue"})
             if not old_row:
                 raise HTTPException(409, "The original dialogue take is no longer active; refresh assets before approval.")
             old_payload = {**old_row["payload"], "kind": "dialogue_backup"}
-            if not _update_plan_artifact(user["id"], plan_id, "audio_asset", old_id,
-                                         old_payload, "backup", time.time()):
-                raise HTTPException(409, "The original dialogue take changed; reload and retry.")
-        if not _update_plan_artifact(user["id"], plan_id, "audio_asset", candidate_id,
-                                     {**candidate, "kind": "dialogue"}, "active", time.time()):
-            raise HTTPException(409, "The pending dialogue candidate changed; reload and retry.")
+        from . import supabase_platform_store as store
+        if not store.approve_dialogue_candidate(
+            user["id"], plan_id, candidate_id, {**candidate, "kind": "dialogue"},
+            old_id, old_payload, time.time()
+        ):
+            raise HTTPException(409, "Dialogue approval changed; reload and retry.")
     else:
         with db() as c:
             if old_id:
