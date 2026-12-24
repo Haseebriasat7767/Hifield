@@ -303,7 +303,7 @@ class PlatformFoundationTests(unittest.TestCase):
     def test_upload_intent_route_is_bound_to_upload_intent_handler(self):
         route = next(
             item for item in platform_services.router.routes
-            if getattr(item, "path", None) == "/storage/upload-intent"
+            if getattr(item, "path", None) == "/api/v1/platform/storage/upload-intent"
         )
         self.assertEqual(route.endpoint.__name__, "storage_upload_intent")
 
