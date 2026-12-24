@@ -5,7 +5,7 @@ import types
 from pathlib import Path
 from unittest.mock import patch
 from app import platform_services, main as main_app
-from app.platform_services import _hash_password, _verify_password, choose_route, estimate_cost, storage_upload_intent, StorageUploadComplete, complete_storage_upload, list_storage_assets
+from app.platform_services import _hash_password, _verify_password, choose_route, estimate_cost, storage_upload_intent, StorageUploadComplete, complete_storage_upload, list_storage_assets, RefreshRequest, refresh_access_token, _issue_refresh_token
 from fastapi import HTTPException
 from app.provider_gateway import candidates, retryable_status
 class PlatformFoundationTests(unittest.TestCase):
@@ -94,6 +94,29 @@ class PlatformFoundationTests(unittest.TestCase):
                 self.assertIn("session.created", actions)
                 self.assertIn("session.revoked", actions)
                 self.assertIn("sessions.revoked_all", actions)
+
+    def test_refresh_tokens_rotate_and_replay_revokes_the_family(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "platform.sqlite3"
+            with patch.object(platform_services, "DB", database), patch.object(
+                platform_services, "TOKEN_SECRET", "test-secret-that-is-at-least-32-characters"
+            ):
+                platform_services.init_platform()
+                with platform_services.db() as conn:
+                    conn.execute(
+                        "INSERT INTO users(id,email,password_hash,created_at,role) VALUES(?,?,?,?,?)",
+                        ("tenant-a", "a@example.test", "unused", 1, "user"),
+                    )
+                original, _ = _issue_refresh_token("tenant-a")
+                rotated = refresh_access_token(RefreshRequest(refresh_token=original))
+                active_user = platform_services.current_user("Bearer " + rotated["access_token"])
+                self.assertEqual(active_user["id"], "tenant-a")
+                self.assertNotEqual(rotated["refresh_token"], original)
+                with self.assertRaises(HTTPException) as replay:
+                    refresh_access_token(RefreshRequest(refresh_token=original))
+                self.assertEqual(replay.exception.status_code, 401)
+                with self.assertRaises(HTTPException):
+                    platform_services.current_user("Bearer " + rotated["access_token"])
 
     def test_upload_asset_registry_is_account_scoped_and_waits_for_scan(self):
         with tempfile.TemporaryDirectory() as folder:
