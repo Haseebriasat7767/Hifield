@@ -230,6 +230,19 @@ class AudioVisualSyncApproval(BaseModel):
     acknowledge_flags: bool = False
 
 
+def account_media_reference_allowed(url: str, user_id: str) -> bool:
+    """Allow local character media references only inside the caller's private namespace."""
+    value = str(url or "")
+    if not value.startswith("/media/") or any(token in value for token in ("?", "#", "%", "\\\\")):
+        return False
+    parts = value.split("/")
+    safe_user = "".join(ch for ch in str(user_id) if ch.isalnum() or ch in "-_")[:80] or "user"
+    if len(parts) < 5 or parts[1:3] != ["media", "characters"] or parts[3] != safe_user:
+        return False
+    return all(part and part not in {".", ".."} and all(ch.isalnum() or ch in "-_." for ch in part)
+               for part in parts[3:])
+
+
 class CharacterReconstructionRequest(BaseModel):
     character_name: str = Field(min_length=1, max_length=120)
     references: list[dict] = Field(min_length=1, max_length=12)
@@ -2026,6 +2039,10 @@ router.include_router(audio_generation_router)
 @router.post("/characters/reconstruction/brief", status_code=201)
 def create_character_reconstruction_brief(data: CharacterReconstructionRequest, user=Depends(current_user)):
     """Create a reference-grounded 3D reconstruction brief; does not generate a mesh."""
+    for reference in data.references:
+        image_url = str(reference.get("image_url") or "")
+        if image_url.startswith("/media/") and not account_media_reference_allowed(image_url, user["id"]):
+            raise HTTPException(404, "Reference media not found for this account.")
     try:
         report = build_reconstruction_brief(
             data.character_name, data.references, data.identity_profile,
