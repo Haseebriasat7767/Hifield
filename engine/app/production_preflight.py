@@ -47,6 +47,14 @@ def evaluate_environment(env: Mapping[str, str]) -> dict:
             if supabase_url_ok and supabase_key
             else "Set SUPABASE_URL to the project HTTPS endpoint and SUPABASE_SERVICE_ROLE_KEY in the backend secret manager.")
 
+    platform_backend = env.get("HIFIELD_PLATFORM_DATA_BACKEND", "sqlite").strip().lower()
+    add("platform_data_backend", platform_backend in {"sqlite", "supabase"},
+        "Platform data backend is a supported value." if platform_backend in {"sqlite", "supabase"}
+        else "Set HIFIELD_PLATFORM_DATA_BACKEND to sqlite or supabase.")
+    if platform_backend == "supabase" and auth_backend != "supabase":
+        add("shared_supabase_account_identity", False,
+            "Supabase platform data requires HIFIELD_AUTH_BACKEND=supabase so project/job ownership uses durable account IDs.")
+
     bucket = env.get("HIFIELD_S3_BUCKET", "").strip()
     region = env.get("AWS_REGION", "").strip()
     add("private_object_storage_config", bool(bucket and region),
