@@ -1,35 +1,56 @@
 # Production Artifact Persistence Status
 
-## Cloud-backed when `HIFIELD_PLATFORM_DATA_BACKEND=supabase`
+## Durable Supabase records
 
-The following plan-scoped artifacts use `hifield_plan_artifacts` with owner, plan, type, payload, status, and timestamps:
+When `HIFIELD_PLATFORM_DATA_BACKEND=supabase` and `HIFIELD_AUTH_BACKEND=supabase`, production workflow records are stored in the service-role-only `hifield_plan_artifacts` table. Reads and updates are scoped by authenticated owner, plan, artifact type and record ID.
 
-- Canonical identity references (replacement and listing).
-- Continuity review (create, read, approval).
-- Visual quality review (create, read, approval).
-- Director review (create, read, approval).
-- Semantic film review (create and read).
-- Story intelligence (create and read).
-- Script-to-film verification (create and read).
-- Reactive choreography (create and read).
+The durable record workflows include:
 
-Review approval updates are owner-, plan-, type-, and artifact-ID-scoped. Release readiness and release-manifest checks read the durable review artifacts in Supabase mode. The service-role-only table has RLS enabled and no client-role access.
-
-## Still SQLite-backed or not yet durably persisted
-
-These workflows must not be considered cloud-complete:
-
-- Dialogue candidate assets, audio/music/SFX assets, dialogue animation and acting.
-- Audio-visual sync reports and sync correction plans.
-- Visual lip-sync reports and corrections.
-- Repair task sets and per-task submit/evaluate/approve lifecycle.
-- Director-cut versions and final-cut review snapshots.
+- Canonical identity references and replacement.
+- Continuity, visual-quality and director reviews, including approval and stale-manifest checks.
+- Semantic film review, story intelligence and screenplay-to-film verification.
+- Reactive choreography.
+- Dialogue takes, pending dialogue candidates, music/SFX asset records, audio-aligned animation and acting tracks.
+- Audio-visual synchronization reports and approval, plus sync correction plans.
+- Visual lip-sync reports and correction candidates, including approval and corrected acting-track versions.
+- Visual and screenplay-directed repair task sets, submission, evaluation and human approval.
+- Director-cut EDL versions and final-cut review snapshots.
 - Actor animation export packages.
-- Character reconstruction briefs, generation tasks and rigging tasks.
-- Orchestrator per-shot provider jobs and their worker lifecycle.
+- Character reconstruction briefs, generation records and rigging task records.
 
-The Supabase-mode release-readiness response currently reports audio asset counts as zero because the audio-asset store has not yet been migrated. This is intentionally conservative and must not be interpreted as proof that no audio assets exist in a legacy SQLite database.
+Canonical artifact replacement uses a transaction-backed RPC. Review and task state transitions use owner-scoped updates and preserve source manifests where the workflow depends on source freshness.
+
+## Durable orchestrator queue
+
+Per-shot generation requests and repair requests are stored in `hifield_platform_jobs` in Supabase mode. The dedicated orchestrator worker now uses separate service-role RPCs for:
+
+- Atomic claim with `FOR UPDATE SKIP LOCKED`.
+- Lease expiry recovery and bounded attempts.
+- Provider job ID checkpointing and heartbeat renewal.
+- Lease-token-fenced completion and failure/retry.
+- Owner-scoped plan job listing and repair task checkpoints.
+
+The generic API worker queue explicitly excludes orchestrator shot and repair jobs so two worker classes cannot race for the same task. The dedicated worker selects Supabase automatically when both the platform data and auth backends are configured for Supabase.
+
+## Media and cutover boundaries
+
+This phase migrates workflow records and queue state; it does not silently migrate pre-existing SQLite databases or activate production services.
+
+- Generated character GLB outputs are retained locally for current compatibility tooling and copied to the private Supabase bucket when cloud mode is enabled. The response records the private object reference and upload status.
+- Some provider-generated shot/repair outputs and the worker's local provider adapter state still depend on the worker's media filesystem. A persistent, shared media path and end-to-end object-reference handoff for all generated video outputs must be verified before multi-instance production.
+- User-uploaded media remains fail-closed until the HTTPS malware scanner is configured and returns the required clean verdict, format validation and SHA-256 evidence.
+- Existing SQLite users, plans, audio assets, cuts, repair tasks, character records and job rows are not automatically copied into Supabase. Export, reconciliation, backfill and rollback must be completed before switching an environment that contains production data.
+- The Supabase worker RPCs and record repositories have been smoke-tested, but this does not mean a worker service is deployed or running.
 
 ## Deployment gate
 
-Do not enable the all-Supabase production profile or claim staging readiness until the remaining workflows above have owner-scoped cloud repositories, atomic lifecycle updates where applicable, migrations, tenant-isolation tests, and live smoke tests. A SQLite-to-Supabase data migration plan is also required before switching any environment containing existing users or production records.
+Do not enable the all-Supabase production profile until all of the following are true:
+
+1. Supabase auth, platform records, projects, render queue and private media storage are configured with backend-only credentials.
+2. The dedicated orchestrator worker is deployed and verified against the Supabase queue.
+3. The media pipeline stores and resolves every generated source/output through durable private storage across worker restarts.
+4. The malware scanner is configured and independently validated.
+5. SQLite data migration, reconciliation and rollback are completed for any environment with existing records.
+6. Backups, quotas, monitoring, rate limits, TLS, incident response and independent security review are complete.
+
+The preflight is a configuration-shape check only. It cannot prove the above operational controls or grant production approval.
