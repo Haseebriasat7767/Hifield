@@ -182,6 +182,16 @@ class SupabasePlatformStoreTests(unittest.TestCase):
         self.assertEqual(len(self.client.tables["hifield_plan_artifacts"]), 1)
         self.assertEqual(self.client.calls[-1][0], "hifield_replace_plan_artifacts")
 
+    def test_dialogue_candidate_approval_uses_atomic_rpc(self):
+        self.client.rpc_results["hifield_approve_dialogue_candidate"] = True
+        self.assertTrue(store.approve_dialogue_candidate(
+            "user-a", "plan-1", "candidate-1", {"kind": "dialogue"},
+            "old-1", {"kind": "dialogue_backup"}, 20, client=self.client))
+        name, params = self.client.calls[-1]
+        self.assertEqual(name, "hifield_approve_dialogue_candidate")
+        self.assertEqual(params["p_candidate_id"], "candidate-1")
+        self.assertEqual(params["p_old_id"], "old-1")
+
     def test_same_record_id_can_exist_in_distinct_artifact_types(self):
         store.save_plan_artifact("user-a", "plan-1", "audio_asset", "shared-id",
                                  {"kind": "dialogue_candidate"}, "pending", 10, client=self.client)
