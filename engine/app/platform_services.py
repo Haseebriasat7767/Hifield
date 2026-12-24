@@ -204,6 +204,24 @@ def _replace_plan_records(user_id: str, plan_id: str, artifact_type: str,
 
 _CHARACTER_RECORD_SCOPE = "__character_reconstruction__"
 
+def _persist_character_media(user_id: str, media_url: str, asset_name: str,
+                             content_type: str = "model/gltf-binary") -> dict:
+    """Keep a private durable copy of generated character media when cloud storage is configured."""
+    if not _supabase_platform_data_enabled() or not str(media_url or "").startswith("/media/"):
+        return {"status": "local_only"}
+    media_root = (Path(__file__).resolve().parent.parent / settings.media_dir).resolve()
+    local_path = (media_root / str(media_url)[len("/media/"):]).resolve()
+    if media_root not in local_path.parents or not local_path.is_file():
+        return {"status": "unavailable", "reason": "Generated local asset could not be resolved for cloud upload."}
+    try:
+        from .supabase_storage import upload_file
+        uploaded = upload_file(user_id, "character-library", "characters/" + asset_name,
+                                local_path, content_type)
+        return {"status": "stored", "bucket": uploaded["bucket"], "key": uploaded["key"],
+                "uri": "supabase-object://" + user_id + "/character-library/characters/" + asset_name}
+    except Exception as exc:
+        return {"status": "upload_failed", "reason": str(exc)[:300]}
+
 def _audio_asset_rows(user_id: str, plan_id: str, kinds: set[str] | None = None) -> list[dict]:
     rows = _list_plan_records(user_id, plan_id, "audio_asset")
     rows += _list_plan_records(user_id, plan_id, "music_asset")
@@ -3522,10 +3540,16 @@ def get_character_rigging(rigging_id: str, user=Depends(current_user)):
             result["generation_id"] = generation_id
             if latest["status"] == "succeeded" and latest.get("rigged_glb_url") and not result.get("rigged_asset_url"):
                 result["rigged_asset_url"] = download_generated_glb(latest["rigged_glb_url"], user["id"], "rig-" + rigging_id)
+                result["rigged_persistent_asset"] = _persist_character_media(
+                    user["id"], result["rigged_asset_url"], "rig-" + rigging_id + ".glb")
             if latest["status"] == "succeeded" and latest.get("walking_glb_url") and not result.get("walking_asset_url"):
                 result["walking_asset_url"] = download_generated_glb(latest["walking_glb_url"], user["id"], "walk-" + rigging_id)
+                result["walking_persistent_asset"] = _persist_character_media(
+                    user["id"], result["walking_asset_url"], "walk-" + rigging_id + ".glb")
             if latest["status"] == "succeeded" and latest.get("running_glb_url") and not result.get("running_asset_url"):
                 result["running_asset_url"] = download_generated_glb(latest["running_glb_url"], user["id"], "run-" + rigging_id)
+                result["running_persistent_asset"] = _persist_character_media(
+                    user["id"], result["running_asset_url"], "run-" + rigging_id + ".glb")
             if latest["status"] == "succeeded" and not result.get("usage_recorded"):
                 credits = latest.get("consumed_credits")
                 if credits is not None and float(credits) > 0:
@@ -3635,6 +3659,8 @@ def get_character_3d_generation(generation_id: str, user=Depends(current_user)):
             if latest["status"] == "succeeded" and latest.get("model_url") and not result.get("asset_url"):
                 result["asset_url"] = download_generated_glb(latest["model_url"], user["id"], generation_id)
                 result["asset_downloaded"] = True
+                result["persistent_asset"] = _persist_character_media(
+                    user["id"], result["asset_url"], generation_id + ".glb")
             if latest["status"] == "succeeded" and not result.get("usage_recorded"):
                 credits = latest.get("consumed_credits")
                 if credits is not None and float(credits) > 0:
