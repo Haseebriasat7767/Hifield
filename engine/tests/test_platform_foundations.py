@@ -289,6 +289,37 @@ class PlatformFoundationTests(unittest.TestCase):
                     [{"kind": "provider_video", "status": "queued", "count": 1}],
                 )
 
+    def test_meshy_provider_generation_and_rig_tasks_are_account_scoped(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "platform.sqlite3"
+            with patch.object(platform_services, "DB", database):
+                platform_services.init_platform()
+                with platform_services.db() as conn:
+                    conn.execute(
+                        "INSERT INTO users(id,email,password_hash,created_at,role) VALUES(?,?,?,?,?)",
+                        ("tenant-b", "b@example.test", "unused", 1, "user"),
+                    )
+                    conn.execute(
+                        "INSERT INTO character_reconstruction_generations"
+                        "(id,user_id,brief_id,provider_task_id,model,status,generation_json,created_at,updated_at) "
+                        "VALUES(?,?,?,?,?,?,?,?,?)",
+                        ("gen-b", "tenant-b", "brief-b", "provider-b", "meshy", "queued", "{}", 1, 1),
+                    )
+                    conn.execute(
+                        "INSERT INTO character_rig_generations"
+                        "(id,user_id,generation_id,provider_task_id,status,generation_json,created_at,updated_at) "
+                        "VALUES(?,?,?,?,?,?,?,?)",
+                        ("rig-b", "tenant-b", "gen-b", "rig-provider-b", "queued", "{}", 1, 1),
+                    )
+                for operation, resource_id in [
+                    (platform_services.get_character_3d_generation, "gen-b"),
+                    (platform_services.get_character_rigging, "rig-b"),
+                ]:
+                    with self.subTest(resource=resource_id):
+                        with self.assertRaises(HTTPException) as denied:
+                            operation(resource_id, {"id": "tenant-a"})
+                        self.assertEqual(denied.exception.status_code, 404)
+
     def test_provider_orchestration_rejects_foreign_project_before_queueing(self):
         from app.platform_services import OrchestratorRequest, orchestrate_production
         request = OrchestratorRequest(
