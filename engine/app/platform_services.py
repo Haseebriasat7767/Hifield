@@ -1569,41 +1569,56 @@ def run_plan_continuity_review(plan_id: str, user=Depends(current_user)):
                         "A clean scan does not prove identity continuity.",
                         "Human review is required before final assembly."]}
     now = time.time()
-    with db() as c:
-        c.execute("INSERT INTO plan_continuity_reviews(id,user_id,plan_id,report_json,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
-                  (review_id, user["id"], plan_id, json.dumps(report), report["status"], now, now))
+    if _supabase_platform_data_enabled():
+        _save_plan_artifact(user["id"], plan_id, "continuity_review", review_id, report, report["status"], now)
+    else:
+        with db() as c:
+            c.execute("INSERT INTO plan_continuity_reviews(id,user_id,plan_id,report_json,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                      (review_id, user["id"], plan_id, json.dumps(report), report["status"], now, now))
     return report
 
 
 @router.get("/pipeline/plans/{plan_id}/continuity-review")
 def get_plan_continuity_review(plan_id: str, user=Depends(current_user)):
-    with db() as c:
-        row = c.execute("SELECT report_json,status FROM plan_continuity_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
-                        (user["id"], plan_id)).fetchone()
+    if _supabase_platform_data_enabled():
+        row = _latest_plan_artifact(user["id"], plan_id, "continuity_review")
+        if row:
+            report = dict(row["payload"]); report["status"] = row["status"]
+    else:
+        with db() as c:
+            row = c.execute("SELECT report_json,status FROM plan_continuity_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                            (user["id"], plan_id)).fetchone()
+        report = json.loads(row["report_json"]) if row else None
+        if report: report["status"] = row["status"]
     if not row:
         raise HTTPException(404, "No continuity review exists for this plan.")
-    report = json.loads(row["report_json"])
-    report["status"] = row["status"]
     return report
 
 
 @router.post("/pipeline/plans/{plan_id}/continuity-review/approve")
 def approve_plan_continuity_review(plan_id: str, data: ContinuityApproval, user=Depends(current_user)):
-    with db() as c:
-        row = c.execute("SELECT id,report_json,status FROM plan_continuity_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
-                        (user["id"], plan_id)).fetchone()
-        if not row:
-            raise HTTPException(404, "No continuity review exists for this plan.")
-        if row["status"] != "awaiting_human_approval":
-            raise HTTPException(409, "The latest continuity review is not awaiting approval.")
-        report = json.loads(row["report_json"])
+    if _supabase_platform_data_enabled():
+        row = _latest_plan_artifact(user["id"], plan_id, "continuity_review")
+        if not row: raise HTTPException(404, "No continuity review exists for this plan.")
+        report = dict(row["payload"]); status = row["status"]; artifact_id = row["id"]
+        if status != "awaiting_human_approval": raise HTTPException(409, "The latest continuity review is not awaiting approval.")
         if report.get("flagged_comparisons", 0) and not data.acknowledge_flags:
             raise HTTPException(409, "Acknowledge flagged comparisons after reviewing them.")
-        report["status"] = "approved"
-        report["approval_note"] = data.note
-        report["approved_at"] = time.time()
-        c.execute("UPDATE plan_continuity_reviews SET report_json=?,status='approved',updated_at=?,approved_by=?,approval_note=? WHERE id=? AND user_id=?",
-                  (json.dumps(report), time.time(), user["id"], data.note, row["id"], user["id"]))
+        report.update({"status":"approved","approval_note":data.note,"approved_at":time.time()})
+        if not _update_plan_artifact(user["id"], plan_id, "continuity_review", artifact_id, report, "approved", time.time()):
+            raise HTTPException(409, "Continuity review changed; reload and retry.")
+    else:
+        with db() as c:
+            row = c.execute("SELECT id,report_json,status FROM plan_continuity_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                            (user["id"], plan_id)).fetchone()
+            if not row: raise HTTPException(404, "No continuity review exists for this plan.")
+            if row["status"] != "awaiting_human_approval": raise HTTPException(409, "The latest continuity review is not awaiting approval.")
+            report = json.loads(row["report_json"])
+            if report.get("flagged_comparisons", 0) and not data.acknowledge_flags:
+                raise HTTPException(409, "Acknowledge flagged comparisons after reviewing them.")
+            report["status"] = "approved"; report["approval_note"] = data.note; report["approved_at"] = time.time()
+            c.execute("UPDATE plan_continuity_reviews SET report_json=?,status='approved',updated_at=?,approved_by=?,approval_note=? WHERE id=? AND user_id=?",
+                      (json.dumps(report), time.time(), user["id"], data.note, row["id"], user["id"]))
     return {"plan_id": plan_id, "review_id": row["id"], "status": "approved"}
 
 
@@ -1624,21 +1639,28 @@ def run_plan_quality_review(plan_id: str, user=Depends(current_user)):
     except QualityReviewError as exc:
         raise HTTPException(409, str(exc)) from exc
     now = time.time()
-    with db() as c:
-        c.execute("INSERT INTO plan_quality_reviews(id,user_id,plan_id,report_json,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
-                  (report["review_id"], user["id"], plan_id, json.dumps(report), report["status"], now, now))
+    if _supabase_platform_data_enabled():
+        _save_plan_artifact(user["id"], plan_id, "quality_review", report["review_id"], report, report["status"], now)
+    else:
+        with db() as c:
+            c.execute("INSERT INTO plan_quality_reviews(id,user_id,plan_id,report_json,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                      (report["review_id"], user["id"], plan_id, json.dumps(report), report["status"], now, now))
     return report
 
 
 @router.get("/pipeline/plans/{plan_id}/quality-review")
 def get_plan_quality_review(plan_id: str, user=Depends(current_user)):
-    with db() as c:
-        row = c.execute("SELECT report_json,status FROM plan_quality_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
-                        (user["id"], plan_id)).fetchone()
-    if not row:
-        raise HTTPException(404, "No visual quality review exists for this plan.")
-    report = json.loads(row["report_json"])
-    report["status"] = row["status"]
+    if _supabase_platform_data_enabled():
+        row = _latest_plan_artifact(user["id"], plan_id, "quality_review")
+        report = dict(row["payload"]) if row else None
+        if report: report["status"] = row["status"]
+    else:
+        with db() as c:
+            row = c.execute("SELECT report_json,status FROM plan_quality_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                            (user["id"], plan_id)).fetchone()
+        report = json.loads(row["report_json"]) if row else None
+        if report: report["status"] = row["status"]
+    if not row: raise HTTPException(404, "No visual quality review exists for this plan.")
     return report
 
 
@@ -1874,21 +1896,28 @@ def run_plan_director_review(plan_id: str, user=Depends(current_user)):
     report["review_id"] = uuid.uuid4().hex
     report["source_manifest"] = _quality_source_manifest(jobs)
     now = time.time()
-    with db() as c:
-        c.execute("INSERT INTO plan_director_reviews(id,user_id,plan_id,report_json,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
-                  (report["review_id"], user["id"], plan_id, json.dumps(report), report["status"], now, now))
+    if _supabase_platform_data_enabled():
+        _save_plan_artifact(user["id"], plan_id, "director_review", report["review_id"], report, report["status"], now)
+    else:
+        with db() as c:
+            c.execute("INSERT INTO plan_director_reviews(id,user_id,plan_id,report_json,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                      (report["review_id"], user["id"], plan_id, json.dumps(report), report["status"], now, now))
     return report
 
 
 @router.get("/pipeline/plans/{plan_id}/director-review")
 def get_plan_director_review(plan_id: str, user=Depends(current_user)):
-    with db() as c:
-        row = c.execute("SELECT report_json,status FROM plan_director_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
-                        (user["id"], plan_id)).fetchone()
-    if not row:
-        raise HTTPException(404, "No director review exists for this plan.")
-    report = json.loads(row["report_json"])
-    report["status"] = row["status"]
+    if _supabase_platform_data_enabled():
+        row = _latest_plan_artifact(user["id"], plan_id, "director_review")
+        report = dict(row["payload"]) if row else None
+        if report: report["status"] = row["status"]
+    else:
+        with db() as c:
+            row = c.execute("SELECT report_json,status FROM plan_director_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                            (user["id"], plan_id)).fetchone()
+        report = json.loads(row["report_json"]) if row else None
+        if report: report["status"] = row["status"]
+    if not row: raise HTTPException(404, "No director review exists for this plan.")
     return report
 
 
@@ -1958,9 +1987,13 @@ def run_plan_semantic_review(plan_id: str, user=Depends(current_user)):
         raise HTTPException(409, str(exc)) from exc
     report.update({"review_id":uuid.uuid4().hex,"plan_id":plan_id,"source_manifest":manifest,
                    "vision_model":settings.vision_model})
-    with db() as c:
-        c.execute("INSERT INTO plan_semantic_reviews(id,user_id,plan_id,report_json,created_at) VALUES(?,?,?,?,?)",
-                  (report["review_id"],user["id"],plan_id,json.dumps(report),time.time()))
+    now = time.time()
+    if _supabase_platform_data_enabled():
+        _save_plan_artifact(user["id"], plan_id, "semantic_review", report["review_id"], report, report.get("status", "complete"), now)
+    else:
+        with db() as c:
+            c.execute("INSERT INTO plan_semantic_reviews(id,user_id,plan_id,report_json,created_at) VALUES(?,?,?,?,?)",
+                      (report["review_id"],user["id"],plan_id,json.dumps(report),now))
     return report
 
 
