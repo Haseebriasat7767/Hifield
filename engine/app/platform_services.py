@@ -2128,23 +2128,30 @@ def run_plan_script_verification(plan_id: str, data: ScriptFilmVerificationReque
     if not inspect_plan_jobs(plan_id, jobs).get("ready"):
         raise HTTPException(409, "All planned shots must succeed before script-to-film verification.")
     manifest = _quality_source_manifest(jobs)
-    with db() as c:
-        director_row = c.execute(
-            "SELECT report_json FROM plan_director_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
-            (user["id"], plan_id),
-        ).fetchone()
-        semantic_row = c.execute(
-            "SELECT report_json FROM plan_semantic_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
-            (user["id"], plan_id),
-        ).fetchone()
-        audio_rows = c.execute(
-            "SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='dialogue' ORDER BY created_at",
-            (user["id"], plan_id),
-        ).fetchall()
+    if _supabase_platform_data_enabled():
+        director_row = _latest_plan_artifact(user["id"], plan_id, "director_review")
+        semantic_row = _latest_plan_artifact(user["id"], plan_id, "semantic_review")
+        audio_rows = []
+        director = dict(director_row["payload"]) if director_row else None
+        semantic = dict(semantic_row["payload"]) if semantic_row else None
+    else:
+        with db() as c:
+            director_row = c.execute(
+                "SELECT report_json FROM plan_director_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                (user["id"], plan_id),
+            ).fetchone()
+            semantic_row = c.execute(
+                "SELECT report_json FROM plan_semantic_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                (user["id"], plan_id),
+            ).fetchone()
+            audio_rows = c.execute(
+                "SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='dialogue' ORDER BY created_at",
+                (user["id"], plan_id),
+            ).fetchall()
+        director = json.loads(director_row["report_json"]) if director_row else None
+        semantic = json.loads(semantic_row["report_json"]) if semantic_row else None
     if not director_row or not semantic_row:
         raise HTTPException(409, "Run the film-level director review and multi-frame cinematic analysis first.")
-    director = json.loads(director_row["report_json"])
-    semantic = json.loads(semantic_row["report_json"])
     if director.get("source_manifest") != manifest or semantic.get("source_manifest") != manifest:
         raise HTTPException(409, "Source footage changed after an earlier review. Refresh director and cinematic reviews.")
     try:
