@@ -115,7 +115,10 @@ async def enforce_security_boundaries(request: Request, call_next):
             return JSONResponse(status_code=413, content={"detail": "Request body exceeds the 50 MB limit."})
 
     if protected:
-        worker_endpoint = path == "/api/v1/platform/workers/claim" or (
+        worker_endpoint = path in {
+            "/api/v1/platform/workers/claim",
+            "/api/v1/platform/workers/storage/maintain",
+        } or (
             path.startswith("/api/v1/platform/workers/") and
             path.rsplit("/", 1)[-1] in {"complete", "fail"}
         )
