@@ -8,12 +8,15 @@ Set these backend-only variables in the Render service environment:
 
 - `HIFIELD_AUTH_BACKEND=supabase`
 - `HIFIELD_PLATFORM_DATA_BACKEND=supabase`
+- `HIFIELD_PROJECTS_BACKEND=supabase`
+- `HIFIELD_RENDER_QUEUE_BACKEND=supabase`
+- `HIFIELD_MEDIA_STORAGE_BACKEND=supabase`
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `HIFIELD_AUTH_SECRET`
 - `HIFIELD_WORKER_SECRET`
 
-The auth backend must also be Supabase-backed so the account IDs used for ownership checks remain durable across backend restarts and instances. Never put the service-role key or either Hifield secret in Vite/Cloudflare frontend variables.
+The auth backend must also be Supabase-backed so the account IDs used for ownership checks remain durable across backend restarts and instances. The project repository, render queue and media-storage adapters must be switched to their Supabase modes together; the production preflight now blocks a mixed SQLite/cloud configuration. Never put the service-role key or either Hifield secret in Vite/Cloudflare frontend variables.
 
 ## Tables and worker behavior
 
