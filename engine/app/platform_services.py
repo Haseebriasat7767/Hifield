@@ -44,7 +44,7 @@ def init_platform():
         c.executescript("""
         CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,created_at REAL NOT NULL,role TEXT NOT NULL DEFAULT 'user');
         CREATE TABLE IF NOT EXISTS usage(id TEXT PRIMARY KEY,user_id TEXT,project_id TEXT,task TEXT NOT NULL,provider TEXT NOT NULL,model TEXT NOT NULL,units REAL NOT NULL,unit_type TEXT NOT NULL,cost_usd REAL NOT NULL,credits REAL NOT NULL,created_at REAL NOT NULL,metadata TEXT NOT NULL DEFAULT '{}');
-        CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,kind TEXT NOT NULL,payload TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,created_at REAL NOT NULL,updated_at REAL NOT NULL,lease_until REAL,result TEXT,error TEXT);
+        CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,kind TEXT NOT NULL,payload TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,created_at REAL NOT NULL,updated_at REAL NOT NULL,lease_until REAL,result TEXT,error TEXT,lease_token TEXT);
         CREATE INDEX IF NOT EXISTS idx_usage_user ON usage(user_id,created_at);
         CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status,created_at);
         CREATE TABLE IF NOT EXISTS plan_audio_assets(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,plan_id TEXT NOT NULL,kind TEXT NOT NULL,asset_json TEXT NOT NULL,created_at REAL NOT NULL);
@@ -84,6 +84,9 @@ def init_platform():
         CREATE INDEX IF NOT EXISTS idx_plan_script_verifications ON plan_script_verifications(user_id,plan_id,created_at);
         CREATE INDEX IF NOT EXISTS idx_plan_repair_tasks ON plan_repair_tasks(user_id,plan_id,created_at);
         """)
+        job_columns = {row[1] for row in c.execute("PRAGMA table_info(jobs)").fetchall()}
+        if "lease_token" not in job_columns:
+            c.execute("ALTER TABLE jobs ADD COLUMN lease_token TEXT")
         # Add approval metadata safely when upgrading an installation created
         # during the first synchronization-engine rollout.
         sync_columns = {row[1] for row in c.execute("PRAGMA table_info(plan_audio_visual_sync)").fetchall()}
@@ -145,7 +148,13 @@ class JobCreate(BaseModel):
     kind:str=Field(min_length=1,max_length=80)
     payload:dict=Field(default_factory=dict)
 class JobComplete(BaseModel):
+    lease_token:str=Field(min_length=32,max_length=128)
     result:dict=Field(default_factory=dict)
+
+class JobFailure(BaseModel):
+    lease_token:str=Field(min_length=32,max_length=128)
+    error:str=Field(min_length=1,max_length=2000)
+    retry:bool=True
 class SceneShotRequest(BaseModel):
     scene_id:str=Field(min_length=1,max_length=100)
     scene_text:str=Field(min_length=20,max_length=12000)
@@ -452,24 +461,86 @@ def worker_queue_status(user=Depends(current_user)):
         ).fetchall()
     return {"jobs": [dict(row) for row in rows], "worker_kind": "orchestrator_shot", "note": "Queue counts are scoped to the authenticated account. Shot jobs are executed by the dedicated local Hifield worker."}
 
+def _require_worker_secret(supplied: str | None) -> None:
+    if not WORKER_SECRET or not hmac.compare_digest(supplied or "", WORKER_SECRET):
+        raise HTTPException(403, "Worker authentication failed.")
+
+
 @router.post("/workers/claim")
-def claim_job(x_hifield_worker_secret:str|None=Header(default=None)):
-    if not WORKER_SECRET or not hmac.compare_digest(x_hifield_worker_secret or "",WORKER_SECRET):raise HTTPException(403,"Worker authentication failed.")
-    now=time.time()
+def claim_job(x_hifield_worker_secret: str | None = Header(default=None)):
+    _require_worker_secret(x_hifield_worker_secret)
+    now = time.time()
     with db() as c:
-        c.execute("UPDATE jobs SET status='queued',lease_until=NULL,updated_at=? WHERE status='running' AND lease_until<?",(now,now))
-        row=c.execute("SELECT * FROM jobs WHERE status='queued' AND kind!='orchestrator_shot' ORDER BY created_at LIMIT 1").fetchone()
-        if not row:return {"job":None}
-        c.execute("UPDATE jobs SET status='running',attempts=attempts+1,lease_until=?,updated_at=? WHERE id=?",(now+300,now,row["id"]))
-        return {"job":{"id":row["id"],"user_id":row["user_id"],"kind":row["kind"],"payload":json.loads(row["payload"]),"lease_until":now+300}}
+        c.execute("BEGIN IMMEDIATE")
+        # Only reclaim jobs handled by this API worker; never reset the local
+        # orchestrator-shot worker's leases.
+        c.execute(
+            "UPDATE jobs SET status='queued', lease_until=NULL, lease_token=NULL, updated_at=? "
+            "WHERE status='running' AND lease_until IS NOT NULL AND lease_until<? "
+            "AND kind!='orchestrator_shot'",
+            (now, now),
+        )
+        row = c.execute(
+            "SELECT * FROM jobs WHERE status='queued' AND kind!='orchestrator_shot' "
+            "ORDER BY created_at LIMIT 1"
+        ).fetchone()
+        if row is None:
+            return {"job": None}
+        lease_token = secrets.token_urlsafe(32)
+        lease_until = now + 300
+        cur = c.execute(
+            "UPDATE jobs SET status='running', attempts=attempts+1, lease_until=?, "
+            "lease_token=?, updated_at=? WHERE id=? AND status='queued' AND kind!='orchestrator_shot'",
+            (lease_until, lease_token, now, row["id"]),
+        )
+        if not cur.rowcount:
+            return {"job": None}
+        return {"job": {
+            "id": row["id"], "user_id": row["user_id"], "kind": row["kind"],
+            "payload": json.loads(row["payload"]), "lease_until": lease_until,
+            "lease_token": lease_token,
+        }}
+
 
 @router.post("/workers/{job_id}/complete")
-def complete_job(job_id:str,data:JobComplete,x_hifield_worker_secret:str|None=Header(default=None)):
-    if not WORKER_SECRET or not hmac.compare_digest(x_hifield_worker_secret or "",WORKER_SECRET):raise HTTPException(403,"Worker authentication failed.")
+def complete_job(job_id: str, data: JobComplete,
+                 x_hifield_worker_secret: str | None = Header(default=None)):
+    _require_worker_secret(x_hifield_worker_secret)
+    now = time.time()
     with db() as c:
-        cur=c.execute("UPDATE jobs SET status='succeeded',result=?,lease_until=NULL,updated_at=? WHERE id=? AND status='running'",(json.dumps(data.result),time.time(),job_id))
-        if not cur.rowcount:raise HTTPException(409,"Job is not currently running.")
-    return {"job_id":job_id,"status":"succeeded"}
+        cur = c.execute(
+            "UPDATE jobs SET status='succeeded', result=?, lease_until=NULL, lease_token=NULL, "
+            "updated_at=? WHERE id=? AND status='running' AND lease_token=? AND lease_until>=? "
+            "AND kind!='orchestrator_shot'",
+            (json.dumps(data.result)[:50000], now, job_id, data.lease_token, now),
+        )
+        if not cur.rowcount:
+            raise HTTPException(409, "Job lease is invalid, expired, or no longer active.")
+    return {"job_id": job_id, "status": "succeeded"}
+
+
+@router.post("/workers/{job_id}/fail")
+def fail_job(job_id: str, data: JobFailure,
+             x_hifield_worker_secret: str | None = Header(default=None)):
+    _require_worker_secret(x_hifield_worker_secret)
+    now = time.time()
+    with db() as c:
+        row = c.execute(
+            "SELECT attempts FROM jobs WHERE id=? AND status='running' AND lease_token=? "
+            "AND lease_until>=? AND kind!='orchestrator_shot'",
+            (job_id, data.lease_token, now),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(409, "Job lease is invalid, expired, or no longer active.")
+        retry = data.retry and int(row["attempts"]) < 3
+        cur = c.execute(
+            "UPDATE jobs SET status=?, error=?, lease_until=NULL, lease_token=NULL, updated_at=? "
+            "WHERE id=? AND status='running' AND lease_token=? AND lease_until>=?",
+            ("queued" if retry else "failed", data.error, now, job_id, data.lease_token, now),
+        )
+        if not cur.rowcount:
+            raise HTTPException(409, "Job lease is invalid, expired, or no longer active.")
+    return {"job_id": job_id, "status": "queued" if retry else "failed"}
 
 @router.post("/pipeline/scenes/to-shots")
 def scene_to_shots(data:SceneShotRequest,user=Depends(current_user)):
