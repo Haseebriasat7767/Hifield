@@ -169,5 +169,5 @@ def update_plan_artifact(user_id: str, plan_id: str, artifact_type: str, artifac
     response = _client(client).table("hifield_plan_artifacts").update({
         "payload": payload, "status": status, "updated_at": now,
     }).eq("id", artifact_id).eq("user_id", user_id).eq("plan_id", plan_id).eq(
-        "artifact_type", artifact_type).execute()
+        "artifact_type", artifact_type).select("id").execute()
     return bool(_rows(response))
