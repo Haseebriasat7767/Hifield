@@ -13,6 +13,7 @@ from .render_queue import initialize_queue, create_job, get_job, get_worker_job,
 from urllib.parse import urlsplit
 
 from .config import settings
+from .media_storage import use_remote_media, upload_render_output
 
 class RenderError(RuntimeError):
     pass
@@ -211,7 +212,12 @@ def _run_render(job_id: str, edl: dict, title: str, width: int, height: int, fps
             raise RenderError((result.stderr or "FFmpeg render failed.")[-1800:])
         if not output.exists() or output.stat().st_size < 1024:
             raise RenderError("FFmpeg completed without producing a valid output file.")
-        job.update({"status": "succeeded", "progress": 100, "message": "Film render completed.", "output_url": f"/media/renders/{job_id}.mp4", "file_size_bytes": output.stat().st_size, "duration_seconds": round(cursor, 2)})
+        output_reference = f"/media/renders/{job_id}.mp4"
+        output_size = output.stat().st_size
+        if use_remote_media():
+            output_reference = upload_render_output(job.get("owner_id"), job_id, output)
+            output.unlink(missing_ok=True)
+        job.update({"status": "succeeded", "progress": 100, "message": "Film render completed.", "output_url": output_reference, "file_size_bytes": output_size, "duration_seconds": round(cursor, 2)})
     except subprocess.TimeoutExpired:
         job.update({"status": "failed", "message": "Render exceeded the configured time limit."})
     except Exception as exc:
