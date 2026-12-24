@@ -160,3 +160,46 @@ def create_continuity_fact(project_id: str, payload: dict, owner_id: str, *, cli
     if row is None:
         raise SupabaseRepositoryError("Continuity insert did not return a record.")
     return row
+
+
+def update_continuity_fact(project_id: str, fact_id: str, owner_id: str, payload: dict, *, client=None):
+    import time
+    owner, db = _require_owner(owner_id), _client(client)
+    _owned_project(db, project_id, owner)
+    allowed = {"entity_type", "name", "canonical_description", "attributes", "status", "source"}
+    fields = {k: v for k, v in payload.items() if k in allowed and v is not None}
+    if not fields:
+        row = _one(db.table("continuity_facts").select("*").eq("project_id", project_id)
+                   .eq("fact_id", fact_id).eq("owner_id", owner).limit(1).execute())
+        if row is None:
+            raise FileNotFoundError("Continuity fact not found.")
+        return row
+    fields["updated_at"] = time.time()
+    row = _one(db.table("continuity_facts").update(fields).eq("project_id", project_id)
+               .eq("fact_id", fact_id).eq("owner_id", owner).select("*").execute())
+    if row is None:
+        raise FileNotFoundError("Continuity fact not found.")
+    return row
+
+
+def delete_continuity_fact(project_id: str, fact_id: str, owner_id: str, *, client=None):
+    owner, db = _require_owner(owner_id), _client(client)
+    _owned_project(db, project_id, owner)
+    rows = _rows(db.table("continuity_facts").delete().eq("project_id", project_id)
+                 .eq("fact_id", fact_id).eq("owner_id", owner).select("fact_id").execute())
+    if not rows:
+        raise FileNotFoundError("Continuity fact not found.")
+    return {"fact_id": fact_id, "deleted": True}
+
+
+def continuity_context(project_id: str, owner_id: str, *, client=None):
+    facts = list_continuity_facts(project_id, owner_id, status="canon", client=client)
+    return {
+        "canonical_facts": facts,
+        "continuity_instructions": [
+            "Treat canonical continuity facts as authoritative unless a deliberate, explicitly approved story change overrides them.",
+            "Do not silently change character identity, costume, prop ownership, location geography, chronology or established world rules.",
+            "If a new request conflicts with canon, flag the conflict and propose a resolution instead of silently rewriting established facts.",
+            "Distinguish confirmed canon from proposed or retired information."
+        ]
+    }
