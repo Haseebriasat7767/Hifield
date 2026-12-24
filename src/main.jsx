@@ -4,6 +4,7 @@ import Stage3D from "./Stage3D.jsx";
 import ProductionControlCenter from "./ProductionControlCenter.jsx";
 import CharacterReconstructionStudio from "./CharacterReconstructionStudio.jsx";
 import ProjectAssetLibrary from "./ProjectAssetLibrary.jsx";
+import AuthGate from "./AuthGate.jsx";
 import {
   Activity, ArrowUpRight, Bell, BookOpen, Box, Check, ChevronDown, Clapperboard, ImagePlus, Music, ScanSearch,
   Clock3, Command, Film, FolderOpen, Gauge, Headphones, HelpCircle, Layers3, Video,
@@ -1847,4 +1848,23 @@ function ProjectCard({ project, onOpen }) {
   </article>;
 }
 
-createRoot(document.getElementById("root")).render(<App />);
+const apiBaseForAuth = (import.meta.env.VITE_HIFIELD_API_URL || "http://localhost:8000").replace(/\\/$/, "");
+const nativeFetch = window.fetch.bind(window);
+let refreshInFlight = null;
+window.fetch = async (input, init = {}) => {
+  const requestUrl = typeof input === "string" ? input : input.url;
+  let parsed;
+  try { parsed = new URL(requestUrl, window.location.href); } catch { return nativeFetch(input, init); }
+  const apiOrigin = new URL(apiBaseForAuth, window.location.href).origin;
+  if (parsed.origin !== apiOrigin || !parsed.pathname.startsWith("/api/v1/") || parsed.pathname.startsWith("/api/v1/platform/auth/")) return nativeFetch(input, init);
+  const withToken = (token) => { const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined)); if (token) headers.set("Authorization", "Bearer " + token); return { ...init, headers }; };
+  let response = await nativeFetch(input, withToken(localStorage.getItem("hifield-access-token")));
+  if (response.status !== 401) return response;
+  const refreshToken = localStorage.getItem("hifield-refresh-token");
+  if (!refreshToken) return response;
+  if (!refreshInFlight) refreshInFlight = nativeFetch(apiBaseForAuth + "/api/v1/platform/auth/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh_token: refreshToken }) }).then(async result => { const data = await result.json().catch(() => ({})); if (!result.ok || !data.access_token || !data.refresh_token) throw new Error("Session refresh failed."); localStorage.setItem("hifield-access-token", data.access_token); localStorage.setItem("hifield-refresh-token", data.refresh_token); return data.access_token; }).catch(() => { localStorage.removeItem("hifield-access-token"); localStorage.removeItem("hifield-refresh-token"); return null; }).finally(() => { refreshInFlight = null; });
+  const refreshed = await refreshInFlight;
+  if (!refreshed) return response;
+  return nativeFetch(input, withToken(refreshed));
+};
+createRoot(document.getElementById("root")).render(<AuthGate apiBase={apiBaseForAuth}><App /></AuthGate>);
