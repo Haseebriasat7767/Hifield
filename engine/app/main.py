@@ -116,7 +116,11 @@ async def enforce_security_boundaries(request: Request, call_next):
                 "rig_manifests", "character_meshes",
             }
             authorized = False
-            if len(parts) == 3 and parts[1] == "renders":
+            if len(parts) == 3 and parts[1] == "videos":
+                from .video import video_job_owned_by
+                video_id = filename = parts[2][:-4] if parts[2].endswith(".mp4") else ""
+                authorized = bool(video_id and video_job_owned_by(video_id, user["id"]))
+            elif len(parts) == 3 and parts[1] == "renders":
                 filename = parts[2]
                 render_id = filename[:-4] if filename.endswith(".mp4") else ""
                 if render_id:
@@ -206,7 +210,7 @@ def create_story_package(request: StoryPackageRequest):
         raise HTTPException(status_code=500, detail="Unexpected creative engine failure.") from exc
 
 @app.post("/api/v1/studio/run", response_model=GenerationResult)
-def run_studio_workflow(request: StudioTaskRequest):
+def run_studio_workflow(request: StudioTaskRequest, request_context: Request):
     """Run one structured creative workflow through Hifield's orchestration layer."""
     try:
         task_context = dict(request.context or {})
@@ -217,6 +221,10 @@ def run_studio_workflow(request: StudioTaskRequest):
                 task_context["visual_identity"] = visual_identity_context(project_id)
             except FileNotFoundError as exc:
                 raise ValueError("The selected continuity project does not exist.") from exc
+        user = getattr(request_context, "state", None)
+        user = getattr(user, "hifield_user", None)
+        if project_id and (not user or not project_owned_by(project_id, user["id"])):
+            raise FileNotFoundError("Project not found.")
         content = run_studio_task(
             request.task,
             request.brief.model_dump(),
@@ -232,6 +240,8 @@ def run_studio_workflow(request: StudioTaskRequest):
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ModelProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
@@ -249,10 +259,11 @@ def create_image(request: ImageGenerationRequest):
 
 
 @app.post("/api/v1/media/videos")
-def create_video(request: VideoGenerationRequest):
+def create_video(request: VideoGenerationRequest, request_context: Request):
     try:
-        result = submit_video_job(request.model_dump())
-        record_usage_event(None, "video_generation", result.get("provider", "replicate"), result.get("model", settings.video_model or "configured-video-model"), request.duration_seconds, "seconds", {"aspect_ratio": request.aspect_ratio, "job_id": result.get("job_id"), "route_attempts": result.get("route_attempts", 1)})
+        user = request_context.state.hifield_user
+        result = submit_video_job(request.model_dump(), owner_id=user["id"])
+        record_usage_event(user["id"], "video_generation", result.get("provider", "replicate"), result.get("model", settings.video_model or "configured-video-model"), request.duration_seconds, "seconds", {"aspect_ratio": request.aspect_ratio, "job_id": result.get("job_id"), "route_attempts": result.get("route_attempts", 1)})
         return result
     except EngineConfigurationError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -262,7 +273,8 @@ def create_video(request: VideoGenerationRequest):
 @app.post("/api/v1/media/videos/status")
 def video_status(request: VideoJobStatusRequest):
     try:
-        return refresh_video_job(request.job_id)
+        user = request_context.state.hifield_user
+        return refresh_video_job(request.job_id, user_id=user["id"])
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Video job not found.") from exc
     except VideoProviderError as exc:
