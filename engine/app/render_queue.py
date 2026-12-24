@@ -32,7 +32,14 @@ def _connection():
         db.close()
 
 
+def _use_supabase() -> bool:
+    return settings.render_backend == "supabase"
+
+
 def initialize_queue():
+    if _use_supabase():
+        from .supabase_render_queue import initialize_queue as initialize_cloud
+        return initialize_cloud()
     with _connection() as db:
         db.execute("""
             CREATE TABLE IF NOT EXISTS render_jobs (
@@ -67,6 +74,9 @@ def initialize_queue():
 
 
 def create_job(job: dict, payload: dict):
+    if _use_supabase():
+        from .supabase_render_queue import create_job as create_cloud
+        return create_cloud(job, payload)
     now = time.time()
     with _connection() as db:
         db.execute("""
@@ -77,7 +87,24 @@ def create_job(job: dict, payload: dict):
     return get_job(job["job_id"])
 
 
+def get_worker_job(job_id: str):
+    """Read the private render payload for the active worker only."""
+    if _use_supabase():
+        from .supabase_render_queue import get_worker_job as get_cloud
+        return get_cloud(job_id)
+    with _connection() as db:
+        row = db.execute("SELECT * FROM render_jobs WHERE job_id=?", (job_id,)).fetchone()
+    if row is None:
+        raise FileNotFoundError("Render job not found.")
+    result = dict(row)
+    result["payload"] = json.loads(result["payload"])
+    return result
+
+
 def get_job(job_id: str, user_id: str | None = None):
+    if _use_supabase():
+        from .supabase_render_queue import get_job as get_cloud
+        return get_cloud(job_id, user_id)
     with _connection() as db:
         if user_id is None:
             row = db.execute("SELECT * FROM render_jobs WHERE job_id=?", (job_id,)).fetchone()
@@ -92,6 +119,9 @@ def get_job(job_id: str, user_id: str | None = None):
 
 
 def update_job(job: dict):
+    if _use_supabase():
+        from .supabase_render_queue import update_job as update_cloud
+        return update_cloud(job)
     now = time.time()
     with _connection() as db:
         db.execute("""
@@ -107,6 +137,9 @@ def update_job(job: dict):
 
 
 def claim_next_job():
+    if _use_supabase():
+        from .supabase_render_queue import claim_next_job as claim_cloud
+        return claim_cloud()
     with _connection() as db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("""
@@ -126,6 +159,9 @@ def claim_next_job():
 
 
 def retry_job(job_id: str, user_id: str | None = None):
+    if _use_supabase():
+        from .supabase_render_queue import retry_job as retry_cloud
+        return retry_cloud(job_id, user_id)
     with _connection() as db:
         cursor = db.execute("""
             UPDATE render_jobs SET status='queued', progress=0,
