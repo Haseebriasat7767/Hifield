@@ -1,10 +1,11 @@
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
 import json
 import uuid
 import time
 import os
+import tempfile
 from collections import defaultdict, deque
 from threading import Lock
 from fastapi.middleware.cors import CORSMiddleware
@@ -111,9 +112,10 @@ async def enforce_security_boundaries(request: Request, call_next):
         except ValueError:
             from starlette.responses import JSONResponse
             return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length."})
-        if int(content_length) > 50 * 1024 * 1024:
+        max_body_bytes = 2 * 1024 * 1024 * 1024 if path.endswith("/assets/upload") else 50 * 1024 * 1024
+        if int(content_length) > max_body_bytes:
             from starlette.responses import JSONResponse
-            return JSONResponse(status_code=413, content={"detail": "Request body exceeds the 50 MB limit."})
+            return JSONResponse(status_code=413, content={"detail": "Request body exceeds the configured upload limit."})
 
     if protected:
         worker_endpoint = path in {
@@ -471,6 +473,98 @@ def create_project_asset(project_id: str, request: ProjectAssetCreate, request_c
         return add_asset(project_id, request.model_dump())
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Project not found.") from exc
+
+
+
+
+
+@app.post("/api/v1/projects/{project_id}/assets/upload", status_code=201)
+def upload_project_asset(
+    project_id: str,
+    request_context: Request,
+    file: UploadFile = File(...),
+    asset_type: str = Form("video"),
+    name: str = Form(""),
+):
+    """Stream a project asset into private Supabase Storage and register its object reference."""
+    user = request_context.state.hifield_user
+    allowed_types = {"character", "world", "scene", "shot", "storyboard", "image", "video", "audio", "document", "render", "other"}
+    allowed_mime = {
+        "video/mp4", "video/quicktime", "video/webm",
+        "image/jpeg", "image/png", "image/webp",
+        "audio/mpeg", "audio/wav", "audio/mp4", "audio/ogg",
+        "application/pdf", "application/json",
+    }
+    if asset_type not in allowed_types:
+        raise HTTPException(status_code=422, detail="Unsupported project asset type.")
+    content_type = (file.content_type or "application/octet-stream").lower()
+    if content_type not in allowed_mime:
+        raise HTTPException(status_code=415, detail="This file type is not supported for project assets.")
+    if not settings.supabase_url or not settings.supabase_service_role_key:
+        raise HTTPException(status_code=503, detail="Private Supabase Storage is not configured.")
+    original_name = Path(file.filename or "asset").name
+    suffix = Path(original_name).suffix.lower()
+    if len(suffix) > 16 or any(ch not in ".abcdefghijklmnopqrstuvwxyz0123456789" for ch in suffix):
+        raise HTTPException(status_code=422, detail="Invalid asset file extension.")
+    asset_name = (name or Path(original_name).stem or "Project asset").strip()[:200]
+    temp_path = None
+    uploaded = None
+    object_filename = "assets/" + uuid.uuid4().hex + suffix
+    total = 0
+    try:
+        with tempfile.NamedTemporaryFile(prefix="hifield-upload-", suffix=suffix, delete=False) as temp:
+            temp_path = Path(temp.name)
+            while True:
+                chunk = file.file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > 2 * 1024 * 1024 * 1024:
+                    raise HTTPException(status_code=413, detail="Project asset exceeds the 2 GB upload limit.")
+                temp.write(chunk)
+        if total == 0:
+            raise HTTPException(status_code=422, detail="Uploaded asset is empty.")
+        from .supabase_storage import upload_file, delete_object
+        uploaded = upload_file(user["id"], project_id, object_filename, temp_path, content_type)
+        payload = {
+            "asset_type": asset_type,
+            "name": asset_name,
+            "media_url": "supabase-object://" + uploaded["key"],
+            "metadata": {"storage": "supabase", "bucket": uploaded["bucket"],
+                         "object_key": uploaded["key"], "content_type": content_type,
+                         "size_bytes": total, "original_filename": original_name[:240]},
+        }
+        if settings.project_backend == "supabase":
+            return supabase_database.add_asset(project_id, payload, user["id"])
+        return add_asset(project_id, payload)
+    except FileNotFoundError as exc:
+        if uploaded:
+            try:
+                from .supabase_storage import delete_object
+                delete_object(user["id"], project_id, object_filename)
+            except Exception:
+                pass
+        raise HTTPException(status_code=404, detail="Project not found.") from exc
+    except HTTPException:
+        if uploaded:
+            try:
+                from .supabase_storage import delete_object
+                delete_object(user["id"], project_id, object_filename)
+            except Exception:
+                pass
+        raise
+    except Exception as exc:
+        if uploaded:
+            try:
+                from .supabase_storage import delete_object
+                delete_object(user["id"], project_id, object_filename)
+            except Exception:
+                pass
+        raise HTTPException(status_code=502, detail="Private project asset upload failed.") from exc
+    finally:
+        file.file.close()
+        if temp_path:
+            temp_path.unlink(missing_ok=True)
 
 
 @app.get("/api/v1/projects/{project_id}/assets")
