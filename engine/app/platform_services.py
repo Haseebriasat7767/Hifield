@@ -175,6 +175,35 @@ def _update_plan_artifact(user_id: str, plan_id: str, artifact_type: str, artifa
     return store.update_plan_artifact(user_id, plan_id, artifact_type, artifact_id, payload, status, now)
 
 
+def _save_plan_record(user_id: str, plan_id: str, artifact_type: str, record_id: str,
+                      payload: dict, status: str = "saved", now: float | None = None) -> None:
+    _save_plan_artifact(user_id, plan_id, artifact_type, record_id, payload, status, now or time.time())
+
+
+def _list_plan_records(user_id: str, plan_id: str, artifact_type: str) -> list[dict]:
+    from . import supabase_platform_store as store
+    return store.list_plan_artifact_rows(user_id, plan_id, artifact_type)
+
+
+def _get_plan_record(user_id: str, plan_id: str, artifact_type: str, record_id: str):
+    from . import supabase_platform_store as store
+    return store.get_plan_artifact(user_id, plan_id, artifact_type, record_id)
+
+
+def _delete_plan_record(user_id: str, plan_id: str, artifact_type: str, record_id: str) -> bool:
+    from . import supabase_platform_store as store
+    return store.delete_plan_artifact(user_id, plan_id, artifact_type, record_id)
+
+
+def _replace_plan_records(user_id: str, plan_id: str, artifact_type: str,
+                          records: list[dict], now: float | None = None) -> int:
+    from . import supabase_platform_store as store
+    return store.replace_plan_artifacts(user_id, plan_id, artifact_type, records, now or time.time())
+
+
+_CHARACTER_RECORD_SCOPE = "__character_reconstruction__"
+
+
 def _issue_refresh_token(user_id: str, family_id: str | None = None) -> tuple[str, str]:
     family_id = family_id or uuid.uuid4().hex
     raw = secrets.token_urlsafe(48)
