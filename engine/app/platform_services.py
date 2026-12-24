@@ -793,8 +793,8 @@ def approve_plan_quality_review(plan_id: str, data: QualityReviewApproval, user=
         if report.get("source_manifest") != _quality_source_manifest(current_jobs):
             raise HTTPException(409, "The shot media changed after this review. Run a new visual quality review before approval.")
         now = time.time()
-        c.execute("UPDATE plan_quality_reviews SET status='approved',updated_at=?,approved_by=?,approval_note=? WHERE id=?",
-                  (now, user["id"], data.note, row["id"]))
+        c.execute("UPDATE plan_quality_reviews SET status='approved',updated_at=?,approved_by=?,approval_note=? WHERE id=? AND user_id=? AND plan_id=?",
+                  (now, user["id"], data.note, row["id"], user["id"], plan_id))
     return {"plan_id": plan_id, "review_id": row["id"], "status": "approved"}
 
 
