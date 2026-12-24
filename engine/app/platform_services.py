@@ -1067,18 +1067,32 @@ def cleanup_abandoned_storage_assets(user: dict, now: float | None = None) -> di
                 (user["id"], status, cutoff),
             ).fetchall()
         for row in rows:
+            # Claim the row before touching S3 so a concurrent completion/scan
+            # cannot race cleanup and lose a valid object.
+            with db() as conn:
+                claimed = conn.execute(
+                    "UPDATE storage_assets SET status='deleting' WHERE id=? AND user_id=? "
+                    "AND status=? AND created_at=?",
+                    (row["id"], user["id"], status, row["created_at"]),
+                )
+            if not claimed.rowcount:
+                continue
             try:
                 client.delete_object(Bucket=bucket, Key=row["object_key"])
                 with db() as conn:
-                    cursor = conn.execute(
-                        "DELETE FROM storage_assets WHERE id=? AND user_id=? AND status=? AND created_at=?",
-                        (row["id"], user["id"], status, row["created_at"]),
+                    conn.execute(
+                        "DELETE FROM storage_assets WHERE id=? AND user_id=? AND status='deleting'",
+                        (row["id"], user["id"]),
                     )
-                if cursor.rowcount:
-                    deleted.append(row["id"])
-                    _audit_event(user["id"], "storage.abandoned_asset_deleted", "asset", row["id"],
-                                 {"previous_status": status})
+                deleted.append(row["id"])
+                _audit_event(user["id"], "storage.abandoned_asset_deleted", "asset", row["id"],
+                             {"previous_status": status})
             except Exception:
+                with db() as conn:
+                    conn.execute(
+                        "UPDATE storage_assets SET status=? WHERE id=? AND user_id=? AND status='deleting'",
+                        (status, row["id"], user["id"]),
+                    )
                 failed += 1
     return {
         "deleted_count": len(deleted),
@@ -1093,6 +1107,83 @@ def cleanup_abandoned_storage_assets(user: dict, now: float | None = None) -> di
 @router.post("/storage/cleanup")
 def cleanup_storage_assets(user=Depends(current_user)):
     return cleanup_abandoned_storage_assets(user)
+
+def _scan_storage_asset(asset: dict) -> str:
+    """Ask a configured trusted scanner to inspect a private S3 object; fail closed."""
+    endpoint = os.getenv("HIFIELD_MALWARE_SCAN_URL", "").strip()
+    token = os.getenv("HIFIELD_MALWARE_SCAN_TOKEN", "").strip()
+    if not endpoint or not token:
+        raise HTTPException(503, "Malware scanner is not configured; uploads remain unavailable.")
+    parsed = urlsplit(endpoint)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+        raise HTTPException(503, "Malware scanner endpoint must be a trusted HTTPS URL.")
+    import urllib.request
+    payload = json.dumps({
+        "asset_id": asset["id"], "bucket": os.getenv("HIFIELD_S3_BUCKET", ""),
+        "object_key": asset["object_key"], "content_type": asset["content_type"],
+        "size_bytes": int(asset["size_bytes"]),
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        endpoint, data=payload, method="POST",
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            verdict = json.loads(response.read(16384).decode("utf-8"))
+    except Exception as exc:
+        raise HTTPException(503, "Malware scanner unavailable; asset remains quarantined from use.") from exc
+    result = str(verdict.get("verdict", "")).lower()
+    if result not in {"clean", "infected"}:
+        raise HTTPException(503, "Malware scanner returned no authoritative verdict.")
+    return result
+
+
+def scan_pending_storage_assets(limit: int = 50) -> dict:
+    """Scan pending objects. No asset becomes available without an explicit clean verdict."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 200:
+        raise HTTPException(422, "limit must be between 1 and 200.")
+    with db() as conn:
+        rows = conn.execute(
+            "SELECT id,user_id,object_key,content_type,size_bytes FROM storage_assets "
+            "WHERE status='pending_scan' ORDER BY uploaded_at LIMIT ?", (limit,),
+        ).fetchall()
+    clean = infected = failed = 0
+    for row in rows:
+        asset = dict(row)
+        try:
+            verdict = _scan_storage_asset(asset)
+            next_status = "available" if verdict == "clean" else "quarantined"
+            with db() as conn:
+                updated = conn.execute(
+                    "UPDATE storage_assets SET status=? WHERE id=? AND user_id=? AND status='pending_scan'",
+                    (next_status, asset["id"], asset["user_id"]),
+                )
+            if updated.rowcount:
+                _audit_event(asset["user_id"], "storage.scan_" + verdict, "asset", asset["id"],
+                             {"scanner_verdict": verdict})
+                if verdict == "clean": clean += 1
+                else: infected += 1
+        except HTTPException:
+            failed += 1
+    return {"scanned": clean + infected, "clean": clean, "quarantined": infected,
+            "failed_or_unavailable": failed, "note": "Only explicit clean scanner verdicts activate assets."}
+
+
+@router.post("/workers/storage/maintain")
+def maintain_storage_assets(limit: int = 50,
+                            x_hifield_worker_secret: str | None = Header(default=None)):
+    _require_worker_secret(x_hifield_worker_secret)
+    scan = scan_pending_storage_assets(limit)
+    with db() as conn:
+        owners = [row["user_id"] for row in conn.execute(
+            "SELECT DISTINCT user_id FROM storage_assets WHERE status IN ('pending_upload','rejected')"
+        ).fetchall()]
+    cleanup = {"deleted_count": 0, "failed_count": 0}
+    for owner_id in owners:
+        result = cleanup_abandoned_storage_assets({"id": owner_id})
+        cleanup["deleted_count"] += result["deleted_count"]
+        cleanup["failed_count"] += result["failed_count"]
+    return {"scan": scan, "cleanup": cleanup}
 
 
 @router.get("/research/model-development")
