@@ -1,7 +1,7 @@
-"""SQLite-backed durable render queue and job state store.
+"""Durable render queue with SQLite-local and optional Supabase/PostgreSQL backends.
 
-SQLite is suitable for a single-host deployment. Use PostgreSQL and a distributed
-worker/lease design before running multiple hosts.
+The cloud backend uses atomic PostgreSQL claims and lease-token fencing. Render
+media itself remains local until a shared object-storage worker is deployed.
 """
 import json
 import sqlite3
