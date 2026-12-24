@@ -1,18 +1,19 @@
 from pathlib import Path
+from types import SimpleNamespace
 import pytest
 
 from app import media_storage
 
 
 def test_remote_storage_is_opt_in(monkeypatch):
-    monkeypatch.setattr(media_storage.settings, "media_storage_backend", "local")
+    monkeypatch.setattr(media_storage, "settings", SimpleNamespace(media_storage_backend="local"))
     assert media_storage.use_remote_media() is False
-    monkeypatch.setattr(media_storage.settings, "media_storage_backend", "supabase")
+    monkeypatch.setattr(media_storage, "settings", SimpleNamespace(media_storage_backend="supabase"))
     assert media_storage.use_remote_media() is True
 
 
 def test_unknown_storage_backend_fails_closed(monkeypatch):
-    monkeypatch.setattr(media_storage.settings, "media_storage_backend", "public")
+    monkeypatch.setattr(media_storage, "settings", SimpleNamespace(media_storage_backend="public"))
     with pytest.raises(RuntimeError):
         media_storage.use_remote_media()
 
