@@ -124,6 +124,10 @@ class SupabaseAuthStoreTests(unittest.TestCase):
         self.assertEqual(current["id"], "user-a")
         self.assertEqual(current["_refresh_family_id"], "family-a")
         self.assertIsNone(store.current_user("user-b", "session-a", 50, client=self.client))
+        store.create_refresh_token("refresh-a", "user-a", "family-a", "token-hash", 10, 100, client=self.client)
+        self.client.tables["hifield_auth_refresh_tokens"][0]["revoked_at"] = 40
+        self.assertIsNone(store.current_user("user-a", "session-a", 50, client=self.client))
+        self.client.tables["hifield_auth_refresh_tokens"][0]["revoked_at"] = None
         self.client.tables["hifield_auth_sessions"][0]["revoked_at"] = 40
         self.assertIsNone(store.current_user("user-a", "session-a", 50, client=self.client))
 
