@@ -139,7 +139,12 @@ def _verify_password(password: str, encoded: str) -> bool:
     except (ValueError,TypeError): return False
 
 def _supabase_auth_enabled() -> bool:
-    return settings.auth_backend == "supabase"
+    backend = settings.auth_backend
+    if backend not in {"sqlite", "supabase"}:
+        raise HTTPException(503, "HIFIELD_AUTH_BACKEND must be sqlite or supabase.")
+    if backend == "supabase" and not (settings.supabase_url and settings.supabase_service_role_key):
+        raise HTTPException(503, "Supabase authentication requires SUPABASE_URL and a backend-only SUPABASE_SERVICE_ROLE_KEY.")
+    return backend == "supabase"
 
 
 def _issue_refresh_token(user_id: str, family_id: str | None = None) -> tuple[str, str]:
