@@ -8,7 +8,7 @@ from collections import defaultdict, deque
 from threading import Lock
 from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
-from .platform_services import router as platform_router, init_platform, record_usage_event, current_user
+from .platform_services import router as platform_router, init_platform, record_usage_event, current_user, account_media_url_owned
 from .commercial_research import router as commercial_router, init_commercial
 from .video_adapters import submit_kling_omni_repair
 from .schemas import StoryPackageRequest, StudioTaskRequest, GenerationResult, ImageGenerationRequest
@@ -322,6 +322,9 @@ def create_speech(request: SpeechGenerationRequest):
 def create_render(request: RenderRequest, request_context: Request):
     try:
         user = request_context.state.hifield_user
+        for clip in request.clips:
+            if not account_media_url_owned(clip.url, user["id"]):
+                raise HTTPException(status_code=404, detail="Render media not found.")
         return submit_render(request.model_dump(), request.title, request.width, request.height, request.fps, owner_id=user["id"])
     except RenderError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
