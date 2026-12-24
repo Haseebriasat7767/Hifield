@@ -2191,8 +2191,8 @@ def generate_character_3d(brief_id: str, data: CharacterGenerationRequest, user=
             if not settings.public_base_url.startswith("https://"):
                 raise HTTPException(422, "Local reference images require HIFIELD_PUBLIC_BASE_URL to be a public HTTPS origin.")
             url = settings.public_base_url + url
-        if not url.startswith("https://"):
-            raise HTTPException(422, "Every provider reference must resolve to a public HTTPS image URL.")
+        if not approved_character_reference_url(url):
+            raise HTTPException(422, "Provider reference host is not approved. Configure HIFIELD_CHARACTER_REFERENCE_HOSTS.")
         image_urls.append(url)
     traits = brief.get("identity_locks") or {}
     trait_text = "; ".join(f"{key}: {value}" for key, value in list(traits.items())[:12])
