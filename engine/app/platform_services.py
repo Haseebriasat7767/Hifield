@@ -644,6 +644,41 @@ def list_auth_sessions(user=Depends(current_user)):
     return {"sessions":[{**dict(row),"current":row["id"]==user["_session_id"]} for row in rows]}
 
 
+@router.get("/security/audit-events")
+def list_security_audit_events(limit: int = 50, before: float | None = None,
+                               user=Depends(current_user)):
+    """Return only the caller's own security history; never expose other tenants' events."""
+    page_size = max(1, min(int(limit), 100))
+    with db() as c:
+        if before is None:
+            rows = c.execute(
+                "SELECT id,action,resource_type,resource_id,created_at,metadata_json "
+                "FROM security_audit_events WHERE actor_user_id=? "
+                "ORDER BY created_at DESC,id DESC LIMIT ?",
+                (user["id"], page_size),
+            ).fetchall()
+        else:
+            rows = c.execute(
+                "SELECT id,action,resource_type,resource_id,created_at,metadata_json "
+                "FROM security_audit_events WHERE actor_user_id=? AND created_at<? "
+                "ORDER BY created_at DESC,id DESC LIMIT ?",
+                (user["id"], float(before), page_size),
+            ).fetchall()
+    events = []
+    for row in rows:
+        try:
+            metadata = json.loads(row["metadata_json"] or "{}")
+        except (TypeError, json.JSONDecodeError):
+            metadata = {}
+        events.append({
+            "id": row["id"], "action": row["action"],
+            "resource_type": row["resource_type"], "resource_id": row["resource_id"],
+            "created_at": row["created_at"], "metadata": metadata,
+        })
+    return {"events": events, "limit": page_size,
+            "next_before": events[-1]["created_at"] if len(events) == page_size else None}
+
+
 @router.delete("/auth/sessions/{session_id}")
 def revoke_auth_session(session_id: str,user=Depends(current_user)):
     now=time.time()
