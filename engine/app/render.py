@@ -45,6 +45,21 @@ def _safe_source(value: str, owner_id=None, staging_dir=None, input_name="input"
     return candidate
 
 
+def _resolve_source(value, owner_id, staging_dir, input_name):
+    if isinstance(value, str) and value.startswith("supabase-object://"):
+        if not owner_id:
+            raise RenderError("Private media inputs require an authenticated render owner.")
+        from .media_storage import download_render_input
+        try:
+            candidate = download_render_input(value, owner_id, staging_dir / (input_name + ".bin"))
+        except Exception as exc:
+            raise RenderError("A private render input could not be securely downloaded.") from exc
+        if candidate.stat().st_size > _MAX_FILE_BYTES:
+            raise RenderError("A source media file exceeds the 2 GB render limit.")
+        return candidate
+    return _safe_source(value)
+
+
 def _write_job(job: dict) -> None:
     update_job(job)
 
@@ -94,7 +109,7 @@ def _run_render(job_id: str, edl: dict, title: str, width: int, height: int, fps
         cursor = 0.0
         previous_transition = None
         for clip in video_clips:
-            source = _safe_source(clip.get("url", ""))
+            source = _resolve_source(clip.get("url", ""), job.get("owner_id"), work, "source-" + str(len(inputs)))
             trim_in = max(0.0, float(clip.get("trimIn", 0)))
             duration = max(0.1, float(clip.get("duration", 5)) - trim_in - max(0.0, float(clip.get("trimOut", 0))))
             duration = min(duration, 1800)
