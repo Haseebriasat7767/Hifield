@@ -18,6 +18,10 @@ class Query:
         self.operation, self.payload = "insert", payload
         return self
 
+    def delete(self):
+        self.operation = "delete"
+        return self
+
     def eq(self, key, value):
         self.filters.append((key, value))
         return self
@@ -33,8 +37,12 @@ class Query:
     def execute(self):
         rows = self.client.tables.setdefault(self.table, [])
         if self.operation == "insert":
-            rows.append(dict(self.payload))
-            result = [dict(self.payload)]
+            payloads = self.payload if isinstance(self.payload, list) else [self.payload]
+            rows.extend(dict(item) for item in payloads)
+            result = [dict(item) for item in payloads]
+        elif self.operation == "delete":
+            result = [dict(row) for row in rows if all(row.get(k) == v for k, v in self.filters)]
+            self.client.tables[self.table] = [row for row in rows if not all(row.get(k) == v for k, v in self.filters)]
         else:
             result = [dict(row) for row in rows if all(row.get(k) == v for k, v in self.filters)]
         for key, desc in reversed(self.ordering):
@@ -105,6 +113,21 @@ class SupabasePlatformStoreTests(unittest.TestCase):
         self.client.rpc_results["hifield_fail_platform_job"] = "queued"
         self.assertEqual(store.fail_job("job-a","lease",100,"temporary",True,client=self.client),"queued")
         self.assertEqual(self.client.calls[-1][0], "hifield_fail_platform_job")
+
+    def test_plan_artifacts_are_replaced_and_read_with_owner_scope(self):
+        first = [{"profile_id":"ref-1","name":"Hero","status":"active"}]
+        store.replace_plan_artifacts("user-a","plan-1","identity_reference",first,10,client=self.client)
+        store.replace_plan_artifacts("user-b","plan-1","identity_reference",
+                                     [{"profile_id":"ref-b","name":"Other"}],11,client=self.client)
+        replacement = [{"profile_id":"ref-2","name":"Hero Updated","status":"active"}]
+        store.replace_plan_artifacts("user-a","plan-1","identity_reference",replacement,12,client=self.client)
+        self.assertEqual(store.list_plan_artifacts("user-a","plan-1","identity_reference",client=self.client),
+                         replacement)
+        self.assertEqual(store.list_plan_artifacts("user-b","plan-1","identity_reference",client=self.client)[0]["name"],
+                         "Other")
+        store.delete_plan_artifacts("user-a","plan-1","identity_reference",client=self.client)
+        self.assertEqual(store.list_plan_artifacts("user-a","plan-1","identity_reference",client=self.client), [])
+        self.assertEqual(len(self.client.tables["hifield_plan_artifacts"]), 1)
 
 
 if __name__ == "__main__":
