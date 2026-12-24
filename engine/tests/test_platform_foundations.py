@@ -111,6 +111,28 @@ class PlatformFoundationTests(unittest.TestCase):
                         storage_upload_intent(payload, {"id": "tenant-a"})
                     self.assertEqual(caught.exception.status_code, 422)
 
+    def test_shared_redis_rate_limit_interprets_atomic_allow_result(self):
+        import asyncio
+        class FakeRedis:
+            def __init__(self, result):
+                self.result = result
+                self.calls = []
+            async def eval(self, *args):
+                self.calls.append(args)
+                return self.result
+        async def run_case(result):
+            fake = FakeRedis(result)
+            with patch.dict("os.environ", {"HIFIELD_REDIS_URL": "redis://test"}), patch.object(
+                platform_services, "_RATE_REDIS", fake
+            ), patch.object(platform_services, "_RATE_REDIS_ERROR", None):
+                exceeded = await platform_services._distributed_rate_limit_exceeded(
+                    "tenant-a", "auth/login", 10
+                )
+            self.assertEqual(len(fake.calls), 1)
+            return exceeded
+        self.assertTrue(asyncio.run(run_case(0)))
+        self.assertFalse(asyncio.run(run_case(1)))
+
     def test_retry_policy_is_limited_to_transient_statuses(self):
         self.assertTrue(retryable_status(429))
         self.assertTrue(retryable_status(503))
