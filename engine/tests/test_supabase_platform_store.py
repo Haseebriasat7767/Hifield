@@ -1,0 +1,111 @@
+import unittest
+from types import SimpleNamespace
+
+from app import supabase_platform_store as store
+
+
+class Query:
+    def __init__(self, client, table):
+        self.client, self.table = client, table
+        self.filters, self.fields, self.ordering, self.limit_value = [], "*", [], None
+        self.operation, self.payload = "select", None
+
+    def select(self, fields="*"):
+        self.fields = fields
+        return self
+
+    def insert(self, payload):
+        self.operation, self.payload = "insert", payload
+        return self
+
+    def eq(self, key, value):
+        self.filters.append((key, value))
+        return self
+
+    def order(self, key, desc=False):
+        self.ordering.append((key, desc))
+        return self
+
+    def limit(self, value):
+        self.limit_value = value
+        return self
+
+    def execute(self):
+        rows = self.client.tables.setdefault(self.table, [])
+        if self.operation == "insert":
+            rows.append(dict(self.payload))
+            result = [dict(self.payload)]
+        else:
+            result = [dict(row) for row in rows if all(row.get(k) == v for k, v in self.filters)]
+        for key, desc in reversed(self.ordering):
+            result.sort(key=lambda row: row.get(key) or 0, reverse=desc)
+        if self.limit_value is not None:
+            result = result[:self.limit_value]
+        if self.fields != "*":
+            fields = {field.strip() for field in self.fields.split(",")}
+            result = [{key: value for key, value in row.items() if key in fields} for row in result]
+        return SimpleNamespace(data=result)
+
+
+class FakeClient:
+    def __init__(self):
+        self.tables = {}
+        self.rpc_results = {}
+        self.calls = []
+
+    def table(self, name):
+        return Query(self, name)
+
+    def rpc(self, name, params):
+        self.calls.append((name, params))
+        value = self.rpc_results.get(name)
+        return SimpleNamespace(execute=lambda: SimpleNamespace(data=value))
+
+
+class SupabasePlatformStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.client = FakeClient()
+
+    def test_usage_is_persisted_and_summary_is_user_scoped(self):
+        record = {"id":"usage-1","user_id":"user-a","project_id":"p1","task":"image",
+                  "provider":"provider","model":"model","units":2,"unit_type":"images",
+                  "cost_usd":0.2,"credits":200,"created_at":10,"metadata":{"source":"test"}}
+        store.record_usage(record, client=self.client)
+        self.assertEqual(self.client.tables["hifield_platform_usage"][0]["user_id"], "user-a")
+        self.client.rpc_results["hifield_usage_summary"] = {
+            "totals":{"cost":0.2,"credits":200,"events":1},
+            "by_model":[{"task":"image","provider":"provider","model":"model","unit_type":"images","units":2,"cost_usd":0.2,"credits":200,"events":1}]
+        }
+        result = store.usage_summary("user-a", client=self.client)
+        self.assertEqual(result["totals"]["events"], 1)
+        self.assertEqual(self.client.calls[-1][1]["p_user_id"], "user-a")
+
+    def test_jobs_are_owner_scoped_and_public_reads_hide_lease_tokens(self):
+        store.enqueue_job("job-a","user-a","transcode",{"source":"asset"},10,client=self.client)
+        self.client.tables["hifield_platform_jobs"][0]["lease_token"] = "private-token"
+        row = store.get_job("job-a","user-a",client=self.client)
+        self.assertEqual(row["payload"], {"source":"asset"})
+        self.assertNotIn("lease_token", row)
+        self.assertIsNone(store.get_job("job-a","user-b",client=self.client))
+        self.assertEqual(store.queue_summary("user-a",client=self.client),
+                         [{"kind":"transcode","status":"queued","count":1}])
+
+    def test_worker_claim_uses_postgres_rpc_and_returns_fenced_lease(self):
+        self.client.rpc_results["hifield_claim_platform_job"] = {
+            "id":"job-a","user_id":"user-a","kind":"transcode",
+            "payload":{"source":"asset"},"lease_until":400,"lease_token":"opaque-token"
+        }
+        job = store.claim_job(100,300,client=self.client)
+        self.assertEqual(job["lease_token"], "opaque-token")
+        self.assertEqual(self.client.calls[-1][0], "hifield_claim_platform_job")
+
+    def test_complete_and_fail_are_delegated_to_atomic_lease_rpcs(self):
+        self.client.rpc_results["hifield_complete_platform_job"] = True
+        self.assertTrue(store.complete_job("job-a","lease",100,{"ok":True},client=self.client))
+        self.client.rpc_results["hifield_fail_platform_job"] = "queued"
+        self.assertEqual(store.fail_job("job-a","lease",100,"temporary",True,client=self.client),"queued")
+        self.assertEqual(self.client.calls[-1][0], "hifield_fail_platform_job")
+
+
+if __name__ == "__main__":
+    unittest.main()
