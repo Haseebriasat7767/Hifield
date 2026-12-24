@@ -2875,11 +2875,16 @@ def _audio_visual_sync_manifest(jobs, audio_rows, acting_rows):
 def _build_account_audio_visual_sync(plan_id, user_id, tolerance):
     jobs = _account_plan_jobs(plan_id, user_id)
     if not jobs: raise HTTPException(404, "Production plan not found for this account.")
-    with db() as c:
-        audio_rows = c.execute("SELECT id,kind,asset_json,created_at FROM plan_audio_assets WHERE user_id=? AND plan_id=? ORDER BY created_at", (user_id, plan_id)).fetchall()
-        acting_rows = c.execute("SELECT id,acting_json,created_at FROM plan_dialogue_acting WHERE user_id=? AND plan_id=? ORDER BY created_at", (user_id, plan_id)).fetchall()
-    assets = [{**json.loads(row["asset_json"]), "id": row["id"], "kind": row["kind"]} for row in audio_rows]
-    acting = [json.loads(row["acting_json"]) for row in acting_rows]
+    if _supabase_platform_data_enabled():
+        audio_rows = _audio_asset_rows(user_id, plan_id)
+        acting_rows = _acting_rows(user_id, plan_id)
+    else:
+        with db() as c:
+            audio_rows = c.execute("SELECT id,kind,asset_json,created_at FROM plan_audio_assets WHERE user_id=? AND plan_id=? ORDER BY created_at", (user_id, plan_id)).fetchall()
+            acting_rows = c.execute("SELECT id,acting_json,created_at FROM plan_dialogue_acting WHERE user_id=? AND plan_id=? ORDER BY created_at", (user_id, plan_id)).fetchall()
+    assets = [{**row["payload"], "id": row["id"], "kind": row["kind"]} if _supabase_platform_data_enabled()
+              else {**json.loads(row["asset_json"]), "id": row["id"], "kind": row["kind"]} for row in audio_rows]
+    acting = [row["payload"] for row in acting_rows] if _supabase_platform_data_enabled() else [json.loads(row["acting_json"]) for row in acting_rows]
     try: report = build_audio_visual_sync_report(plan_id, jobs, assets, acting, tolerance)
     except ValueError as exc: raise HTTPException(422, str(exc)) from exc
     return report, _audio_visual_sync_manifest(jobs, audio_rows, acting_rows)
@@ -3046,37 +3051,65 @@ def create_audio_visual_sync_review(plan_id: str, data: AudioVisualSyncRequest, 
     report["review_id"] = review_id
     report["source_manifest"] = manifest
     report["review_status"] = "awaiting_human_approval"
-    with db() as c:
-        c.execute("INSERT INTO plan_audio_visual_sync(id,user_id,plan_id,report_json,source_manifest,created_at,status) VALUES(?,?,?,?,?,?,?)", (review_id,user["id"],plan_id,json.dumps(report),manifest,time.time(),"awaiting_human_approval"))
+    if _supabase_platform_data_enabled():
+        _save_plan_record(user["id"], plan_id, "audio_visual_sync", review_id,
+                          {"report": report, "source_manifest": manifest, "approval_note": None},
+                          "awaiting_human_approval")
+    else:
+        with db() as c:
+            c.execute("INSERT INTO plan_audio_visual_sync(id,user_id,plan_id,report_json,source_manifest,created_at,status) VALUES(?,?,?,?,?,?,?)", (review_id,user["id"],plan_id,json.dumps(report),manifest,time.time(),"awaiting_human_approval"))
     return report
 
 
 @router.get("/pipeline/plans/{plan_id}/audio-visual-sync")
 def get_audio_visual_sync_review(plan_id: str, user=Depends(current_user)):
-    with db() as c:
-        row = c.execute("SELECT report_json,source_manifest,status,approval_note FROM plan_audio_visual_sync WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"],plan_id)).fetchone()
+    if _supabase_platform_data_enabled():
+        row = _latest_record_row(user["id"], plan_id, "audio_visual_sync")
+        if row:
+            payload = row["payload"]
+            report = dict(payload.get("report") or {})
+            source_manifest, status, approval_note = payload.get("source_manifest"), row["status"], payload.get("approval_note")
+    else:
+        with db() as c:
+            row = c.execute("SELECT report_json,source_manifest,status,approval_note FROM plan_audio_visual_sync WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"],plan_id)).fetchone()
+        if row:
+            report = json.loads(row["report_json"])
+            source_manifest, status, approval_note = row["source_manifest"], row["status"], row["approval_note"]
     if not row: raise HTTPException(404, "No audio-visual synchronization review exists for this plan.")
-    report = json.loads(row["report_json"])
     _, current_manifest = _build_account_audio_visual_sync(plan_id,user["id"],report.get("tolerance_seconds",0.12))
-    report["stale"] = current_manifest != row["source_manifest"]
-    report["review_status"] = "stale" if report["stale"] else row["status"]
-    report["approval_note"] = row["approval_note"]
+    report["stale"] = current_manifest != source_manifest
+    report["review_status"] = "stale" if report["stale"] else status
+    report["approval_note"] = approval_note
     if report["stale"]: report["status"] = "stale"
     return report
 
 
 @router.post("/pipeline/plans/{plan_id}/audio-visual-sync/approve")
 def approve_audio_visual_sync_review(plan_id: str, data: AudioVisualSyncApproval, user=Depends(current_user)):
-    with db() as c:
-        row = c.execute("SELECT id,report_json,source_manifest,status FROM plan_audio_visual_sync WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"],plan_id)).fetchone()
+    if _supabase_platform_data_enabled():
+        row = _latest_record_row(user["id"], plan_id, "audio_visual_sync")
+        if row:
+            payload = dict(row["payload"])
+            report = dict(payload.get("report") or {})
+            source_manifest = payload.get("source_manifest")
+    else:
+        with db() as c:
+            row = c.execute("SELECT id,report_json,source_manifest,status FROM plan_audio_visual_sync WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"],plan_id)).fetchone()
+        if row:
+            report = json.loads(row["report_json"])
+            source_manifest = row["source_manifest"]
     if not row: raise HTTPException(404, "No audio-visual synchronization review exists for this plan.")
-    report = json.loads(row["report_json"])
     _, current_manifest = _build_account_audio_visual_sync(plan_id,user["id"],report.get("tolerance_seconds",0.12))
-    if current_manifest != row["source_manifest"]: raise HTTPException(409, "Audio, acting or picture changed after this sync review. Run a fresh synchronization review.")
+    if current_manifest != source_manifest: raise HTTPException(409, "Audio, acting or picture changed after this sync review. Run a fresh synchronization review.")
     warnings = report.get("summary",{}).get("issue_counts",{}).get("warning",0)
     if warnings and not data.acknowledge_flags: raise HTTPException(409, "Review and explicitly acknowledge synchronization warnings before approval.")
-    with db() as c:
-        c.execute("UPDATE plan_audio_visual_sync SET status='approved',approved_by=?,approval_note=? WHERE id=? AND user_id=?", (user["id"],data.note,row["id"],user["id"]))
+    if _supabase_platform_data_enabled():
+        payload.update({"report": report, "approval_note": data.note})
+        if not _update_plan_artifact(user["id"], plan_id, "audio_visual_sync", row["id"], payload, "approved", time.time()):
+            raise HTTPException(409, "Synchronization review changed; reload and retry.")
+    else:
+        with db() as c:
+            c.execute("UPDATE plan_audio_visual_sync SET status='approved',approved_by=?,approval_note=? WHERE id=? AND user_id=?", (user["id"],data.note,row["id"],user["id"]))
     return {"plan_id":plan_id,"review_id":row["id"],"status":"approved","approved_by":user["id"],"note":"Synchronization approval is bound to the exact picture, audio and acting source manifest."}
 
 
