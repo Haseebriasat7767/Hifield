@@ -75,8 +75,9 @@ async def enforce_security_boundaries(request: Request, call_next):
     user = None
 
     if protected:
-        worker_endpoint = path in _WORKER_PATH_PREFIXES or (
-            path.startswith("/api/v1/platform/workers/") and path.endswith("/complete")
+        worker_endpoint = path == "/api/v1/platform/workers/claim" or (
+            path.startswith("/api/v1/platform/workers/") and
+            path.rsplit("/", 1)[-1] in {"complete", "fail"}
         )
         signed_webhook = path.startswith(_WEBHOOK_PREFIX)
         if path not in _PUBLIC_API_PATHS and not worker_endpoint and not signed_webhook:
