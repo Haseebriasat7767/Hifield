@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from app.platform_services import account_media_reference_allowed, approved_character_reference_url
+from app.platform_services import account_media_reference_allowed, account_media_url_owned, approved_character_reference_url
 
 
 class CharacterMediaTenantIsolationTests(unittest.TestCase):
@@ -29,6 +29,36 @@ class CharacterMediaTenantIsolationTests(unittest.TestCase):
         self.assertFalse(account_media_reference_allowed(
             "/media/characters/alice/..\\\\bob\\\\asset.glb", "alice"
         ))
+
+    def test_reused_character_media_must_belong_to_requesting_account(self):
+        self.assertTrue(account_media_url_owned(
+            "/media/characters/alice/images/frame.png", "alice"
+        ))
+        self.assertFalse(account_media_url_owned(
+            "/media/characters/bob/images/frame.png", "alice"
+        ))
+
+    def test_video_media_requires_owned_video_job(self):
+        with patch("app.video.video_job_owned_by", return_value=False):
+            self.assertFalse(account_media_url_owned("/media/videos/job123.mp4", "alice"))
+        with patch("app.video.video_job_owned_by", return_value=True):
+            self.assertTrue(account_media_url_owned("/media/videos/job123.mp4", "alice"))
+
+    def test_render_media_requires_owned_render_job(self):
+        with patch("app.render_queue.get_job", side_effect=FileNotFoundError):
+            self.assertFalse(account_media_url_owned("/media/renders/job123.mp4", "alice"))
+        with patch("app.render_queue.get_job", return_value={"job_id": "job123"}):
+            self.assertTrue(account_media_url_owned("/media/renders/job123.mp4", "alice"))
+
+    def test_project_media_requires_owned_project(self):
+        with patch("app.projects.project_owned_by", return_value=False):
+            self.assertFalse(account_media_url_owned(
+                "/media/camera_paths/project-b/path.json", "alice"
+            ))
+        with patch("app.projects.project_owned_by", return_value=True):
+            self.assertTrue(account_media_url_owned(
+                "/media/camera_paths/project-a/path.json", "alice"
+            ))
 
     def test_remote_reference_requires_explicit_host_allowlist(self):
         with patch.dict("os.environ", {"HIFIELD_CHARACTER_REFERENCE_HOSTS": "images.example.com"}):
