@@ -2554,11 +2554,14 @@ def generate_plan_dialogue(plan_id: str, data: DialogueBatchRequest, user=Depend
             "volume": 100, "fade_in": 0, "fade_out": 0,
             "provider": asset.get("provider"), "model": asset.get("model"),
         }
-        with db() as c:
-            c.execute(
-                "INSERT INTO plan_audio_assets(id,user_id,plan_id,kind,asset_json,created_at) VALUES(?,?,?,?,?,?)",
-                (asset["id"], user["id"], plan_id, "dialogue", json.dumps(saved), time.time()),
-            )
+        if _supabase_platform_data_enabled():
+            _save_plan_record(user["id"], plan_id, "audio_asset", asset["id"], {**saved, "kind": "dialogue"}, "active")
+        else:
+            with db() as c:
+                c.execute(
+                    "INSERT INTO plan_audio_assets(id,user_id,plan_id,kind,asset_json,created_at) VALUES(?,?,?,?,?,?)",
+                    (asset["id"], user["id"], plan_id, "dialogue", json.dumps(saved), time.time()),
+                )
         generated.append(saved)
     return {
         "plan_id": plan_id, "generated": len(generated), "assets": generated,
@@ -2625,16 +2628,22 @@ def create_plan_dialogue_correction(plan_id: str, data: DialogueCorrectionReques
         duration=measured_duration, replaces_asset_id=data.replaces_asset_id,
         emotion=data.emotion, delivery=data.delivery, lip_sync=lip_sync,
     )
-    with db() as c:
-        c.execute(
-            "INSERT INTO plan_audio_assets(id,user_id,plan_id,kind,asset_json,created_at) VALUES(?,?,?,?,?,?)",
-            (candidate["id"], user["id"], plan_id, "dialogue_candidate", json.dumps(candidate), time.time()),
-        )
+    if _supabase_platform_data_enabled():
+        _save_plan_record(user["id"], plan_id, "audio_asset", candidate["id"],
+                          {**candidate, "kind": "dialogue_candidate"}, "pending")
         if alignment:
+            _save_plan_record(user["id"], plan_id, "dialogue_animation", candidate["id"], alignment, "aligned")
+    else:
+        with db() as c:
             c.execute(
-                "INSERT INTO plan_dialogue_animations(id,user_id,plan_id,animation_json,created_at) VALUES(?,?,?,?,?)",
-                (candidate["id"], user["id"], plan_id, json.dumps(alignment), time.time()),
+                "INSERT INTO plan_audio_assets(id,user_id,plan_id,kind,asset_json,created_at) VALUES(?,?,?,?,?,?)",
+                (candidate["id"], user["id"], plan_id, "dialogue_candidate", json.dumps(candidate), time.time()),
             )
+            if alignment:
+                c.execute(
+                    "INSERT INTO plan_dialogue_animations(id,user_id,plan_id,animation_json,created_at) VALUES(?,?,?,?,?)",
+                    (candidate["id"], user["id"], plan_id, json.dumps(alignment), time.time()),
+                )
     return {
         "plan_id": plan_id, "candidate": candidate,
         "lip_sync": lip_sync,
@@ -2649,14 +2658,17 @@ def create_plan_dialogue_correction(plan_id: str, data: DialogueCorrectionReques
 def create_plan_dialogue_acting(plan_id: str, candidate_id: str, data: ActingPerformanceRequest, user=Depends(current_user)):
     if not _account_plan_jobs(plan_id, user["id"]):
         raise HTTPException(404, "Production plan not found for this account.")
-    with db() as c:
-        row = c.execute(
-            "SELECT kind,asset_json FROM plan_audio_assets WHERE id=? AND user_id=? AND plan_id=? AND kind IN ('dialogue','dialogue_candidate')",
-            (candidate_id, user["id"], plan_id),
-        ).fetchone()
+    if _supabase_platform_data_enabled():
+        row = _get_audio_asset(user["id"], plan_id, candidate_id, {"dialogue", "dialogue_candidate"})
+    else:
+        with db() as c:
+            row = c.execute(
+                "SELECT kind,asset_json FROM plan_audio_assets WHERE id=? AND user_id=? AND plan_id=? AND kind IN ('dialogue','dialogue_candidate')",
+                (candidate_id, user["id"], plan_id),
+            ).fetchone()
     if not row:
         raise HTTPException(404, "Active or pending dialogue take was not found.")
-    asset = json.loads(row["asset_json"])
+    asset = row["payload"] if _supabase_platform_data_enabled() else json.loads(row["asset_json"])
     from .acting_engine import build_audio_driven_acting
     from .audio_alignment import AudioAlignmentError
     from .performance_director import PerformanceDirectorError
@@ -2673,11 +2685,14 @@ def create_plan_dialogue_acting(plan_id: str, candidate_id: str, data: ActingPer
         raise HTTPException(422, str(exc)[:800]) from exc
     acting["dialogue_asset_id"] = candidate_id
     acting["dialogue_asset_status"] = row["kind"]
-    with db() as c:
-        c.execute(
-            "INSERT INTO plan_dialogue_acting(id,user_id,plan_id,acting_json,created_at) VALUES(?,?,?,?,?)",
-            (acting["acting_id"], user["id"], plan_id, json.dumps(acting), time.time()),
-        )
+    if _supabase_platform_data_enabled():
+        _save_plan_record(user["id"], plan_id, "dialogue_acting", acting["acting_id"], acting, "saved")
+    else:
+        with db() as c:
+            c.execute(
+                "INSERT INTO plan_dialogue_acting(id,user_id,plan_id,acting_json,created_at) VALUES(?,?,?,?,?)",
+                (acting["acting_id"], user["id"], plan_id, json.dumps(acting), time.time()),
+            )
     return {"plan_id": plan_id, "acting_id": acting["acting_id"],
             "character_name": acting["character_name"], "duration_seconds": acting["duration_seconds"],
             "fps": acting["fps"], "keyframe_count": acting["keyframe_count"],
@@ -2699,38 +2714,46 @@ def create_plan_dialogue_acting(plan_id: str, candidate_id: str, data: ActingPer
 def get_plan_dialogue_acting(plan_id: str, candidate_id: str, user=Depends(current_user)):
     if not _account_plan_jobs(plan_id, user["id"]):
         raise HTTPException(404, "Production plan not found for this account.")
-    with db() as c:
-        row = c.execute(
-            "SELECT acting_json FROM plan_dialogue_acting WHERE id=? AND user_id=? AND plan_id=?",
-            (candidate_id, user["id"], plan_id),
-        ).fetchone()
-        if not row:
-            rows = c.execute(
-                "SELECT acting_json FROM plan_dialogue_acting WHERE user_id=? AND plan_id=? ORDER BY created_at DESC",
-                (user["id"], plan_id),
-            ).fetchall()
-            row = next(
-                (item for item in rows
-                 if json.loads(item["acting_json"]).get("dialogue_asset_id") == candidate_id),
-                None,
-            )
+    if _supabase_platform_data_enabled():
+        rows = _acting_rows(user["id"], plan_id)
+        row = next((item for item in rows if item["id"] == candidate_id or
+                    item["payload"].get("dialogue_asset_id") == candidate_id), None)
+    else:
+        with db() as c:
+            row = c.execute(
+                "SELECT acting_json FROM plan_dialogue_acting WHERE id=? AND user_id=? AND plan_id=?",
+                (candidate_id, user["id"], plan_id),
+            ).fetchone()
+            if not row:
+                rows = c.execute(
+                    "SELECT acting_json FROM plan_dialogue_acting WHERE user_id=? AND plan_id=? ORDER BY created_at DESC",
+                    (user["id"], plan_id),
+                ).fetchall()
+                row = next(
+                    (item for item in rows
+                     if json.loads(item["acting_json"]).get("dialogue_asset_id") == candidate_id),
+                    None,
+                )
     if not row:
         raise HTTPException(404, "No unified acting track was found for this dialogue take.")
-    return json.loads(row["acting_json"])
+    return row["payload"] if _supabase_platform_data_enabled() else json.loads(row["acting_json"])
 
 
 @router.get("/pipeline/plans/{plan_id}/dialogue-corrections/{candidate_id}/lip-sync")
 def get_plan_dialogue_lip_sync(plan_id: str, candidate_id: str, user=Depends(current_user)):
     if not _account_plan_jobs(plan_id, user["id"]):
         raise HTTPException(404, "Production plan not found for this account.")
-    with db() as c:
-        row = c.execute(
-            "SELECT animation_json FROM plan_dialogue_animations WHERE id=? AND user_id=? AND plan_id=?",
-            (candidate_id, user["id"], plan_id),
-        ).fetchone()
+    if _supabase_platform_data_enabled():
+        row = _animation_row(user["id"], plan_id, candidate_id)
+    else:
+        with db() as c:
+            row = c.execute(
+                "SELECT animation_json FROM plan_dialogue_animations WHERE id=? AND user_id=? AND plan_id=?",
+                (candidate_id, user["id"], plan_id),
+            ).fetchone()
     if not row:
         raise HTTPException(404, "No audio-aligned facial animation is available for this take.")
-    return json.loads(row["animation_json"])
+    return row["payload"] if _supabase_platform_data_enabled() else json.loads(row["animation_json"])
 
 
 @router.post("/pipeline/plans/{plan_id}/dialogue-corrections/{candidate_id}/approve")
@@ -2786,11 +2809,15 @@ def save_plan_music_assets(plan_id: str, data: PlanMusicAssetBatch, user=Depends
         asset["id"] = asset["id"] or uuid.uuid4().hex
         asset["volume"] = min(100, asset["volume"])
         assets.append(asset)
-    with db() as c:
-        c.execute("DELETE FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='music'", (user["id"], plan_id))
-        for asset in assets:
-            c.execute("INSERT INTO plan_audio_assets(id,user_id,plan_id,kind,asset_json,created_at) VALUES(?,?,?,?,?,?)",
-                      (asset["id"], user["id"], plan_id, "music", json.dumps(asset), time.time()))
+    if _supabase_platform_data_enabled():
+        _replace_plan_records(user["id"], plan_id, "audio_asset",
+                              [{**asset, "kind": "music"} for asset in assets])
+    else:
+        with db() as c:
+            c.execute("DELETE FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='music'", (user["id"], plan_id))
+            for asset in assets:
+                c.execute("INSERT INTO plan_audio_assets(id,user_id,plan_id,kind,asset_json,created_at) VALUES(?,?,?,?,?,?)",
+                          (asset["id"], user["id"], plan_id, "music", json.dumps(asset), time.time()))
     return {"plan_id": plan_id, "saved": len(assets), "assets": assets}
 
 
@@ -2798,12 +2825,16 @@ def save_plan_music_assets(plan_id: str, data: PlanMusicAssetBatch, user=Depends
 def list_plan_audio_assets(plan_id: str, user=Depends(current_user)):
     if not _account_plan_jobs(plan_id, user["id"]):
         raise HTTPException(404, "Production plan not found for this account.")
-    with db() as c:
-        rows = c.execute(
-            "SELECT kind,asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? ORDER BY created_at",
-            (user["id"], plan_id),
-        ).fetchall()
-    return {"plan_id": plan_id, "assets": [{**json.loads(row["asset_json"]), "kind": row["kind"]} for row in rows]}
+    if _supabase_platform_data_enabled():
+        assets = [{**row["payload"], "kind": row["kind"]} for row in _audio_asset_rows(user["id"], plan_id)]
+    else:
+        with db() as c:
+            rows = c.execute(
+                "SELECT kind,asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? ORDER BY created_at",
+                (user["id"], plan_id),
+            ).fetchall()
+        assets = [{**json.loads(row["asset_json"]), "kind": row["kind"]} for row in rows]
+    return {"plan_id": plan_id, "assets": assets}
 
 
 
