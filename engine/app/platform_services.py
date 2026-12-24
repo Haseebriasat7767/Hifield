@@ -3047,7 +3047,7 @@ def list_plan_audio_assets(plan_id: str, user=Depends(current_user)):
 
 
 def _audio_visual_sync_manifest(jobs, audio_rows, acting_rows):
-    audio_rows = [row for row in audio_rows if row.get("kind") in {"dialogue", "music", "sfx", "ambience"}]
+    audio_rows = [row for row in audio_rows if row["kind"] in {"dialogue", "music", "sfx", "ambience"}]
     source = {
         "shots": [{"id": row.get("id"), "status": row.get("status"), "payload": row.get("payload"), "result": row.get("result")} for row in jobs],
         "audio": [{"id": row["id"], "kind": row["kind"], "asset_json": row["asset_json"], "created_at": row["created_at"]} for row in audio_rows],
