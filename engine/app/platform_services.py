@@ -2383,33 +2383,44 @@ def create_director_cuts(plan_id: str, data: DirectorCutRequest, user=Depends(cu
     if not jobs:
         raise HTTPException(404, "Production plan not found for this account.")
     manifest = _approved_release_manifest(plan_id, user["id"], jobs)
-    with db() as c:
-        director = c.execute("SELECT report_json FROM plan_director_reviews WHERE user_id=? AND plan_id=? AND status='approved' ORDER BY created_at DESC LIMIT 1",
-                             (user["id"], plan_id)).fetchone()
-        voice_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='dialogue' ORDER BY created_at",
-                               (user["id"], plan_id)).fetchall()
-        music_rows = c.execute("SELECT kind,asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind IN ('music','sfx','ambience') ORDER BY created_at",
-                               (user["id"], plan_id)).fetchall()
+    if _supabase_platform_data_enabled():
+        director_row = _latest_plan_artifact(user["id"], plan_id, "director_review")
+        director = dict(director_row["payload"]) if director_row and director_row["status"] == "approved" else None
+        audio_rows = _audio_asset_rows(user["id"], plan_id, {"dialogue"})
+        music_rows = _audio_asset_rows(user["id"], plan_id, {"music", "sfx", "ambience"})
+    else:
+        with db() as c:
+            director_row = c.execute("SELECT report_json FROM plan_director_reviews WHERE user_id=? AND plan_id=? AND status='approved' ORDER BY created_at DESC LIMIT 1",
+                                     (user["id"], plan_id)).fetchone()
+            voice_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='dialogue' ORDER BY created_at",
+                                   (user["id"], plan_id)).fetchall()
+            music_rows = c.execute("SELECT kind,asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind IN ('music','sfx','ambience') ORDER BY created_at",
+                                   (user["id"], plan_id)).fetchall()
+        director = json.loads(director_row["report_json"]) if director_row else None
+        audio_rows = [{"payload": json.loads(row["asset_json"])} for row in voice_rows]
     if not director:
         raise HTTPException(409, "Approve a director review before generating alternative cuts.")
     try:
-        base = build_plan_edl(plan_id, jobs, data.title,
-                              [json.loads(x["asset_json"]) for x in voice_rows],
-                              [json.loads(x["asset_json"]) for x in music_rows])
-        report = json.loads(director["report_json"])
-        versions = build_director_cut_versions(base, report)
+        voices = [row["payload"] for row in audio_rows] if _supabase_platform_data_enabled() else [row["payload"] for row in audio_rows]
+        music = ([{**row["payload"], "kind": row["kind"]} for row in music_rows] if _supabase_platform_data_enabled()
+                 else [{**json.loads(row["asset_json"]), "kind": row["kind"]} for row in music_rows])
+        base = build_plan_edl(plan_id, jobs, data.title, voices, music)
+        versions = build_director_cut_versions(base, director)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     now = time.time()
     response = []
-    with db() as c:
-        for version in versions:
-            version["source_manifest"] = manifest
-            version["plan_id"] = plan_id
-            c.execute("INSERT INTO plan_director_cuts(id,user_id,plan_id,version_id,cut_json,source_manifest,created_at) VALUES(?,?,?,?,?,?,?) "
-                      "ON CONFLICT(user_id,plan_id,version_id) DO UPDATE SET id=excluded.id,cut_json=excluded.cut_json,source_manifest=excluded.source_manifest,created_at=excluded.created_at",
-                      (uuid.uuid4().hex, user["id"], plan_id, version["version_id"], json.dumps(version), manifest, now))
-            response.append({k: v for k, v in version.items() if k != "edl"})
+    for version in versions:
+        version["source_manifest"] = manifest
+        version["plan_id"] = plan_id
+        if _supabase_platform_data_enabled():
+            _save_plan_record(user["id"], plan_id, "director_cut_version", version["version_id"], version, "saved", now)
+        else:
+            with db() as c:
+                c.execute("INSERT INTO plan_director_cuts(id,user_id,plan_id,version_id,cut_json,source_manifest,created_at) VALUES(?,?,?,?,?,?,?) "
+                          "ON CONFLICT(user_id,plan_id,version_id) DO UPDATE SET id=excluded.id,cut_json=excluded.cut_json,source_manifest=excluded.source_manifest,created_at=excluded.created_at",
+                          (uuid.uuid4().hex, user["id"], plan_id, version["version_id"], json.dumps(version), manifest, now))
+        response.append({k: v for k, v in version.items() if k != "edl"})
     return {"plan_id": plan_id, "versions": response,
             "note": "Three separate editable EDL versions were saved. The original cut remains unchanged; render a version to preview it."}
 
@@ -2420,14 +2431,22 @@ def list_director_cuts(plan_id: str, user=Depends(current_user)):
     if not jobs:
         raise HTTPException(404, "Production plan not found for this account.")
     manifest = _quality_source_manifest(jobs)
-    with db() as c:
-        rows = c.execute("SELECT version_id,cut_json,source_manifest FROM plan_director_cuts WHERE user_id=? AND plan_id=? ORDER BY created_at,version_id",
-                         (user["id"], plan_id)).fetchall()
-    versions = []
-    for row in rows:
-        item = json.loads(row["cut_json"])
-        item["stale"] = row["source_manifest"] != manifest
-        versions.append({k: v for k, v in item.items() if k != "edl"})
+    if _supabase_platform_data_enabled():
+        rows = _list_plan_records(user["id"], plan_id, "director_cut_version")
+        versions = []
+        for row in rows:
+            item = dict(row["payload"])
+            item["stale"] = item.get("source_manifest") != manifest
+            versions.append({k: v for k, v in item.items() if k != "edl"})
+    else:
+        with db() as c:
+            rows = c.execute("SELECT version_id,cut_json,source_manifest FROM plan_director_cuts WHERE user_id=? AND plan_id=? ORDER BY created_at,version_id",
+                             (user["id"], plan_id)).fetchall()
+        versions = []
+        for row in rows:
+            item = json.loads(row["cut_json"])
+            item["stale"] = row["source_manifest"] != manifest
+            versions.append({k: v for k, v in item.items() if k != "edl"})
     return {"plan_id": plan_id, "versions": versions}
 
 
@@ -2437,14 +2456,20 @@ def render_director_cut(plan_id: str, version_id: str, user=Depends(current_user
     if not jobs:
         raise HTTPException(404, "Production plan not found for this account.")
     manifest = _approved_release_manifest(plan_id, user["id"], jobs)
-    with db() as c:
-        row = c.execute("SELECT cut_json,source_manifest FROM plan_director_cuts WHERE user_id=? AND plan_id=? AND version_id=?",
-                        (user["id"], plan_id, version_id)).fetchone()
+    if _supabase_platform_data_enabled():
+        row = _get_plan_record(user["id"], plan_id, "director_cut_version", version_id)
+        version = dict(row["payload"]) if row else None
+        source_manifest = version.get("source_manifest") if version else None
+    else:
+        with db() as c:
+            row = c.execute("SELECT cut_json,source_manifest FROM plan_director_cuts WHERE user_id=? AND plan_id=? AND version_id=?",
+                            (user["id"], plan_id, version_id)).fetchone()
+        version = json.loads(row["cut_json"]) if row else None
+        source_manifest = row["source_manifest"] if row else None
     if not row:
         raise HTTPException(404, "Director cut version not found.")
-    if row["source_manifest"] != manifest:
+    if source_manifest != manifest:
         raise HTTPException(409, "This cut was built from different source footage. Generate fresh alternatives.")
-    version = json.loads(row["cut_json"])
     edl = version["edl"]
     try:
         render_job = submit_render(edl, edl.get("title", version.get("name", "Hifield Film")),
