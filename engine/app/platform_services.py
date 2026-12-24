@@ -1,6 +1,7 @@
 """Platform foundations: accounts, routing, metering, pipeline planning, jobs and object storage."""
 from __future__ import annotations
 import hashlib, hmac, json, os, secrets, sqlite3, time, uuid, base64
+from urllib.parse import urlsplit
 from pathlib import Path
 from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -242,7 +243,7 @@ class AudioVisualSyncApproval(BaseModel):
 def account_media_reference_allowed(url: str, user_id: str) -> bool:
     """Allow local character media references only inside the caller's private namespace."""
     value = str(url or "")
-    if not value.startswith("/media/") or any(token in value for token in ("?", "#", "%", "\\\\")):
+    if not value.startswith("/media/") or any(token in value for token in ("?", "#", "%", "\\")):
         return False
     parts = value.split("/")
     safe_user = "".join(ch for ch in str(user_id) if ch.isalnum() or ch in "-_")[:80] or "user"
@@ -250,6 +251,28 @@ def account_media_reference_allowed(url: str, user_id: str) -> bool:
         return False
     return all(part and part not in {".", ".."} and all(ch.isalnum() or ch in "-_." for ch in part)
                for part in parts[3:])
+
+
+def approved_character_reference_url(url: str) -> bool:
+    """Allow remote provider references only on explicitly configured HTTPS hosts."""
+    try:
+        parsed = urlsplit(str(url or ""))
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+            return False
+        if parsed.port not in (None, 443) or parsed.fragment or parsed.query:
+            return False
+        host = parsed.hostname.rstrip(".").lower()
+        configured = {
+            item.strip().lower().rstrip(".")
+            for item in os.getenv("HIFIELD_CHARACTER_REFERENCE_HOSTS", "").split(",")
+            if item.strip()
+        }
+        public_host = urlsplit(settings.public_base_url).hostname if settings.public_base_url else None
+        if public_host:
+            configured.add(public_host.lower().rstrip("."))
+        return bool(host and host in configured)
+    except (TypeError, ValueError):
+        return False
 
 
 class CharacterReconstructionRequest(BaseModel):
@@ -2111,9 +2134,12 @@ router.include_router(audio_generation_router)
 def create_character_reconstruction_brief(data: CharacterReconstructionRequest, user=Depends(current_user)):
     """Create a reference-grounded 3D reconstruction brief; does not generate a mesh."""
     for reference in data.references:
-        image_url = str(reference.get("image_url") or "")
-        if image_url.startswith("/media/") and not account_media_reference_allowed(image_url, user["id"]):
-            raise HTTPException(404, "Reference media not found for this account.")
+        image_url = str(reference.get("image_url") or reference.get("url") or "").strip()
+        if image_url.startswith("/media/"):
+            if not account_media_reference_allowed(image_url, user["id"]):
+                raise HTTPException(404, "Reference media not found for this account.")
+        elif not approved_character_reference_url(image_url):
+            raise HTTPException(422, "Remote reference host is not approved. Configure HIFIELD_CHARACTER_REFERENCE_HOSTS with trusted HTTPS image hosts.")
     try:
         report = build_reconstruction_brief(
             data.character_name, data.references, data.identity_profile,
