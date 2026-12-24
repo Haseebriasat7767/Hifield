@@ -109,7 +109,12 @@ def _upload_resumable(owner_id: str, project_id: str, filename: str, local_path,
         location = response.headers.get("Location")
         if response.status not in (201, 204) or not location:
             raise RuntimeError("Supabase did not create a resumable upload session.")
-    if not location.startswith(_resumable_endpoint().rsplit("/", 1)[0]):
+    from urllib.parse import urlsplit
+    expected = urlsplit(_resumable_endpoint())
+    actual = urlsplit(location)
+    if (actual.scheme != "https" or actual.hostname != expected.hostname or
+            not actual.path.startswith("/storage/v1/upload/resumable/") or
+            actual.username or actual.password):
         raise RuntimeError("Supabase returned an unexpected resumable upload URL.")
     chunk_size = 6 * 1024 * 1024
     offset = 0
