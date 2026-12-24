@@ -924,8 +924,8 @@ def upload_signature_matches(content_type: str, prefix: bytes) -> bool:
     if not isinstance(prefix, bytes) or not prefix:
         return False
     signatures = {
-        "image/png": lambda b: b.startswith(b"\\x89PNG\\r\\n\\x1a\\n"),
-        "image/jpeg": lambda b: b.startswith(b"\\xff\\xd8\\xff"),
+        "image/png": lambda b: b.startswith(b"\x89PNG\r\n\x1a\n"),
+        "image/jpeg": lambda b: b.startswith(b"\xff\xd8\xff"),
         "image/webp": lambda b: len(b) >= 12 and b[:4] == b"RIFF" and b[8:12] == b"WEBP",
         "audio/wav": lambda b: len(b) >= 12 and b[:4] == b"RIFF" and b[8:12] == b"WAVE",
         "audio/x-wav": lambda b: len(b) >= 12 and b[:4] == b"RIFF" and b[8:12] == b"WAVE",
@@ -933,7 +933,7 @@ def upload_signature_matches(content_type: str, prefix: bytes) -> bool:
         "audio/mp4": lambda b: len(b) >= 8 and b[4:8] == b"ftyp",
         "audio/ogg": lambda b: b.startswith(b"OggS"),
         "video/mp4": lambda b: len(b) >= 8 and b[4:8] == b"ftyp",
-        "video/webm": lambda b: b.startswith(b"\\x1a\\x45\\xdf\\xa3"),
+        "video/webm": lambda b: b.startswith(b"\x1a\x45\xdf\xa3"),
         "model/gltf-binary": lambda b: b.startswith(b"glTF"),
         "application/json": lambda b: b.lstrip().startswith((b"{", b"[")),
     }
