@@ -26,7 +26,7 @@ begin
     insert into public.hifield_plan_artifacts
         (id, user_id, plan_id, artifact_type, payload, status, created_at, updated_at)
     select
-        coalesce(nullif(item->>'profile_id', ''), gen_random_uuid()::text),
+        coalesce(nullif(item->>'profile_id', ''), nullif(item->>'id', ''), gen_random_uuid()::text),
         p_user_id,
         p_plan_id,
         p_artifact_type,
