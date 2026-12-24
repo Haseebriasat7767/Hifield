@@ -230,6 +230,14 @@ async def start_background_workers():
             _RATE_REDIS = None
             _RATE_REDIS_ERROR = "unavailable"
     init_platform()
+
+
+@app.on_event("shutdown")
+async def close_shared_rate_limiter():
+    global _RATE_REDIS
+    if _RATE_REDIS is not None:
+        await _RATE_REDIS.aclose()
+        _RATE_REDIS = None
     init_commercial()
     initialize_projects()
     initialize_continuity()
