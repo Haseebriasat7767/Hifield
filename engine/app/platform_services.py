@@ -345,7 +345,23 @@ def account_media_url_owned(url: str, user_id: str) -> bool:
         except (ImportError, ValueError):
             return False
         from .projects import project_owned_by
-        return bool(project_owned_by(parts[1], user_id))
+        if not project_owned_by(parts[1], user_id):
+            return False
+        try:
+            from .config import settings
+            if settings.project_backend == "supabase":
+                from .supabase_database import list_assets
+                assets = list_assets(parts[1], user_id)
+            else:
+                from .projects import list_assets
+                assets = list_assets(parts[1])
+            return any(
+                asset.get("media_url") == value and
+                (asset.get("metadata") or {}).get("scan_status") == "available"
+                for asset in assets
+            )
+        except Exception:
+            return False
     try:
         parsed = urlsplit(value)
     except ValueError:
