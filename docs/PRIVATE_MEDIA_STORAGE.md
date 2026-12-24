@@ -29,7 +29,12 @@ temporary file, enforces a 2 GB ceiling and MIME allowlist, uploads to the
 owner/project namespace, then registers the private object reference in the
 project asset catalog. If catalog registration fails, it attempts to delete
 the uploaded object. The endpoint requires the backend-only Supabase service
-role key and the `python-multipart` dependency.
+role key, `python-multipart`, and a configured HTTPS malware scanner
+(`HIFIELD_MALWARE_SCAN_URL` plus `HIFIELD_MALWARE_SCAN_TOKEN`). It checks file
+signatures, sends a five-minute signed download URL to the scanner, and only
+registers an asset when the scanner returns `verdict=clean`, `format_valid=true`,
+a parser name, and a valid SHA-256 digest. If the scanner is absent, unavailable,
+or returns incomplete evidence, the upload is rejected and its object is deleted.
 
 ## Current boundary — not production-ready for full films yet
 
