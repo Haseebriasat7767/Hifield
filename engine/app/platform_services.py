@@ -1161,14 +1161,21 @@ def orchestrate_production(data: OrchestratorRequest, user=Depends(current_user)
     plan_id = shot_jobs[0]["payload"]["plan_id"]
     now = time.time()
     queued = []
-    with db() as c:
+    if _supabase_platform_data_enabled():
+        from . import supabase_platform_store as store
         for item in shot_jobs:
             job_id = uuid.uuid4().hex
-            c.execute(
-                "INSERT INTO jobs(id,user_id,kind,payload,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
-                (job_id, user["id"], item["kind"], json.dumps(item["payload"]), "queued", now, now)
-            )
+            store.enqueue_job(job_id, user["id"], item["kind"], item["payload"], now)
             queued.append({"job_id": job_id, "shot_id": item["payload"]["shot"]["shot_id"], "status": "queued"})
+    else:
+        with db() as c:
+            for item in shot_jobs:
+                job_id = uuid.uuid4().hex
+                c.execute(
+                    "INSERT INTO jobs(id,user_id,kind,payload,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                    (job_id, user["id"], item["kind"], json.dumps(item["payload"]), "queued", now, now)
+                )
+                queued.append({"job_id": job_id, "shot_id": item["payload"]["shot"]["shot_id"], "status": "queued"})
     return {
         "plan_id": plan_id,
         "project_id": data.project_id,
@@ -1486,6 +1493,24 @@ def model_development_roadmap(user=Depends(current_user)):
     return {"stage":"research_planning","phases":[{"name":"data governance","deliverables":["licensed dataset inventory","consent/provenance manifest","PII and rights screening"]},{"name":"baseline evaluation","deliverables":["task-specific benchmark","provider baseline","quality and latency metrics"]},{"name":"adaptation","deliverables":["task-specific fine-tunes or LoRA experiments","versioned training configs","held-out evaluation"]},{"name":"foundation research","deliverables":["compute and GPU budget","data scale study","safety and copyright review","reproducibility plan"]}],"status":"No proprietary foundation model has been trained by this repository. Foundation training is a separate research and compute programme."}
 
 def _account_plan_jobs(plan_id: str, user_id: str):
+    if _supabase_platform_data_enabled():
+        from . import supabase_platform_store as store
+        records = store.list_jobs(user_id, "orchestrator_shot")
+        jobs = []
+        for record in records:
+            row = dict(record)
+            payload = row.get("payload") or {}
+            result = row.get("result")
+            if isinstance(payload, str):
+                try: payload = json.loads(payload)
+                except (TypeError, json.JSONDecodeError): continue
+            if isinstance(result, str):
+                try: result = json.loads(result) if result else None
+                except (TypeError, json.JSONDecodeError): result = None
+            row["payload"], row["result"] = payload, result
+            if payload.get("plan_id") == plan_id:
+                jobs.append(row)
+        return jobs
     with db() as c:
         records = c.execute(
             "SELECT id,kind,payload,status,result,error,created_at,updated_at FROM jobs WHERE user_id=? AND kind='orchestrator_shot' ORDER BY created_at",
