@@ -70,10 +70,16 @@ class PlatformFoundationTests(unittest.TestCase):
                 platform_services.logout(user_a)
                 with self.assertRaises(HTTPException):
                     platform_services.current_user("Bearer " + token_a)
-                self.assertEqual(
-                    platform_services.current_user("Bearer " + token_b)["id"],
-                    "tenant-a",
-                )
+                active_user = platform_services.current_user("Bearer " + token_b)
+                self.assertEqual(active_user["id"], "tenant-a")
+                sessions = platform_services.list_auth_sessions(active_user)["sessions"]
+                self.assertEqual(len(sessions), 1)
+                self.assertTrue(sessions[0]["current"])
+                token_c = platform_services._token("tenant-a")
+                session_c = platform_services.current_user("Bearer " + token_c)["_session_id"]
+                platform_services.revoke_auth_session(session_c, active_user)
+                with self.assertRaises(HTTPException):
+                    platform_services.current_user("Bearer " + token_c)
                 platform_services.revoke_all_sessions(
                     platform_services.current_user("Bearer " + token_b)
                 )
