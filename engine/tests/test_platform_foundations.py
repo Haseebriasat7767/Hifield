@@ -289,6 +289,24 @@ class PlatformFoundationTests(unittest.TestCase):
                     [{"kind": "provider_video", "status": "queued", "count": 1}],
                 )
 
+    def test_provider_orchestration_rejects_foreign_project_before_queueing(self):
+        from app.platform_services import OrchestratorRequest, orchestrate_production
+        request = OrchestratorRequest(
+            project_id="project-b",
+            scenes=[{"scene_id": "scene-1", "scene_text": "A character enters a quiet room and looks around."}],
+        )
+        with patch("app.projects.project_owned_by", return_value=False):
+            with self.assertRaises(HTTPException) as denied:
+                orchestrate_production(request, {"id": "tenant-a"})
+        self.assertEqual(denied.exception.status_code, 404)
+
+    def test_upload_intent_route_is_bound_to_upload_intent_handler(self):
+        route = next(
+            item for item in platform_services.router.routes
+            if getattr(item, "path", None) == "/storage/upload-intent"
+        )
+        self.assertEqual(route.endpoint.__name__, "storage_upload_intent")
+
     def test_project_visual_and_analysis_routes_are_denied_cross_tenant(self):
         import asyncio
         from starlette.requests import Request
