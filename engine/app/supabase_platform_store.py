@@ -116,3 +116,30 @@ def fail_job(job_id: str, lease_token: str, now: float, error: str, retry: bool,
     if isinstance(data, list):
         data = data[0] if data else None
     return data if data in {"queued", "failed"} else None
+
+def replace_plan_artifacts(user_id: str, plan_id: str, artifact_type: str,
+                           artifacts: list[dict], now: float, *, client=None):
+    """Replace one account's current canonical artifact set for a plan."""
+    table = _client(client).table("hifield_plan_artifacts")
+    table.delete().eq("user_id", user_id).eq("plan_id", plan_id).eq("artifact_type", artifact_type).execute()
+    rows = [{
+        "id": str(item.get("profile_id") or uuid.uuid4().hex),
+        "user_id": user_id, "plan_id": plan_id, "artifact_type": artifact_type,
+        "payload": item, "status": str(item.get("status") or "active"),
+        "created_at": now, "updated_at": now,
+    } for item in artifacts]
+    if rows:
+        table.insert(rows).execute()
+    return len(rows)
+
+
+def list_plan_artifacts(user_id: str, plan_id: str, artifact_type: str, *, client=None):
+    rows = _rows(_client(client).table("hifield_plan_artifacts").select("payload")
+                 .eq("user_id", user_id).eq("plan_id", plan_id)
+                 .eq("artifact_type", artifact_type).order("created_at").execute())
+    return [row.get("payload") or {} for row in rows]
+
+
+def delete_plan_artifacts(user_id: str, plan_id: str, artifact_type: str, *, client=None):
+    _client(client).table("hifield_plan_artifacts").delete().eq(
+        "user_id", user_id).eq("plan_id", plan_id).eq("artifact_type", artifact_type).execute()
