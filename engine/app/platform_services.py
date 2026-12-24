@@ -1047,6 +1047,8 @@ def cleanup_abandoned_storage_assets(user: dict, now: float | None = None) -> di
     policies = {
         "pending_upload": 24 * 60 * 60,
         "rejected": 7 * 24 * 60 * 60,
+        "pending_scan": 14 * 24 * 60 * 60,
+        "quarantined": 30 * 24 * 60 * 60,
     }
     bucket = os.getenv("HIFIELD_S3_BUCKET", "").strip()
     if not bucket:
@@ -1099,8 +1101,8 @@ def cleanup_abandoned_storage_assets(user: dict, now: float | None = None) -> di
         "failed_count": failed,
         "deleted_asset_ids": deleted,
         "retention_seconds": policies,
-        "protected_states": ["pending_scan", "available", "quarantined"],
-        "note": "Only expired pending uploads and rejected objects owned by the caller are eligible. Scanning and active assets are never removed by this routine.",
+        "protected_states": ["available"],
+        "note": "Only expired unactivated or quarantined objects owned by the caller are eligible. Available assets are never removed by this routine.",
     }
 
 
@@ -1135,6 +1137,15 @@ def _scan_storage_asset(asset: dict) -> str:
     result = str(verdict.get("verdict", "")).lower()
     if result not in {"clean", "infected"}:
         raise HTTPException(503, "Malware scanner returned no authoritative verdict.")
+    # A clean malware verdict alone is insufficient: require parser validation
+    # and a digest from the trusted scanner before activation.
+    digest = str(verdict.get("scanned_sha256", "")).lower()
+    parser = str(verdict.get("parser", "")).strip()
+    if result == "clean" and (
+        verdict.get("format_valid") is not True or not parser or
+        len(digest) != 64 or any(ch not in "0123456789abcdef" for ch in digest)
+    ):
+        raise HTTPException(503, "Scanner did not provide required parser and SHA-256 validation.")
     return result
 
 
