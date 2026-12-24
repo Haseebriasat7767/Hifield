@@ -76,3 +76,8 @@ def delete_object(owner_id: str, project_id: str, filename: str) -> dict:
     key = object_key(owner_id, project_id, filename)
     result = _client().storage.from_(settings.supabase_storage_bucket).remove([key])
     return {"bucket": settings.supabase_storage_bucket, "key": key, "result": result}
+
+
+def get_supabase_client():
+    """Return the cached server-side Supabase client for database repositories."""
+    return _client()
