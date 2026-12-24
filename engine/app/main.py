@@ -4,6 +4,7 @@ from pathlib import Path
 import json
 import uuid
 import time
+import os
 from collections import defaultdict, deque
 from threading import Lock
 from fastapi.middleware.cors import CORSMiddleware
@@ -55,6 +56,8 @@ app.include_router(commercial_router)
 
 _RATE_BUCKETS = defaultdict(deque)
 _RATE_LOCK = Lock()
+_RATE_REDIS = None
+_RATE_REDIS_ERROR = None
 _PUBLIC_API_PATHS = {
     "/api/v1/platform/auth/register",
     "/api/v1/platform/auth/login",
@@ -65,6 +68,28 @@ _WORKER_PATH_PREFIXES = (
 )
 _WORKER_PATH_MARKERS = ("/api/v1/platform/workers/",)
 _WEBHOOK_PREFIX = "/api/v1/platform/billing/webhooks/"
+
+
+async def _distributed_rate_limit_exceeded(identity: str, scope: str, limit: int) -> bool:
+    """Use an atomic Redis sliding window when configured; fail closed on outage."""
+    global _RATE_REDIS
+    redis_url = os.getenv("HIFIELD_REDIS_URL", "").strip()
+    if not redis_url:
+        return False
+    if _RATE_REDIS_ERROR or _RATE_REDIS is None:
+        raise RuntimeError("Configured Redis rate limiter is unavailable.")
+    key = f"hifield:ratelimit:{identity}:{scope}"
+    script = (
+        "redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1]); "
+        "local count = redis.call('ZCARD', KEYS[1]); "
+        "if count >= tonumber(ARGV[2]) then return 0 end; "
+        "redis.call('ZADD', KEYS[1], ARGV[3], ARGV[4]); "
+        "redis.call('EXPIRE', KEYS[1], 120); return 1"
+    )
+    allowed = await _RATE_REDIS.eval(
+        script, 1, key, time.time() - 60, limit, time.time(), str(time.time_ns()
+    )
+    return int(allowed) == 0
 
 
 @app.middleware("http")
@@ -114,17 +139,26 @@ async def enforce_security_boundaries(request: Request, call_next):
             limit = 10 if path.startswith(("/api/v1/media/", "/api/v1/render", "/api/v1/studio/")) else 120
             bucket_scope = path.split("/")[3] if len(path.split("/")) > 3 else path
         bucket_key = (identity, bucket_scope)
-        now = time.monotonic()
-        with _RATE_LOCK:
-            bucket = _RATE_BUCKETS[bucket_key]
-            while bucket and now - bucket[0] > 60:
-                bucket.popleft()
-            if len(bucket) >= limit:
-                from starlette.responses import JSONResponse
-                response = JSONResponse(status_code=429, content={"detail": "Rate limit exceeded. Try again shortly."})
-                response.headers["Retry-After"] = "60"
-                return response
-            bucket.append(now)
+        try:
+            if os.getenv("HIFIELD_REDIS_URL", "").strip():
+                exceeded = await _distributed_rate_limit_exceeded(identity, bucket_scope, limit)
+            else:
+                now = time.monotonic()
+                with _RATE_LOCK:
+                    bucket = _RATE_BUCKETS[bucket_key]
+                    while bucket and now - bucket[0] > 60:
+                        bucket.popleft()
+                    exceeded = len(bucket) >= limit
+                    if not exceeded:
+                        bucket.append(now)
+        except Exception:
+            from starlette.responses import JSONResponse
+            return JSONResponse(status_code=503, content={"detail": "Shared rate limiting is unavailable."})
+        if exceeded:
+            from starlette.responses import JSONResponse
+            response = JSONResponse(status_code=429, content={"detail": "Rate limit exceeded. Try again shortly."})
+            response.headers["Retry-After"] = "60"
+            return response
 
         if user and path.startswith("/media/"):
             # Only serve media whose owner can be proven. Render outputs are
@@ -183,7 +217,18 @@ async def enforce_security_boundaries(request: Request, call_next):
     return response
 
 @app.on_event("startup")
-def start_background_workers():
+async def start_background_workers():
+    global _RATE_REDIS, _RATE_REDIS_ERROR
+    redis_url = os.getenv("HIFIELD_REDIS_URL", "").strip()
+    if redis_url:
+        try:
+            from redis.asyncio import Redis
+            _RATE_REDIS = Redis.from_url(redis_url, socket_connect_timeout=2, socket_timeout=2)
+            await _RATE_REDIS.ping()
+            _RATE_REDIS_ERROR = None
+        except Exception:
+            _RATE_REDIS = None
+            _RATE_REDIS_ERROR = "unavailable"
     init_platform()
     init_commercial()
     initialize_projects()
