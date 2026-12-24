@@ -46,6 +46,8 @@ class PlatformFoundationTests(unittest.TestCase):
             self.assertIn("plan_dialogue_animations", names)
             self.assertIn("plan_dialogue_acting", names)
             self.assertIn("auth_sessions", names)
+            self.assertIn("auth_refresh_tokens", names)
+            self.assertIn("storage_assets", names)
             self.assertIn("security_audit_events", names)
             self.assertIn("plan_audio_visual_sync", names)
             with sqlite3.connect(database) as conn:
