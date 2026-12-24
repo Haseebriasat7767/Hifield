@@ -23,6 +23,7 @@ from .workflows import run_studio_task
 from .render import submit_render, get_render_status, retry_render, start_render_worker, RenderError
 from .render_schemas import RenderRequest
 from .projects import project_owned_by, initialize_projects, create_project, list_projects, get_project, update_project, delete_project, add_asset, list_assets, get_workspace, save_workspace, initialize_continuity, list_continuity_facts, create_continuity_fact, update_continuity_fact, delete_continuity_fact, continuity_context
+from . import supabase_database
 from .facial_animation import generate_facial_animation
 from .audio_alignment import build_audio_aligned_animation, AudioAlignmentError
 from .performance_director import build_character_performance_director, PerformanceDirectorError
@@ -306,7 +307,7 @@ def run_studio_workflow(request: StudioTaskRequest, request_context: Request):
         if project_id and (not user or not project_owned_by(project_id, user["id"])):
             raise FileNotFoundError("Project not found.")
         if project_id:
-            task_context["canonical_continuity"] = continuity_context(project_id)
+            task_context["canonical_continuity"] = (supabase_database.continuity_context(project_id, user["id"]) if settings.project_backend == "supabase" else continuity_context(project_id))
             task_context["visual_identity"] = visual_identity_context(project_id)
         content = run_studio_task(
             request.task,
@@ -411,93 +412,136 @@ def retry_render_job(job_id: str, request_context: Request):
 @app.post("/api/v1/projects", status_code=201)
 def create_project_record(request: ProjectCreate, request_context: Request):
     user = request_context.state.hifield_user
+    if settings.project_backend == "supabase":
+        return supabase_database.create_project(request.model_dump(), user["id"])
     return create_project(request.model_dump(), user_id=user["id"])
 
 
 @app.get("/api/v1/projects")
 def get_project_records(request_context: Request):
     user = request_context.state.hifield_user
+    if settings.project_backend == "supabase":
+        return supabase_database.list_projects(user["id"])
     return list_projects(user_id=user["id"])
 
 
 @app.get("/api/v1/projects/{project_id}")
-def get_project_record(project_id: str):
+def get_project_record(project_id: str, request_context: Request):
+    user = request_context.state.hifield_user
     try:
-        project = get_project(project_id)
-        project["assets"] = list_assets(project_id)
+        if settings.project_backend == "supabase":
+            project = supabase_database.get_project(project_id, user["id"])
+            project["assets"] = supabase_database.list_assets(project_id, user["id"])
+        else:
+            project = get_project(project_id)
+            project["assets"] = list_assets(project_id)
         return project
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Project not found.") from exc
 
 
 @app.patch("/api/v1/projects/{project_id}")
-def patch_project_record(project_id: str, request: ProjectUpdate):
+def patch_project_record(project_id: str, request: ProjectUpdate, request_context: Request):
+    user = request_context.state.hifield_user
     try:
+        if settings.project_backend == "supabase":
+            return supabase_database.update_project(project_id, user["id"], request.model_dump(exclude_unset=True))
         return update_project(project_id, request.model_dump(exclude_unset=True))
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Project not found.") from exc
 
 
 @app.delete("/api/v1/projects/{project_id}")
-def remove_project_record(project_id: str):
+def remove_project_record(project_id: str, request_context: Request):
+    user = request_context.state.hifield_user
     try:
+        if settings.project_backend == "supabase":
+            return supabase_database.delete_project(project_id, user["id"])
         return delete_project(project_id)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Project not found.") from exc
 
 
 @app.post("/api/v1/projects/{project_id}/assets", status_code=201)
-def create_project_asset(project_id: str, request: ProjectAssetCreate):
+def create_project_asset(project_id: str, request: ProjectAssetCreate, request_context: Request):
+    user = request_context.state.hifield_user
     try:
+        if settings.project_backend == "supabase":
+            return supabase_database.add_asset(project_id, request.model_dump(), user["id"])
         return add_asset(project_id, request.model_dump())
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Project not found.") from exc
 
 
 @app.get("/api/v1/projects/{project_id}/assets")
-def get_project_assets(project_id: str):
+def get_project_assets(project_id: str, request_context: Request):
+    user = request_context.state.hifield_user
     try:
+        if settings.project_backend == "supabase":
+            return supabase_database.list_assets(project_id, user["id"])
         return list_assets(project_id)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Project not found.") from exc
 
 
 @app.get("/api/v1/projects/{project_id}/workspace")
-def read_project_workspace(project_id: str):
+def read_project_workspace(project_id: str, request_context: Request):
+    user = request_context.state.hifield_user
     try:
-        return {"project_id": project_id, "workspace": get_workspace(project_id)}
+        if settings.project_backend == "supabase":
+            project = supabase_database.get_project(project_id, user["id"])
+            workspace = project.get("data", {}).get("workspace", {})
+        else:
+            workspace = get_workspace(project_id)
+        return {"project_id": project_id, "workspace": workspace}
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Project not found.") from exc
 
 
 @app.put("/api/v1/projects/{project_id}/workspace")
-def write_project_workspace(project_id: str, workspace: dict):
+def write_project_workspace(project_id: str, workspace: dict, request_context: Request):
+    user = request_context.state.hifield_user
     try:
-        project = save_workspace(project_id, workspace)
+        if settings.project_backend == "supabase":
+            project = supabase_database.get_project(project_id, user["id"])
+            data = project.get("data", {})
+            data["workspace"] = workspace
+            project = supabase_database.update_project(project_id, user["id"], {"data": data})
+        else:
+            project = save_workspace(project_id, workspace)
         return {"project_id": project_id, "updated_at": project["updated_at"], "saved": True}
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Project not found.") from exc
 
 
 @app.get("/api/v1/projects/{project_id}/continuity")
-def get_continuity(project_id: str, status: str | None = None):
+def get_continuity(project_id: str, request_context: Request, status: str | None = None):
+    user = request_context.state.hifield_user
     try:
+        if settings.project_backend == "supabase":
+            return supabase_database.list_continuity_facts(project_id, user["id"], status)
         return list_continuity_facts(project_id, status)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Project not found.") from exc
 
 
 @app.get("/api/v1/projects/{project_id}/continuity/context")
-def get_continuity_context(project_id: str):
+def get_continuity_context(project_id: str, request_context: Request):
+    user = request_context.state.hifield_user
     try:
+        if settings.project_backend == "supabase":
+            return supabase_database.continuity_context(project_id, user["id"])
         return continuity_context(project_id)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Project not found.") from exc
 
 
 @app.post("/api/v1/projects/{project_id}/continuity", status_code=201)
-def add_continuity(project_id: str, request: ContinuityFactCreate):
+def add_continuity(project_id: str, request: ContinuityFactCreate, request_context: Request):
+    user = request_context.state.hifield_user
     try:
+        if settings.project_backend == "supabase":
+            return supabase_database.create_continuity_fact(project_id, request.model_dump(), user["id"])
         return create_continuity_fact(project_id, request.model_dump())
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Project not found.") from exc
@@ -506,16 +550,22 @@ def add_continuity(project_id: str, request: ContinuityFactCreate):
 
 
 @app.patch("/api/v1/projects/{project_id}/continuity/{fact_id}")
-def patch_continuity(project_id: str, fact_id: str, request: ContinuityFactUpdate):
+def patch_continuity(project_id: str, fact_id: str, request: ContinuityFactUpdate, request_context: Request):
+    user = request_context.state.hifield_user
     try:
+        if settings.project_backend == "supabase":
+            return supabase_database.update_continuity_fact(project_id, fact_id, user["id"], request.model_dump(exclude_unset=True))
         return update_continuity_fact(project_id, fact_id, request.model_dump(exclude_unset=True))
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Continuity fact not found.") from exc
 
 
 @app.delete("/api/v1/projects/{project_id}/continuity/{fact_id}")
-def remove_continuity(project_id: str, fact_id: str):
+def remove_continuity(project_id: str, fact_id: str, request_context: Request):
+    user = request_context.state.hifield_user
     try:
+        if settings.project_backend == "supabase":
+            return supabase_database.delete_continuity_fact(project_id, fact_id, user["id"])
         return delete_continuity_fact(project_id, fact_id)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Continuity fact not found.") from exc
