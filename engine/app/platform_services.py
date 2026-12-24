@@ -2471,6 +2471,27 @@ def run_plan_final_cut_review(plan_id: str, user=Depends(current_user)):
     return report
 
 
+@router.get("/pipeline/plans/{plan_id}/final-cut-review")
+def get_plan_final_cut_review(plan_id: str, user=Depends(current_user)):
+    if not _account_plan_jobs(plan_id, user["id"]):
+        raise HTTPException(404, "Production plan not found for this account.")
+    if _supabase_platform_data_enabled():
+        row = _latest_record_row(user["id"], plan_id, "final_cut_review")
+        report = dict(row["payload"]) if row else None
+    else:
+        with db() as c:
+            row = c.execute("SELECT report_json FROM plan_final_cut_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                            (user["id"], plan_id)).fetchone()
+        report = json.loads(row["report_json"]) if row else None
+    if not row:
+        raise HTTPException(404, "No final-cut review snapshot exists for this plan.")
+    if report.get("source_manifest") != _quality_source_manifest(_account_plan_jobs(plan_id, user["id"])):
+        report["stale"] = True
+    else:
+        report["stale"] = False
+    return report
+
+
 @router.post("/pipeline/plans/{plan_id}/director-cuts", status_code=201)
 def create_director_cuts(plan_id: str, data: DirectorCutRequest, user=Depends(current_user)):
     jobs = _account_plan_jobs(plan_id, user["id"])
