@@ -55,6 +55,22 @@ def evaluate_environment(env: Mapping[str, str]) -> dict:
         add("shared_supabase_account_identity", False,
             "Supabase platform data requires HIFIELD_AUTH_BACKEND=supabase so project/job ownership uses durable account IDs.")
 
+    projects_backend = env.get("HIFIELD_PROJECTS_BACKEND", "sqlite").strip().lower()
+    render_backend = env.get("HIFIELD_RENDER_QUEUE_BACKEND", "sqlite").strip().lower()
+    add("projects_backend", projects_backend in {"sqlite", "supabase"},
+        "Project metadata backend is supported." if projects_backend in {"sqlite", "supabase"}
+        else "Set HIFIELD_PROJECTS_BACKEND to sqlite or supabase.")
+    add("render_queue_backend", render_backend in {"sqlite", "supabase"},
+        "Render queue backend is supported." if render_backend in {"sqlite", "supabase"}
+        else "Set HIFIELD_RENDER_QUEUE_BACKEND to sqlite or supabase.")
+    persistent_backends = (auth_backend == "supabase" and platform_backend == "supabase"
+                           and projects_backend == "supabase" and render_backend == "supabase"
+                           and media_backend == "supabase")
+    add("persistent_cloud_backends", persistent_backends,
+        "Identity, projects, metering/jobs, render queue and media use Supabase backends."
+        if persistent_backends
+        else "Set HIFIELD_AUTH_BACKEND, HIFIELD_PLATFORM_DATA_BACKEND, HIFIELD_PROJECTS_BACKEND, HIFIELD_RENDER_QUEUE_BACKEND and HIFIELD_MEDIA_STORAGE_BACKEND to supabase for durable cloud staging.")
+
     media_backend = env.get("HIFIELD_MEDIA_STORAGE_BACKEND", "local").strip().lower()
     media_backend_ok = media_backend == "supabase"
     supabase_url = env.get("SUPABASE_URL", "").strip()
