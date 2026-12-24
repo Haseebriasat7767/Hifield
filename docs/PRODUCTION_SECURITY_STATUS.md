@@ -26,7 +26,7 @@ Last reviewed: 2026-12-24
 4. **Authentication lifecycle:** access tokens are signed and expire after 24 hours, but there is no complete refresh/revocation/session-device system, MFA, verified email, or secure account recovery flow.
 5. **Rate limiting:** a shared Redis sliding-window limiter is implemented when `HIFIELD_REDIS_URL` is configured; otherwise the API uses a process-local fallback. Production must configure and monitor Redis, enforce proxy/ASGI streaming limits because Content-Length can be absent on chunked requests, and add abuse monitoring.
 6. **Storage and infrastructure:** SQLite and local disk are single-host foundations. Production needs private object storage with short-lived signed URLs, encryption/key management, backups and tested restore, TLS termination, secret management, monitoring/alerting, and a distributed queue with authenticated worker identities.
-7. **Operational assurance:** dependency and container scanning, secret scanning, audit logs, external penetration testing, incident response, retention/deletion procedures, and privacy/legal review are not evidenced as complete.
+7. **Operational assurance:** basic security audit events are stored for session and upload-intent actions, but tamper-evident centralized log forwarding, security alerting, dependency/container/secret scanning, external penetration testing, incident response, retention/deletion procedures, and privacy/legal review are not evidenced as complete.
 
 ## Launch policy
 
