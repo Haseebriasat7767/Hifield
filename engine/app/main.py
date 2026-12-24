@@ -61,6 +61,7 @@ _RATE_REDIS_ERROR = None
 _PUBLIC_API_PATHS = {
     "/api/v1/platform/auth/register",
     "/api/v1/platform/auth/login",
+    "/api/v1/platform/auth/refresh",
     "/api/v1/platform/billing/plans",
 }
 _WORKER_PATH_PREFIXES = (
