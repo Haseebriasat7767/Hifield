@@ -214,7 +214,7 @@ def _audio_asset_rows(user_id: str, plan_id: str, kinds: set[str] | None = None)
         if kinds is None or kind in kinds:
             result.append({"id": row["id"], "kind": kind, "asset_json": json.dumps(payload),
                            "created_at": row.get("created_at", 0), "payload": payload})
-    return result
+    return sorted(result, key=lambda item: (item["created_at"], item["id"]))
 
 
 def _get_audio_asset(user_id: str, plan_id: str, asset_id: str, kinds: set[str] | None = None):
