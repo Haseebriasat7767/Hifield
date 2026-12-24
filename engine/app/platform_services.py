@@ -3573,11 +3573,15 @@ def inspect_character_rig_compatibility(rigging_id: str, user=Depends(current_us
 @router.post("/characters/reconstruction/riggings/{rigging_id}/retarget")
 def retarget_character_choreography(rigging_id: str, data: CharacterRetargetRequest, user=Depends(current_user)):
     """Map one Hifield choreography actor track to a saved provider humanoid rig."""
-    with db() as c:
-        row = c.execute("SELECT generation_json FROM character_rig_generations WHERE id=? AND user_id=?", (rigging_id, user["id"])).fetchone()
+    if _supabase_platform_data_enabled():
+        row = _get_plan_record(user["id"], _CHARACTER_RECORD_SCOPE, "character_rig_generation", rigging_id)
+        result = dict(row["payload"]) if row else None
+    else:
+        with db() as c:
+            row = c.execute("SELECT generation_json FROM character_rig_generations WHERE id=? AND user_id=?", (rigging_id, user["id"])).fetchone()
+        result = json.loads(row["generation_json"]) if row else None
     if not row:
         raise HTTPException(404, "Character rigging task not found.")
-    result = json.loads(row["generation_json"])
     asset_url = result.get("rigged_asset_url")
     if not asset_url or not asset_url.startswith("/media/"):
         raise HTTPException(409, "Wait for the rigged GLB to be saved before retargeting.")
