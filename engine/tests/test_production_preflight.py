@@ -44,6 +44,21 @@ class ProductionPreflightTests(unittest.TestCase):
             item["name"] for item in report["checks"] if item["status"] == "blocked"
         ])
 
+    def test_supabase_platform_data_requires_supabase_auth_backend(self):
+        env = dict(self.env, HIFIELD_PLATFORM_DATA_BACKEND="supabase",
+                   HIFIELD_AUTH_BACKEND="sqlite",
+                   SUPABASE_URL="https://project-ref.supabase.co",
+                   SUPABASE_SERVICE_ROLE_KEY="server-only-secret")
+        report = evaluate_environment(env)
+        self.assertIn("shared_supabase_account_identity", [
+            item["name"] for item in report["checks"] if item["status"] == "blocked"
+        ])
+        env["HIFIELD_AUTH_BACKEND"] = "supabase"
+        report = evaluate_environment(env)
+        self.assertNotIn("shared_supabase_account_identity", [
+            item["name"] for item in report["checks"] if item["status"] == "blocked"
+        ])
+
     def test_missing_scanner_blocks(self):
         env = dict(self.env, HIFIELD_MALWARE_SCAN_URL="", HIFIELD_MALWARE_SCAN_TOKEN="")
         report = evaluate_environment(env)
