@@ -65,6 +65,40 @@ class CommercialResearchTests(unittest.TestCase):
         self.assertFalse(created["training_executed"])
         self.assertEqual(billing.list_research_experiments({"id": "researcher"})["experiments"][0]["id"], created["experiment_id"])
 
+    def test_research_experiments_and_evaluations_are_tenant_scoped(self):
+        request = billing.ResearchExperiment(
+            name="Private experiment",
+            objective="Measure model stability on a fixed held-out prompt set.",
+            base_model="provider/model",
+            method="adapter_evaluation",
+        )
+        created = billing.create_research_experiment(request, {"id": "tenant-a"})
+        self.assertEqual(billing.list_research_experiments({"id": "tenant-b"})["experiments"], [])
+        evaluation = billing.ResearchEvaluation(
+            dataset_version="v1",
+            metrics={"accuracy": 0.9},
+            limitations="Small internal validation set.",
+        )
+        with self.assertRaises(HTTPException) as denied:
+            billing.record_research_evaluation(created["experiment_id"], evaluation, {"id": "tenant-b"})
+        self.assertEqual(denied.exception.status_code, 404)
+
+    def test_credit_reservations_cannot_be_settled_or_released_by_other_tenant(self):
+        with billing.db() as conn:
+            conn.execute(
+                "INSERT INTO credit_wallets(user_id,balance,updated_at) VALUES(?,?,?)",
+                ("tenant-a", 25, 1),
+            )
+        reservation = billing.reserve_credits(
+            billing.CreditReservation(amount=10, idempotency_key="tenant-a-reserve-001"),
+            {"id": "tenant-a"},
+        )
+        for operation in (billing.settle_reservation, billing.release_reservation):
+            with self.subTest(operation=operation.__name__):
+                with self.assertRaises(HTTPException) as denied:
+                    operation(reservation["id"], {"id": "tenant-b"})
+                self.assertEqual(denied.exception.status_code, 404)
+
     def test_security_posture_blocks_public_launch(self):
         posture = billing.security_posture({"id": "user"})
         self.assertFalse(posture["public_launch_allowed"])
