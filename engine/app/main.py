@@ -253,9 +253,10 @@ def run_studio_workflow(request: StudioTaskRequest, request_context: Request):
 
 
 @app.post("/api/v1/media/images")
-def create_image(request: ImageGenerationRequest):
+def create_image(request: ImageGenerationRequest, request_context: Request):
     try:
-        return generate_image(request.prompt, request.size, request.quality)
+        user = request_context.state.hifield_user
+        return generate_image(request.prompt, request.size, request.quality, owner_id=user["id"])
     except EngineConfigurationError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except MediaProviderError as exc:
@@ -892,7 +893,7 @@ def generate_character_concept(project_id: str, request: CharacterConceptRequest
             f"Visual direction: {visual_style}. Costume: {request.costume or 'Design an original costume appropriate to the character.'}. "
             f"Color palette: {request.color_palette or 'Choose a restrained harmonious palette.'}."
         )
-        image_result = generate_image(prompt, "1536x1024", request.quality)
+        image_result = generate_image(prompt, "1536x1024", request.quality, owner_id=user["id"])
         profile = create_visual_profile(project_id, {
             "entity_type": "character",
             "name": request.name,
