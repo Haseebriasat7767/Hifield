@@ -12,7 +12,7 @@ from .provider_gateway import candidates, api_base, retryable_status
 class MediaProviderError(RuntimeError):
     pass
 
-def generate_image(prompt: str, size: str, quality: str) -> dict:
+def generate_image(prompt: str, size: str, quality: str, owner_id: str | None = None) -> dict:
     """Generate an image using the ordered image route and persist the first valid result."""
     if not settings.api_key:
         raise EngineConfigurationError("Image generation needs HIFIELD_API_KEY in engine/.env.")
@@ -36,11 +36,19 @@ def generate_image(prompt: str, size: str, quality: str) -> dict:
             encoded = result["data"][0]["b64_json"]
             image_bytes = base64.b64decode(encoded, validate=True)
             root = Path(__file__).resolve().parent.parent / settings.media_dir
+            if owner_id:
+                safe_owner = "".join(ch for ch in str(owner_id) if ch.isalnum() or ch in "-_")[:80] or "user"
+                root = root / "characters" / safe_owner / "images"
+                media_url_prefix = f"/media/characters/{safe_owner}/images"
+            else:
+                # Unowned generated images are retained only for legacy internal callers;
+                # public API handlers always provide the authenticated account ID.
+                media_url_prefix = "/media"
             root.mkdir(parents=True, exist_ok=True)
             filename = f"{uuid.uuid4().hex}.png"
             (root / filename).write_bytes(image_bytes)
-            record_usage_event(None, "image_generation", candidate["provider"], model, 1, "images", {"size": size, "quality": quality})
-            return {"id": filename[:-4], "url": f"/media/{filename}", "prompt": prompt, "provider": candidate["provider"], "model": model, "size": size, "quality": quality, "route_attempts": route.index(candidate) + 1}
+            record_usage_event(owner_id, "image_generation", candidate["provider"], model, 1, "images", {"size": size, "quality": quality})
+            return {"id": filename[:-4], "url": f"{media_url_prefix}/{filename}", "prompt": prompt, "provider": candidate["provider"], "model": model, "size": size, "quality": quality, "route_attempts": route.index(candidate) + 1}
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:1200]
             last_error = MediaProviderError(f"Image provider {candidate['provider']}/{model} returned HTTP {exc.code}: {detail}")
