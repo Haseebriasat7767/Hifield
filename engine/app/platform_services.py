@@ -1770,29 +1770,33 @@ def create_plan_repair_tasks(plan_id: str, user=Depends(current_user)):
     jobs = _account_plan_jobs(plan_id, user["id"])
     if not jobs:
         raise HTTPException(404, "Production plan not found for this account.")
-    with db() as c:
-        review = c.execute(
-            "SELECT id,report_json,status FROM plan_quality_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
-            (user["id"], plan_id),
-        ).fetchone()
-        ref_rows = c.execute(
-            "SELECT profile_json FROM plan_identity_refs WHERE user_id=? AND plan_id=? ORDER BY created_at",
-            (user["id"], plan_id),
-        ).fetchall()
+    cloud = _supabase_platform_data_enabled()
+    if cloud:
+        review = _latest_plan_artifact(user["id"], plan_id, "quality_review")
+        ref_rows = _list_plan_records(user["id"], plan_id, "identity_reference")
+        report = dict(review["payload"]) if review else None
+        references = [row["payload"] for row in ref_rows]
+    else:
+        with db() as c:
+            review = c.execute("SELECT id,report_json,status FROM plan_quality_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                               (user["id"], plan_id)).fetchone()
+            ref_rows = c.execute("SELECT profile_json FROM plan_identity_refs WHERE user_id=? AND plan_id=? ORDER BY created_at",
+                                 (user["id"], plan_id)).fetchall()
+        report = json.loads(review["report_json"]) if review else None
+        references = [json.loads(row["profile_json"]) for row in ref_rows]
     if not review:
         raise HTTPException(409, "Run a visual quality review before preparing repair tasks.")
-    report = json.loads(review["report_json"])
     if report.get("source_manifest") != _quality_source_manifest(jobs):
         raise HTTPException(409, "Shot media changed after quality review. Run a fresh review before preparing repairs.")
-    references = [json.loads(row["profile_json"]) for row in ref_rows]
     prepared = build_repair_tasks(plan_id, jobs, report, references)
     now = time.time()
-    with db() as c:
-        for task in prepared["tasks"]:
-            c.execute(
-                "INSERT INTO plan_repair_tasks(id,user_id,plan_id,task_json,status,created_at) VALUES(?,?,?,?,?,?)",
-                (task["task_id"], user["id"], plan_id, json.dumps(task), task["status"], now),
-            )
+    for task in prepared["tasks"]:
+        if cloud:
+            _save_plan_record(user["id"], plan_id, "repair_task", task["task_id"], task, task["status"], now)
+        else:
+            with db() as c:
+                c.execute("INSERT INTO plan_repair_tasks(id,user_id,plan_id,task_json,status,created_at) VALUES(?,?,?,?,?,?)",
+                          (task["task_id"], user["id"], plan_id, json.dumps(task), task["status"], now))
     return prepared
 
 
@@ -1800,16 +1804,17 @@ def create_plan_repair_tasks(plan_id: str, user=Depends(current_user)):
 def list_plan_repair_tasks(plan_id: str, user=Depends(current_user)):
     if not _account_plan_jobs(plan_id, user["id"]):
         raise HTTPException(404, "Production plan not found for this account.")
-    with db() as c:
-        rows = c.execute(
-            "SELECT task_json FROM plan_repair_tasks WHERE user_id=? AND plan_id=? ORDER BY created_at, id",
-            (user["id"], plan_id),
-        ).fetchall()
-    tasks = [json.loads(row["task_json"]) for row in rows]
+    if _supabase_platform_data_enabled():
+        rows = _list_plan_records(user["id"], plan_id, "repair_task")
+        tasks = [row["payload"] for row in rows]
+    else:
+        with db() as c:
+            rows = c.execute("SELECT task_json FROM plan_repair_tasks WHERE user_id=? AND plan_id=? ORDER BY created_at, id",
+                             (user["id"], plan_id)).fetchall()
+        tasks = [json.loads(row["task_json"]) for row in rows]
     return {"plan_id": plan_id, "tasks_created": len(tasks), "tasks": tasks,
             "status": "prepared_for_human_review" if tasks else "no_tasks",
             "note": "Prepared briefs do not generate or replace footage."}
-
 
 
 @router.post("/pipeline/plans/{plan_id}/repair-tasks/{task_id}/submit", status_code=202)
@@ -1821,38 +1826,46 @@ def submit_plan_repair_task(plan_id: str, task_id: str, user=Depends(current_use
         raise HTTPException(503, "Configure HIFIELD_VIDEO_API_KEY before submitting paid Kling repair generation.")
     if not settings.public_base_url.startswith("https://"):
         raise HTTPException(503, "Configure HIFIELD_PUBLIC_BASE_URL with the public HTTPS media origin before submitting repairs.")
+    cloud = _supabase_platform_data_enabled()
+    if cloud:
+        row = _get_plan_record(user["id"], plan_id, "repair_task", task_id)
+        task = dict(row["payload"]) if row else None
+        task_status = row["status"] if row else None
+        quality = _latest_plan_artifact(user["id"], plan_id, "quality_review")
+        quality_report = dict(quality["payload"]) if quality else None
+    else:
+        with db() as c:
+            row = c.execute("SELECT task_json,status FROM plan_repair_tasks WHERE id=? AND user_id=? AND plan_id=?",
+                            (task_id, user["id"], plan_id)).fetchone()
+            quality = c.execute("SELECT report_json FROM plan_quality_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                                (user["id"], plan_id)).fetchone()
+        task = json.loads(row["task_json"]) if row else None
+        task_status = row["status"] if row else None
+        quality_report = json.loads(quality["report_json"]) if quality else None
+    if not task:
+        raise HTTPException(404, "Repair task not found.")
+    if task_status not in ("prepared_for_human_review", "failed"):
+        raise HTTPException(409, "This repair task has already been submitted or is awaiting review.")
+    if not quality_report:
+        raise HTTPException(409, "Run a fresh visual quality review before submitting this repair.")
+    if quality_report.get("source_manifest") != _quality_source_manifest(jobs):
+        raise HTTPException(409, "The source footage changed after quality review. Review it again before repair submission.")
+    if not task.get("canonical_references"):
+        raise HTTPException(409, "Save at least one canonical identity reference before submitting repair generation.")
+    job_id, now = uuid.uuid4().hex, time.time()
     with db() as c:
-        c.execute("BEGIN IMMEDIATE")
-        row = c.execute(
-            "SELECT task_json,status FROM plan_repair_tasks WHERE id=? AND user_id=? AND plan_id=?",
-            (task_id, user["id"], plan_id),
-        ).fetchone()
-        if not row:
-            raise HTTPException(404, "Repair task not found.")
-        task = json.loads(row["task_json"])
-        if row["status"] not in ("prepared_for_human_review", "failed"):
-            raise HTTPException(409, "This repair task has already been submitted or is awaiting review.")
-        quality = c.execute(
-            "SELECT report_json FROM plan_quality_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
-            (user["id"], plan_id),
-        ).fetchone()
-        if not quality:
-            raise HTTPException(409, "Run a fresh visual quality review before submitting this repair.")
-        if json.loads(quality["report_json"]).get("source_manifest") != _quality_source_manifest(jobs):
-            raise HTTPException(409, "The source footage changed after quality review. Review it again before repair submission.")
-        if not task.get("canonical_references"):
-            raise HTTPException(409, "Save at least one canonical identity reference before submitting repair generation.")
-        job_id = uuid.uuid4().hex
-        now = time.time()
-        c.execute(
-            "INSERT INTO jobs(id,user_id,kind,payload,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
-            (job_id, user["id"], "orchestrator_repair",
-             json.dumps({"plan_id": plan_id, "repair_task_id": task_id, "repair_task": task}),
-             "queued", now, now),
-        )
-        task.update({"status": "queued", "generation_submitted": True, "queue_job_id": job_id})
-        c.execute("UPDATE plan_repair_tasks SET task_json=?,status=? WHERE id=? AND user_id=?",
-                  (json.dumps(task), "queued", task_id, user["id"]))
+        c.execute("INSERT INTO jobs(id,user_id,kind,payload,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                  (job_id, user["id"], "orchestrator_repair",
+                   json.dumps({"plan_id": plan_id, "repair_task_id": task_id, "repair_task": task}),
+                   "queued", now, now))
+    task.update({"status": "queued", "generation_submitted": True, "queue_job_id": job_id})
+    if cloud:
+        if not _update_plan_artifact(user["id"], plan_id, "repair_task", task_id, task, "queued", now):
+            raise HTTPException(409, "Repair task changed during submission; reload and retry.")
+    else:
+        with db() as c:
+            c.execute("UPDATE plan_repair_tasks SET task_json=?,status=? WHERE id=? AND user_id=?",
+                      (json.dumps(task), "queued", task_id, user["id"]))
     return {"plan_id": plan_id, "task_id": task_id, "job_id": job_id, "status": "queued",
             "note": "Kling Omni repair queued. The autonomous Hifield worker must be running; provider charges may apply."}
 
@@ -1861,39 +1874,46 @@ def submit_plan_repair_task(plan_id: str, task_id: str, user=Depends(current_use
 def evaluate_plan_repair_task(plan_id: str, task_id: str, user=Depends(current_user)):
     if not _account_plan_jobs(plan_id, user["id"]):
         raise HTTPException(404, "Production plan not found for this account.")
-    with db() as c:
-        row = c.execute(
-            "SELECT task_json,status FROM plan_repair_tasks WHERE id=? AND user_id=? AND plan_id=?",
-            (task_id, user["id"], plan_id),
-        ).fetchone()
-        refs = c.execute(
-            "SELECT profile_json FROM plan_identity_refs WHERE user_id=? AND plan_id=? ORDER BY created_at",
-            (user["id"], plan_id),
-        ).fetchall()
-    if not row:
+    cloud = _supabase_platform_data_enabled()
+    if cloud:
+        row = _get_plan_record(user["id"], plan_id, "repair_task", task_id)
+        task = dict(row["payload"]) if row else None
+        task_status = row["status"] if row else None
+        refs = _list_plan_records(user["id"], plan_id, "identity_reference")
+        profiles = [item["payload"] for item in refs]
+    else:
+        with db() as c:
+            row = c.execute("SELECT task_json,status FROM plan_repair_tasks WHERE id=? AND user_id=? AND plan_id=?",
+                            (task_id, user["id"], plan_id)).fetchone()
+            refs = c.execute("SELECT profile_json FROM plan_identity_refs WHERE user_id=? AND plan_id=? ORDER BY created_at",
+                             (user["id"], plan_id)).fetchall()
+        task = json.loads(row["task_json"]) if row else None
+        task_status = row["status"] if row else None
+        profiles = [json.loads(item["profile_json"]) for item in refs]
+    if not task:
         raise HTTPException(404, "Repair task not found.")
-    task = json.loads(row["task_json"])
-    if row["status"] != "replacement_ready_for_review" or not task.get("replacement_video_url"):
+    if task_status != "replacement_ready_for_review" or not task.get("replacement_video_url"):
         raise HTTPException(409, "A completed replacement video is required before evaluation.")
-    profiles = [json.loads(item["profile_json"]) for item in refs]
     wanted = {item.get("reference_image_url") for item in task.get("canonical_references", [])}
-    profiles = [item for item in profiles if item.get("reference_image_url") in wanted and item.get("status") == "active"]
+    profiles = [item for item in profiles if item.get("reference_image_url") in wanted and item.get("status", "active") == "active"]
     if not profiles:
         raise HTTPException(409, "The task's canonical identity references are no longer active.")
     try:
-        report = evaluate_replacement_video(
-            task["replacement_video_url"], profiles,
-            task.get("neighbor_reference_urls") or [],
-            focus_timestamp=task.get("target_timestamp_seconds"),
-        )
+        report = evaluate_replacement_video(task["replacement_video_url"], profiles,
+            task.get("neighbor_reference_urls") or [], focus_timestamp=task.get("target_timestamp_seconds"))
     except VideoContinuityError as exc:
         raise HTTPException(422, str(exc)) from exc
     task["evaluation"] = report
     task["status"] = "awaiting_human_approval"
     task["replacement_approved"] = False
-    with db() as c:
-        c.execute("UPDATE plan_repair_tasks SET task_json=?,status=? WHERE id=? AND user_id=?",
-                  (json.dumps(task)[:100000], task["status"], task_id, user["id"]))
+    now = time.time()
+    if cloud:
+        if not _update_plan_artifact(user["id"], plan_id, "repair_task", task_id, task, task["status"], now):
+            raise HTTPException(409, "Repair task changed during evaluation; reload and retry.")
+    else:
+        with db() as c:
+            c.execute("UPDATE plan_repair_tasks SET task_json=?,status=? WHERE id=? AND user_id=?",
+                      (json.dumps(task)[:100000], task["status"], task_id, user["id"]))
     return {"task_id": task_id, "status": task["status"], "evaluation": report,
             "note": "Evaluation is advisory. Human approval is required before the source shot is replaced."}
 
@@ -1903,51 +1923,57 @@ def approve_plan_repair_task(plan_id: str, task_id: str, data: RepairApproval, u
     jobs = _account_plan_jobs(plan_id, user["id"])
     if not jobs:
         raise HTTPException(404, "Production plan not found for this account.")
+    cloud = _supabase_platform_data_enabled()
+    if cloud:
+        row = _get_plan_record(user["id"], plan_id, "repair_task", task_id)
+        task = dict(row["payload"]) if row else None
+        task_status = row["status"] if row else None
+    else:
+        with db() as c:
+            row = c.execute("SELECT task_json,status FROM plan_repair_tasks WHERE id=? AND user_id=? AND plan_id=?",
+                            (task_id, user["id"], plan_id)).fetchone()
+        task = json.loads(row["task_json"]) if row else None
+        task_status = row["status"] if row else None
+    if not task:
+        raise HTTPException(404, "Repair task not found.")
+    if task_status != "awaiting_human_approval" or not task.get("evaluation"):
+        raise HTTPException(409, "Evaluate the replacement before approving it.")
+    evaluation = task["evaluation"]
+    has_flags = bool(evaluation.get("flagged_identity_checks") or evaluation.get("flagged_neighbor_boundaries"))
+    if (evaluation.get("status") != "screened" or has_flags) and not data.acknowledge_flags:
+        raise HTTPException(409, "Review flagged or uncertain checks and explicitly acknowledge them before approval.")
     with db() as c:
-        row = c.execute(
-            "SELECT task_json,status FROM plan_repair_tasks WHERE id=? AND user_id=? AND plan_id=?",
-            (task_id, user["id"], plan_id),
-        ).fetchone()
-        if not row:
-            raise HTTPException(404, "Repair task not found.")
-        task = json.loads(row["task_json"])
-        if row["status"] != "awaiting_human_approval" or not task.get("evaluation"):
-            raise HTTPException(409, "Evaluate the replacement before approving it.")
-        evaluation = task["evaluation"]
-        has_flags = bool(evaluation.get("flagged_identity_checks") or evaluation.get("flagged_neighbor_boundaries"))
-        if evaluation.get("status") != "screened" and not data.acknowledge_flags:
-            raise HTTPException(409, "The replacement has flagged or uncertain checks. Review them and explicitly acknowledge before approval.")
-        if has_flags and not data.acknowledge_flags:
-            raise HTTPException(409, "Acknowledge flagged identity or boundary checks before approval.")
-        source = c.execute(
-            "SELECT result,status FROM jobs WHERE id=? AND user_id=? AND kind='orchestrator_shot'",
-            (task["source_job_id"], user["id"]),
-        ).fetchone()
-        if not source or source["status"] != "succeeded":
-            raise HTTPException(409, "The original shot job is no longer available.")
-        result = json.loads(source["result"] or "{}")
-        if result.get("video_url") != task.get("source_video_url"):
-            raise HTTPException(409, "The source shot changed after this repair was prepared. Prepare a new repair task.")
-        replacement = task.get("replacement_video_url")
-        if not isinstance(replacement, str) or not account_media_url_owned(replacement, user["id"]):
-            raise HTTPException(409, "The replacement media is not available to this account.")
-        task["original_video_url"] = result["video_url"]
-        task["replacement_approved"] = True
-        task["status"] = "approved_replacement"
-        task["approval_note"] = data.note
-        task["approved_at"] = time.time()
-        result["video_url"] = replacement
-        result["original_video_url"] = task["source_video_url"]
-        result["repair_task_id"] = task_id
+        source = c.execute("SELECT result,status FROM jobs WHERE id=? AND user_id=? AND kind='orchestrator_shot'",
+                           (task["source_job_id"], user["id"])).fetchone()
+    if not source or source["status"] != "succeeded":
+        raise HTTPException(409, "The original shot job is no longer available.")
+    result = json.loads(source["result"] or "{}")
+    if result.get("video_url") != task.get("source_video_url"):
+        raise HTTPException(409, "The source shot changed after this repair was prepared. Prepare a new repair task.")
+    replacement = task.get("replacement_video_url")
+    if not isinstance(replacement, str) or not account_media_url_owned(replacement, user["id"]):
+        raise HTTPException(409, "The replacement media is not available to this account.")
+    task.update({"original_video_url": result["video_url"], "replacement_approved": True,
+                 "status": "approved_replacement", "approval_note": data.note, "approved_at": time.time()})
+    result.update({"video_url": replacement, "original_video_url": task["source_video_url"], "repair_task_id": task_id})
+    with db() as c:
         c.execute("UPDATE jobs SET result=?,updated_at=? WHERE id=? AND user_id=?",
                   (json.dumps(result), time.time(), task["source_job_id"], user["id"]))
-        c.execute("UPDATE plan_repair_tasks SET task_json=?,status=? WHERE id=? AND user_id=?",
-                  (json.dumps(task)[:100000], task["status"], task_id, user["id"]))
-        # A replacement changes the film source manifest. Old release approvals are invalidated.
-        c.execute("UPDATE plan_quality_reviews SET status='superseded_by_repair',updated_at=? WHERE user_id=? AND plan_id=?",
-                  (time.time(), user["id"], plan_id))
-        c.execute("UPDATE plan_continuity_reviews SET status='superseded_by_repair',updated_at=? WHERE user_id=? AND plan_id=?",
-                  (time.time(), user["id"], plan_id))
+        if not cloud:
+            c.execute("UPDATE plan_repair_tasks SET task_json=?,status=? WHERE id=? AND user_id=?",
+                      (json.dumps(task)[:100000], task["status"], task_id, user["id"]))
+            c.execute("UPDATE plan_quality_reviews SET status='superseded_by_repair',updated_at=? WHERE user_id=? AND plan_id=?",
+                      (time.time(), user["id"], plan_id))
+            c.execute("UPDATE plan_continuity_reviews SET status='superseded_by_repair',updated_at=? WHERE user_id=? AND plan_id=?",
+                      (time.time(), user["id"], plan_id))
+    if cloud:
+        if not _update_plan_artifact(user["id"], plan_id, "repair_task", task_id, task, task["status"], time.time()):
+            raise HTTPException(409, "Repair task changed during approval; reload and retry.")
+        for artifact_type in ("quality_review", "continuity_review"):
+            review = _latest_plan_artifact(user["id"], plan_id, artifact_type)
+            if review:
+                _update_plan_artifact(user["id"], plan_id, artifact_type, review["id"],
+                                      review["payload"], "superseded_by_repair", time.time())
     return {"plan_id": plan_id, "task_id": task_id, "shot_id": task["shot_id"],
             "status": "approved_replacement", "replacement_video_url": replacement,
             "next_action": "Run fresh continuity and visual quality reviews, then approve both before assembly."}
