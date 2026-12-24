@@ -145,6 +145,10 @@ def _issue_refresh_token(user_id: str, family_id: str | None = None) -> tuple[st
             "VALUES(?,?,?,?,?,?,NULL,NULL,NULL)",
             (uuid.uuid4().hex,user_id,family_id,hashlib.sha256(raw.encode()).hexdigest(),now,now+30*86400),
         )
+        c.execute(
+            "INSERT INTO security_audit_events(id,actor_user_id,action,resource_type,resource_id,created_at,metadata_json) VALUES(?,?,?,?,?,?,?)",
+            (uuid.uuid4().hex,user_id,"refresh_token.created","auth_refresh_family",family_id,now,"{}"),
+        )
     return raw, family_id
 
 
