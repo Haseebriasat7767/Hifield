@@ -262,6 +262,92 @@ class PlatformFoundationTests(unittest.TestCase):
                         storage_upload_intent(payload, {"id": "tenant-a"})
                     self.assertEqual(caught.exception.status_code, 422)
 
+    def test_provider_jobs_are_owner_scoped_for_status_and_queue(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "platform.sqlite3"
+            with patch.object(platform_services, "DB", database):
+                platform_services.init_platform()
+                now = 100
+                with platform_services.db() as conn:
+                    conn.executemany(
+                        "INSERT INTO users(id,email,password_hash,created_at,role) VALUES(?,?,?,?,?)",
+                        [("tenant-a", "a@example.test", "unused", now, "user"),
+                         ("tenant-b", "b@example.test", "unused", now, "user")],
+                    )
+                    conn.executemany(
+                        "INSERT INTO jobs(id,user_id,kind,payload,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                        [("job-a", "tenant-a", "provider_video", '{"prompt":"private A"}', "queued", now, now),
+                         ("job-b", "tenant-b", "provider_video", '{"prompt":"private B"}', "queued", now, now)],
+                    )
+                own = platform_services.job_status("job-a", {"id": "tenant-a"})
+                self.assertEqual(own["payload"]["prompt"], "private A")
+                with self.assertRaises(HTTPException) as denied:
+                    platform_services.job_status("job-b", {"id": "tenant-a"})
+                self.assertEqual(denied.exception.status_code, 404)
+                self.assertEqual(
+                    platform_services.worker_queue_status({"id": "tenant-a"})["jobs"],
+                    [{"kind": "provider_video", "status": "queued", "count": 1}],
+                )
+
+    def test_project_visual_and_analysis_routes_are_denied_cross_tenant(self):
+        import asyncio
+        from starlette.requests import Request
+        scope = {
+            "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+            "method": "GET", "scheme": "http",
+            "path": "/api/v1/projects/project-b/visual-profiles",
+            "raw_path": b"/api/v1/projects/project-b/visual-profiles",
+            "query_string": b"", "headers": [(b"authorization", b"Bearer test")],
+            "client": ("testclient", 123), "server": ("testserver", 80),
+        }
+        request = Request(scope)
+        called = False
+        async def downstream(_request):
+            nonlocal called
+            called = True
+            from starlette.responses import Response
+            return Response("ok")
+        with patch.object(main_app, "current_user", return_value={"id": "tenant-a"}), patch.object(
+            main_app, "project_owned_by", return_value=False
+        ):
+            response = asyncio.run(main_app.enforce_security_boundaries(request, downstream))
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(called)
+
+    def test_abandoned_upload_cleanup_is_owner_scoped_and_preserves_scan_queue(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "platform.sqlite3"
+            deleted_objects = []
+            fake_client = types.SimpleNamespace(
+                delete_object=lambda **kwargs: deleted_objects.append(kwargs["Key"])
+            )
+            fake_boto3 = types.SimpleNamespace(client=lambda *args, **kwargs: fake_client)
+            now = 2_000_000
+            with patch.object(platform_services, "DB", database), patch.dict(
+                "os.environ", {"HIFIELD_S3_BUCKET": "private-bucket", "AWS_REGION": "us-east-1"}
+            ), patch.dict("sys.modules", {"boto3": fake_boto3}):
+                platform_services.init_platform()
+                with platform_services.db() as conn:
+                    conn.executemany(
+                        "INSERT INTO users(id,email,password_hash,created_at,role) VALUES(?,?,?,?,?)",
+                        [("tenant-a", "a@example.test", "unused", 1, "user"),
+                         ("tenant-b", "b@example.test", "unused", 1, "user")],
+                    )
+                    conn.executemany(
+                        "INSERT INTO storage_assets(id,user_id,object_key,filename,content_type,size_bytes,status,created_at,uploaded_at) "
+                        "VALUES(?,?,?,?,?,?,?,?,?)",
+                        [("old-a", "tenant-a", "users/a/old.png", "old.png", "image/png", 10, "pending_upload", now-90000, None),
+                         ("old-b", "tenant-b", "users/b/old.png", "old.png", "image/png", 10, "pending_upload", now-90000, None),
+                         ("scan-a", "tenant-a", "users/a/scan.png", "scan.png", "image/png", 10, "pending_scan", now-90000, now-80000),
+                         ("fresh-a", "tenant-a", "users/a/fresh.png", "fresh.png", "image/png", 10, "pending_upload", now-60, None)],
+                    )
+                result = platform_services.cleanup_abandoned_storage_assets({"id": "tenant-a"}, now)
+                self.assertEqual(result["deleted_count"], 1)
+                self.assertEqual(deleted_objects, ["users/a/old.png"])
+                with platform_services.db() as conn:
+                    remaining = {row["id"] for row in conn.execute("SELECT id FROM storage_assets")}
+                self.assertEqual(remaining, {"old-b", "scan-a", "fresh-a"})
+
     def test_shared_redis_rate_limit_interprets_atomic_allow_result(self):
         import asyncio
         class FakeRedis:
