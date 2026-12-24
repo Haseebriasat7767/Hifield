@@ -54,6 +54,23 @@ class PlatformFoundationTests(unittest.TestCase):
                 columns = {row[1] for row in conn.execute("PRAGMA table_info(plan_audio_visual_sync)")}
             self.assertTrue({"status", "approved_by", "approval_note"}.issubset(columns))
 
+    def test_security_audit_events_are_append_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "platform.sqlite3"
+            with patch.object(platform_services, "DB", database):
+                platform_services.init_platform()
+                with platform_services.db() as conn:
+                    conn.execute(
+                        "INSERT INTO security_audit_events(id,actor_user_id,action,resource_type,resource_id,created_at,metadata_json) "
+                        "VALUES(?,?,?,?,?,?,?)",
+                        ("event-1", "tenant-a", "test.event", "test", None, 1, "{}"),
+                    )
+                with sqlite3.connect(database) as conn:
+                    with self.assertRaises(sqlite3.IntegrityError):
+                        conn.execute("UPDATE security_audit_events SET action='tampered' WHERE id='event-1'")
+                    with self.assertRaises(sqlite3.IntegrityError):
+                        conn.execute("DELETE FROM security_audit_events WHERE id='event-1'")
+
     def test_access_sessions_can_be_revoked_individually_and_account_wide(self):
         with tempfile.TemporaryDirectory() as folder:
             database = Path(folder) / "platform.sqlite3"
