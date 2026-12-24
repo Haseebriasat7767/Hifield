@@ -362,9 +362,10 @@ def video_status(request: VideoJobStatusRequest, request_context: Request):
 
 
 @app.post("/api/v1/media/speech")
-def create_speech(request: SpeechGenerationRequest):
+def create_speech(request: SpeechGenerationRequest, request_context: Request):
     try:
-        return generate_speech(request.text, request.voice, request.instructions)
+        user = request_context.state.hifield_user
+        return generate_speech(request.text, request.voice, request.instructions, user_id=user["id"])
     except EngineConfigurationError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except AudioProviderError as exc:
