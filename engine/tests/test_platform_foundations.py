@@ -405,27 +405,35 @@ class PlatformFoundationTests(unittest.TestCase):
     def test_project_visual_and_analysis_routes_are_denied_cross_tenant(self):
         import asyncio
         from starlette.requests import Request
-        scope = {
-            "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
-            "method": "GET", "scheme": "http",
-            "path": "/api/v1/projects/project-b/visual-profiles",
-            "raw_path": b"/api/v1/projects/project-b/visual-profiles",
-            "query_string": b"", "headers": [(b"authorization", b"Bearer test")],
-            "client": ("testclient", 123), "server": ("testserver", 80),
-        }
-        request = Request(scope)
-        called = False
-        async def downstream(_request):
-            nonlocal called
-            called = True
-            from starlette.responses import Response
-            return Response("ok")
+        paths = [
+            "/api/v1/projects/project-b/visual-profiles",
+            "/api/v1/projects/project-b/visual-checks",
+            "/api/v1/projects/project-b/temporal-continuity/evaluate",
+            "/api/v1/projects/project-b/motion-tracking/reports",
+            "/api/v1/projects/project-b/camera-path/solve",
+        ]
         with patch.object(main_app, "current_user", return_value={"id": "tenant-a"}), patch.object(
             main_app, "project_owned_by", return_value=False
         ):
-            response = asyncio.run(main_app.enforce_security_boundaries(request, downstream))
-        self.assertEqual(response.status_code, 404)
-        self.assertFalse(called)
+            for path in paths:
+                with self.subTest(path=path):
+                    scope = {
+                        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+                        "method": "GET", "scheme": "http", "path": path,
+                        "raw_path": path.encode(), "query_string": b"",
+                        "headers": [(b"authorization", b"Bearer test")],
+                        "client": ("testclient", 123), "server": ("testserver", 80),
+                    }
+                    request = Request(scope)
+                    called = False
+                    async def downstream(_request):
+                        nonlocal called
+                        called = True
+                        from starlette.responses import Response
+                        return Response("ok")
+                    response = asyncio.run(main_app.enforce_security_boundaries(request, downstream))
+                    self.assertEqual(response.status_code, 404)
+                    self.assertFalse(called)
 
     def test_abandoned_upload_cleanup_is_owner_scoped_and_preserves_scan_queue(self):
         with tempfile.TemporaryDirectory() as folder:
