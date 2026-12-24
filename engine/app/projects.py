@@ -68,6 +68,13 @@ def initialize_projects():
 
 def project_owned_by(project_id: str, user_id: str) -> bool:
     """Return true only for projects explicitly owned by the authenticated account."""
+    if settings.project_backend == "supabase":
+        try:
+            from .supabase_database import get_project as get_cloud_project
+            get_cloud_project(project_id, user_id)
+            return True
+        except (FileNotFoundError, RuntimeError, ValueError):
+            return False
     with _db() as db:
         return db.execute(
             "SELECT 1 FROM projects WHERE project_id=? AND owner_id=?",
