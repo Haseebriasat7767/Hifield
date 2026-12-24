@@ -59,7 +59,8 @@ def init_platform():
         CREATE TABLE IF NOT EXISTS storage_assets(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,object_key TEXT NOT NULL UNIQUE,filename TEXT NOT NULL,content_type TEXT NOT NULL,size_bytes INTEGER NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL,uploaded_at REAL,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);
         CREATE INDEX IF NOT EXISTS idx_storage_assets_owner ON storage_assets(user_id,created_at);
         CREATE INDEX IF NOT EXISTS idx_security_audit_actor_time ON security_audit_events(actor_user_id,created_at);
-        CREATE TABLE IF NOT EXISTS auth_sessions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,created_at REAL NOT NULL,expires_at REAL NOT NULL,revoked_at REAL,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);
+        CREATE TABLE IF NOT EXISTS auth_sessions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,family_id TEXT,created_at REAL NOT NULL,expires_at REAL NOT NULL,revoked_at REAL,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);
+        CREATE TABLE IF NOT EXISTS auth_refresh_tokens(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,family_id TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,created_at REAL NOT NULL,expires_at REAL NOT NULL,used_at REAL,revoked_at REAL,replaced_by_id TEXT,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);
         CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id,expires_at);
         CREATE TABLE IF NOT EXISTS usage(id TEXT PRIMARY KEY,user_id TEXT,project_id TEXT,task TEXT NOT NULL,provider TEXT NOT NULL,model TEXT NOT NULL,units REAL NOT NULL,unit_type TEXT NOT NULL,cost_usd REAL NOT NULL,credits REAL NOT NULL,created_at REAL NOT NULL,metadata TEXT NOT NULL DEFAULT '{}');
         CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,kind TEXT NOT NULL,payload TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,created_at REAL NOT NULL,updated_at REAL NOT NULL,lease_until REAL,result TEXT,error TEXT,lease_token TEXT);
@@ -102,6 +103,9 @@ def init_platform():
         CREATE INDEX IF NOT EXISTS idx_plan_script_verifications ON plan_script_verifications(user_id,plan_id,created_at);
         CREATE INDEX IF NOT EXISTS idx_plan_repair_tasks ON plan_repair_tasks(user_id,plan_id,created_at);
         """)
+        session_columns = {row[1] for row in c.execute("PRAGMA table_info(auth_sessions)").fetchall()}
+        if "family_id" not in session_columns:
+            c.execute("ALTER TABLE auth_sessions ADD COLUMN family_id TEXT")
         job_columns = {row[1] for row in c.execute("PRAGMA table_info(jobs)").fetchall()}
         if "lease_token" not in job_columns:
             c.execute("ALTER TABLE jobs ADD COLUMN lease_token TEXT")
@@ -127,15 +131,29 @@ def _verify_password(password: str, encoded: str) -> bool:
         return hmac.compare_digest(hashlib.scrypt(password.encode(),salt=bytes.fromhex(salt_hex),n=2**14,r=8,p=1).hex(),digest_hex)
     except (ValueError,TypeError): return False
 
-def _token(user_id: str, role: str="user") -> str:
+def _issue_refresh_token(user_id: str, family_id: str | None = None) -> tuple[str, str]:
+    family_id = family_id or uuid.uuid4().hex
+    raw = secrets.token_urlsafe(48)
+    now = int(time.time())
+    with db() as c:
+        c.execute(
+            "INSERT INTO auth_refresh_tokens(id,user_id,family_id,token_hash,created_at,expires_at,used_at,revoked_at,replaced_by_id) "
+            "VALUES(?,?,?,?,?,?,NULL,NULL,NULL)",
+            (uuid.uuid4().hex,user_id,family_id,hashlib.sha256(raw.encode()).hexdigest(),now,now+30*86400),
+        )
+    return raw, family_id
+
+
+def _token(user_id: str, role: str="user", family_id: str | None = None) -> str:
     if len(TOKEN_SECRET)<32: raise HTTPException(503,"Set HIFIELD_AUTH_SECRET to a random secret of at least 32 characters.")
     now = int(time.time())
     expires_at = now + 86400
     session_id = secrets.token_urlsafe(32)
+    family_id = family_id or uuid.uuid4().hex
     with db() as c:
         c.execute(
-            "INSERT INTO auth_sessions(id,user_id,created_at,expires_at,revoked_at) VALUES(?,?,?,?,NULL)",
-            (session_id,user_id,now,expires_at),
+            "INSERT INTO auth_sessions(id,user_id,family_id,created_at,expires_at,revoked_at) VALUES(?,?,?,?,?,NULL)",
+            (session_id,user_id,family_id,now,expires_at),
         )
         c.execute(
             "INSERT INTO security_audit_events(id,actor_user_id,action,resource_type,resource_id,created_at,metadata_json) "
@@ -158,12 +176,17 @@ def current_user(authorization: str|None=Header(default=None)):
         with db() as c:
             row=c.execute("SELECT id,email,role FROM users WHERE id=?",(payload["sub"],)).fetchone()
             session=c.execute(
-                "SELECT id FROM auth_sessions WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>=?",
+                "SELECT id,family_id FROM auth_sessions WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>=?",
                 (payload["sid"],payload["sub"],time.time()),
             ).fetchone()
-        if not row or not session: raise ValueError()
+            revoked_family = c.execute(
+                "SELECT 1 FROM auth_refresh_tokens WHERE family_id=? AND revoked_at IS NOT NULL LIMIT 1",
+                (session["family_id"],),
+            ).fetchone() if session and session["family_id"] else None
+        if not row or not session or revoked_family: raise ValueError()
         user=dict(row)
         user["_session_id"]=payload["sid"]
+        user["_refresh_family_id"]=session["family_id"]
         return user
     except Exception: raise HTTPException(401,"Invalid or expired access token.")
 
