@@ -77,7 +77,25 @@ class FakeClient:
     def rpc(self, name, params):
         self.calls.append((name, params))
         value = self.rpc_results.get(name)
-        return SimpleNamespace(execute=lambda: SimpleNamespace(data=value))
+        def execute():
+            if name == "hifield_replace_plan_artifacts":
+                table = self.tables.setdefault("hifield_plan_artifacts", [])
+                table[:] = [row for row in table if not (
+                    row.get("user_id") == params["p_user_id"] and
+                    row.get("plan_id") == params["p_plan_id"] and
+                    row.get("artifact_type") == params["p_artifact_type"]
+                )]
+                rows = [{
+                    "id": item.get("profile_id") or item.get("id") or f"artifact-{index}",
+                    "user_id": params["p_user_id"], "plan_id": params["p_plan_id"],
+                    "artifact_type": params["p_artifact_type"], "payload": item,
+                    "status": item.get("status") or "active",
+                    "created_at": params["p_now"], "updated_at": params["p_now"],
+                } for index, item in enumerate(params["p_artifacts"])]
+                table.extend(rows)
+                return SimpleNamespace(data=len(rows))
+            return SimpleNamespace(data=value)
+        return SimpleNamespace(execute=execute)
 
 
 class SupabasePlatformStoreTests(unittest.TestCase):
