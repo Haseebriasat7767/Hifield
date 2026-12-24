@@ -107,6 +107,9 @@ def init_platform():
         CREATE INDEX IF NOT EXISTS idx_plan_script_verifications ON plan_script_verifications(user_id,plan_id,created_at);
         CREATE INDEX IF NOT EXISTS idx_plan_repair_tasks ON plan_repair_tasks(user_id,plan_id,created_at);
         """)
+        storage_columns = {row[1] for row in c.execute("PRAGMA table_info(storage_assets)").fetchall()}
+        if "cleanup_previous_status" not in storage_columns:
+            c.execute("ALTER TABLE storage_assets ADD COLUMN cleanup_previous_status TEXT")
         session_columns = {row[1] for row in c.execute("PRAGMA table_info(auth_sessions)").fetchall()}
         if "family_id" not in session_columns:
             c.execute("ALTER TABLE auth_sessions ADD COLUMN family_id TEXT")
@@ -1049,6 +1052,7 @@ def cleanup_abandoned_storage_assets(user: dict, now: float | None = None) -> di
         "rejected": 7 * 24 * 60 * 60,
         "pending_scan": 14 * 24 * 60 * 60,
         "quarantined": 30 * 24 * 60 * 60,
+        "deleting": 60 * 60,
     }
     bucket = os.getenv("HIFIELD_S3_BUCKET", "").strip()
     if not bucket:
@@ -1063,22 +1067,31 @@ def cleanup_abandoned_storage_assets(user: dict, now: float | None = None) -> di
     for status, age_seconds in policies.items():
         cutoff = current - age_seconds
         with db() as conn:
-            rows = conn.execute(
-                "SELECT id,object_key,created_at FROM storage_assets "
-                "WHERE user_id=? AND status=? AND created_at<=? ORDER BY created_at LIMIT 500",
-                (user["id"], status, cutoff),
-            ).fetchall()
+            if status == "deleting":
+                rows = conn.execute(
+                    "SELECT id,object_key,created_at,cleanup_previous_status FROM storage_assets "
+                    "WHERE user_id=? AND status='deleting' AND uploaded_at<=? ORDER BY uploaded_at LIMIT 500",
+                    (user["id"], cutoff),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT id,object_key,created_at,cleanup_previous_status FROM storage_assets "
+                    "WHERE user_id=? AND status=? AND created_at<=? ORDER BY created_at LIMIT 500",
+                    (user["id"], status, cutoff),
+                ).fetchall()
         for row in rows:
-            # Claim the row before touching S3 so a concurrent completion/scan
-            # cannot race cleanup and lose a valid object.
-            with db() as conn:
-                claimed = conn.execute(
-                    "UPDATE storage_assets SET status='deleting' WHERE id=? AND user_id=? "
-                    "AND status=? AND created_at=?",
-                    (row["id"], user["id"], status, row["created_at"]),
-                )
-            if not claimed.rowcount:
-                continue
+            previous_status = row["cleanup_previous_status"] if status == "deleting" else status
+            if status != "deleting":
+                # Claim the row before touching S3 so a concurrent completion/scan
+                # cannot race cleanup and lose a valid object.
+                with db() as conn:
+                    claimed = conn.execute(
+                        "UPDATE storage_assets SET status='deleting',cleanup_previous_status=?,uploaded_at=? "
+                        "WHERE id=? AND user_id=? AND status=? AND created_at=?",
+                        (status, current, row["id"], user["id"], status, row["created_at"]),
+                    )
+                if not claimed.rowcount:
+                    continue
             try:
                 client.delete_object(Bucket=bucket, Key=row["object_key"])
                 with db() as conn:
@@ -1088,12 +1101,13 @@ def cleanup_abandoned_storage_assets(user: dict, now: float | None = None) -> di
                     )
                 deleted.append(row["id"])
                 _audit_event(user["id"], "storage.abandoned_asset_deleted", "asset", row["id"],
-                             {"previous_status": status})
+                             {"previous_status": previous_status})
             except Exception:
                 with db() as conn:
                     conn.execute(
-                        "UPDATE storage_assets SET status=? WHERE id=? AND user_id=? AND status='deleting'",
-                        (status, row["id"], user["id"]),
+                        "UPDATE storage_assets SET status=?,cleanup_previous_status=NULL "
+                        "WHERE id=? AND user_id=? AND status='deleting'",
+                        (previous_status or "pending_upload", row["id"], user["id"]),
                     )
                 failed += 1
     return {
