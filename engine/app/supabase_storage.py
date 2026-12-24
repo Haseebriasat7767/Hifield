@@ -7,7 +7,7 @@ directory until the calling workflow is migrated.
 """
 import re
 from functools import lru_cache
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 from .config import settings
 
