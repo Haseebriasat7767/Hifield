@@ -205,6 +205,7 @@ _CHARACTER_RECORD_SCOPE = "__character_reconstruction__"
 
 def _audio_asset_rows(user_id: str, plan_id: str, kinds: set[str] | None = None) -> list[dict]:
     rows = _list_plan_records(user_id, plan_id, "audio_asset")
+    rows += _list_plan_records(user_id, plan_id, "music_asset")
     result = []
     for row in rows:
         payload = dict(row.get("payload") or {})
@@ -2810,7 +2811,7 @@ def save_plan_music_assets(plan_id: str, data: PlanMusicAssetBatch, user=Depends
         asset["volume"] = min(100, asset["volume"])
         assets.append(asset)
     if _supabase_platform_data_enabled():
-        _replace_plan_records(user["id"], plan_id, "audio_asset",
+        _replace_plan_records(user["id"], plan_id, "music_asset",
                               [{**asset, "kind": "music"} for asset in assets])
     else:
         with db() as c:
