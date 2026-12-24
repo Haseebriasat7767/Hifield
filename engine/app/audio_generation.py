@@ -6,8 +6,9 @@ from pathlib import Path
 class AudioGenerationError(RuntimeError):
     pass
 
-def _media_root() -> Path:
-    root = Path(__file__).resolve().parent.parent / os.getenv("HIFIELD_MEDIA_DIR", "generated") / "audio"
+def _media_root(user_id: str) -> Path:
+    safe_user = "".join(ch for ch in str(user_id) if ch.isalnum() or ch in "-_")[:80] or "user"
+    root = Path(__file__).resolve().parent.parent / os.getenv("HIFIELD_MEDIA_DIR", "generated") / "characters" / safe_user / "audio"
     root.mkdir(parents=True, exist_ok=True)
     return root
 
@@ -19,7 +20,8 @@ def _save_audio(data: bytes, suffix: str, provider: str, model: str, prompt: str
     if suffix == ".wav" and not data.startswith(b"RIFF"):
         raise AudioGenerationError("Provider response was not a recognized WAV file.")
     name = uuid.uuid4().hex + suffix
-    path = _media_root() / name
+    safe_user = "".join(ch for ch in str(user_id) if ch.isalnum() or ch in "-_")[:80] or "user"
+    path = _media_root(user_id) / name
     path.write_bytes(data)
     duration = None
     ffprobe = shutil.which("ffprobe")
@@ -31,7 +33,7 @@ def _save_audio(data: bytes, suffix: str, provider: str, model: str, prompt: str
             duration = None
     from .platform_services import record_usage_event
     record_usage_event(user_id, task, provider, model, len(prompt), "characters", {"asset_id": name[:-len(suffix)], "duration_seconds": duration})
-    return {"id": name.rsplit(".", 1)[0], "url": "/media/audio/" + name, "provider": provider, "model": model, "format": suffix[1:], "duration_seconds": duration, "prompt": prompt}
+    return {"id": name.rsplit(".", 1)[0], "url": f"/media/characters/{safe_user}/audio/{name}", "provider": provider, "model": model, "format": suffix[1:], "duration_seconds": duration, "prompt": prompt}
 
 def generate_music(prompt: str, duration_seconds: int, user_id: str) -> dict:
     """Generate an instrumental music cue with Stability Stable Audio 3.0."""
