@@ -35,9 +35,9 @@ def evaluate_environment(env: Mapping[str, str]) -> dict:
     add("auth_backend", auth_backend in {"sqlite", "supabase"},
         "Authentication backend is a supported value." if auth_backend in {"sqlite", "supabase"}
         else "Set HIFIELD_AUTH_BACKEND to sqlite or supabase.")
+    supabase_url = env.get("SUPABASE_URL", "").strip()
+    supabase_key = env.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     if auth_backend == "supabase":
-        supabase_url = env.get("SUPABASE_URL", "").strip()
-        supabase_key = env.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
         parsed_supabase = urlsplit(supabase_url) if supabase_url else None
         supabase_url_ok = bool(parsed_supabase and parsed_supabase.scheme == "https"
                                and parsed_supabase.hostname and parsed_supabase.hostname.endswith(".supabase.co")
@@ -63,6 +63,7 @@ def evaluate_environment(env: Mapping[str, str]) -> dict:
     add("render_queue_backend", render_backend in {"sqlite", "supabase"},
         "Render queue backend is supported." if render_backend in {"sqlite", "supabase"}
         else "Set HIFIELD_RENDER_QUEUE_BACKEND to sqlite or supabase.")
+    media_backend = env.get("HIFIELD_MEDIA_STORAGE_BACKEND", "local").strip().lower()
     persistent_backends = (auth_backend == "supabase" and platform_backend == "supabase"
                            and projects_backend == "supabase" and render_backend == "supabase"
                            and media_backend == "supabase")
@@ -71,10 +72,7 @@ def evaluate_environment(env: Mapping[str, str]) -> dict:
         if persistent_backends
         else "Set HIFIELD_AUTH_BACKEND, HIFIELD_PLATFORM_DATA_BACKEND, HIFIELD_PROJECTS_BACKEND, HIFIELD_RENDER_QUEUE_BACKEND and HIFIELD_MEDIA_STORAGE_BACKEND to supabase for durable cloud staging.")
 
-    media_backend = env.get("HIFIELD_MEDIA_STORAGE_BACKEND", "local").strip().lower()
     media_backend_ok = media_backend == "supabase"
-    supabase_url = env.get("SUPABASE_URL", "").strip()
-    supabase_key = env.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     storage_bucket = env.get("HIFIELD_SUPABASE_STORAGE_BUCKET", "hifield-assets").strip()
     parsed_storage_url = urlsplit(supabase_url) if supabase_url else None
     storage_url_ok = bool(parsed_storage_url and parsed_storage_url.scheme == "https"
