@@ -2338,56 +2338,56 @@ def get_plan_script_verification(plan_id: str, user=Depends(current_user)):
 
 @router.post("/pipeline/plans/{plan_id}/script-repair-tasks", status_code=201)
 def create_plan_script_repair_tasks(plan_id: str, user=Depends(current_user)):
-    """Turn the latest script-fidelity visual findings into existing review-gated repair tasks."""
+    """Turn the latest script-fidelity visual findings into review-gated repair tasks."""
     jobs = _account_plan_jobs(plan_id, user["id"])
     if not jobs:
         raise HTTPException(404, "Production plan not found for this account.")
     manifest = _quality_source_manifest(jobs)
-    with db() as c:
-        verification = c.execute(
-            "SELECT id,report_json,source_manifest FROM plan_script_verifications WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
-            (user["id"], plan_id),
-        ).fetchone()
-        quality = c.execute(
-            "SELECT report_json FROM plan_quality_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
-            (user["id"], plan_id),
-        ).fetchone()
-        ref_rows = c.execute(
-            "SELECT profile_json FROM plan_identity_refs WHERE user_id=? AND plan_id=? ORDER BY created_at",
-            (user["id"], plan_id),
-        ).fetchall()
-        existing_rows = c.execute(
-            "SELECT task_json FROM plan_repair_tasks WHERE user_id=? AND plan_id=?",
-            (user["id"], plan_id),
-        ).fetchall()
+    cloud = _supabase_platform_data_enabled()
+    if cloud:
+        verification = _latest_plan_artifact(user["id"], plan_id, "script_verification")
+        quality = _latest_plan_artifact(user["id"], plan_id, "quality_review")
+        ref_rows = _list_plan_records(user["id"], plan_id, "identity_reference")
+        existing_rows = _list_plan_records(user["id"], plan_id, "repair_task")
+        verification_report = dict(verification["payload"]) if verification else None
+        quality_report = dict(quality["payload"]) if quality else None
+        references = [row["payload"] for row in ref_rows]
+    else:
+        with db() as c:
+            verification = c.execute("SELECT id,report_json,source_manifest FROM plan_script_verifications WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                                     (user["id"], plan_id)).fetchone()
+            quality = c.execute("SELECT report_json FROM plan_quality_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                                (user["id"], plan_id)).fetchone()
+            ref_rows = c.execute("SELECT profile_json FROM plan_identity_refs WHERE user_id=? AND plan_id=? ORDER BY created_at",
+                                 (user["id"], plan_id)).fetchall()
+            existing_rows = c.execute("SELECT task_json FROM plan_repair_tasks WHERE user_id=? AND plan_id=?",
+                                      (user["id"], plan_id)).fetchall()
+        verification_report = json.loads(verification["report_json"]) if verification else None
+        quality_report = json.loads(quality["report_json"]) if quality else None
+        references = [json.loads(row["profile_json"]) for row in ref_rows]
     if not verification:
         raise HTTPException(409, "Run script-to-film verification before creating screenplay-directed repairs.")
-    if verification["source_manifest"] != manifest:
+    verification_manifest = verification_report.get("source_manifest") if cloud else verification["source_manifest"]
+    if verification_manifest != manifest:
         raise HTTPException(409, "The screenplay verification is stale because source footage changed. Rerun verification.")
-    if not quality or json.loads(quality["report_json"]).get("source_manifest") != manifest:
+    if not quality_report or quality_report.get("source_manifest") != manifest:
         raise HTTPException(409, "Run a fresh visual quality review for the current footage before preparing repair tasks.")
-    references = [json.loads(row["profile_json"]) for row in ref_rows]
     references = [item for item in references if item.get("status", "active") == "active" and item.get("reference_image_url")]
     if not references:
         raise HTTPException(409, "Save at least one active canonical character or prop reference before preparing repair tasks.")
-    report = json.loads(verification["report_json"])
+    report = dict(verification_report)
     report["review_id"] = verification["id"]
     existing_review_ids = set()
     for row in existing_rows:
         try:
-            prior = json.loads(row["task_json"])
+            prior = row["payload"] if cloud else json.loads(row["task_json"])
             if prior.get("script_verification_id"):
                 existing_review_ids.add(prior["script_verification_id"])
         except (TypeError, ValueError):
             continue
     if verification["id"] in existing_review_ids:
-        with db() as c:
-            rows = c.execute(
-                "SELECT task_json FROM plan_repair_tasks WHERE user_id=? AND plan_id=? ORDER BY created_at,id",
-                (user["id"], plan_id),
-            ).fetchall()
-        tasks = [json.loads(row["task_json"]) for row in rows
-                 if json.loads(row["task_json"]).get("script_verification_id") == verification["id"]]
+        tasks = [(row["payload"] if cloud else json.loads(row["task_json"])) for row in existing_rows]
+        tasks = [item for item in tasks if item.get("script_verification_id") == verification["id"]]
         return {"plan_id": plan_id, "tasks_created": len(tasks), "tasks": tasks,
                 "status": "already_prepared", "note": "Tasks for this verification already exist; no duplicate tasks were created."}
     try:
@@ -2395,12 +2395,14 @@ def create_plan_script_repair_tasks(plan_id: str, user=Depends(current_user)):
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     now = time.time()
-    with db() as c:
-        for task in prepared["tasks"]:
-            c.execute(
-                "INSERT INTO plan_repair_tasks(id,user_id,plan_id,task_json,status,created_at) VALUES(?,?,?,?,?,?)",
-                (task["task_id"], user["id"], plan_id, json.dumps(task), task["status"], now),
-            )
+    for task in prepared["tasks"]:
+        task["script_verification_id"] = verification["id"]
+        if cloud:
+            _save_plan_record(user["id"], plan_id, "repair_task", task["task_id"], task, task["status"], now)
+        else:
+            with db() as c:
+                c.execute("INSERT INTO plan_repair_tasks(id,user_id,plan_id,task_json,status,created_at) VALUES(?,?,?,?,?,?)",
+                          (task["task_id"], user["id"], plan_id, json.dumps(task), task["status"], now))
     prepared["script_verification_id"] = verification["id"]
     prepared["note"] += " Existing repair submission, evaluation and human-approval gates remain in force."
     return prepared
