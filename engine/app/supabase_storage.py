@@ -63,11 +63,118 @@ def upload_file(owner_id: str, project_id: str, filename: str, local_path, conte
     path = Path(local_path)
     if not path.is_file():
         raise FileNotFoundError("Storage upload source file does not exist.")
-    # Supabase recommends resumable/TUS uploads for files above 6 MB.
-    # Fail closed until the dedicated resumable adapter is configured.
     if path.stat().st_size > 6 * 1024 * 1024:
-        raise ValueError("Render output exceeds the 6 MB standard-upload limit; resumable storage upload is required.")
+        return _upload_resumable(owner_id, project_id, filename, path, content_type)
     return upload_bytes(owner_id, project_id, filename, path.read_bytes(), content_type)
+
+
+
+def _resumable_endpoint() -> str:
+    from urllib.parse import urlsplit
+    parsed = urlsplit(settings.supabase_url)
+    if not parsed.hostname or not parsed.scheme:
+        raise StorageConfigurationError("Supabase URL is invalid for resumable uploads.")
+    host = parsed.hostname
+    if host.endswith(".supabase.co"):
+        project_ref = host[:-len(".supabase.co")]
+        host = project_ref + ".storage.supabase.co"
+    return f"{parsed.scheme}://{host}/storage/v1/upload/resumable"
+
+
+def _upload_resumable(owner_id: str, project_id: str, filename: str, local_path, content_type: str) -> dict:
+    """Upload a large file using Supabase's TUS endpoint in bounded 6 MiB chunks."""
+    import base64
+    import time
+    from pathlib import Path
+    from urllib.request import Request, urlopen
+    path = Path(local_path)
+    key = object_key(owner_id, project_id, filename)
+    metadata = {
+        "bucketName": settings.supabase_storage_bucket,
+        "objectName": key,
+        "contentType": content_type,
+        "cacheControl": "3600",
+    }
+    encoded = ",".join(f"{name} {base64.b64encode(value.encode()).decode()}" for name, value in metadata.items())
+    headers = {
+        "Tus-Resumable": "1.0.0",
+        "Upload-Length": str(path.stat().st_size),
+        "Upload-Metadata": encoded,
+        "x-upsert": "true",
+        "apikey": settings.supabase_service_role_key,
+        "Authorization": f"Bearer {settings.supabase_service_role_key}",
+    }
+    request = Request(_resumable_endpoint(), data=b"", headers=headers, method="POST")
+    with urlopen(request, timeout=60) as response:
+        location = response.headers.get("Location")
+        if response.status not in (201, 204) or not location:
+            raise RuntimeError("Supabase did not create a resumable upload session.")
+    if not location.startswith(_resumable_endpoint().rsplit("/", 1)[0]):
+        raise RuntimeError("Supabase returned an unexpected resumable upload URL.")
+    chunk_size = 6 * 1024 * 1024
+    offset = 0
+    with path.open("rb") as stream:
+        while True:
+            chunk = stream.read(chunk_size)
+            if not chunk:
+                break
+            patch_headers = {
+                "Tus-Resumable": "1.0.0",
+                "Upload-Offset": str(offset),
+                "Content-Type": "application/offset+octet-stream",
+                "apikey": settings.supabase_service_role_key,
+                "Authorization": f"Bearer {settings.supabase_service_role_key}",
+            }
+            patch = Request(location, data=chunk, headers=patch_headers, method="PATCH")
+            last_error = None
+            for attempt in range(3):
+                try:
+                    with urlopen(patch, timeout=180) as response:
+                        if response.status not in (204,):
+                            raise RuntimeError("Supabase rejected a resumable upload chunk.")
+                        offset = int(response.headers.get("Upload-Offset", offset + len(chunk)))
+                    last_error = None
+                    break
+                except Exception as exc:
+                    last_error = exc
+                    if attempt < 2:
+                        time.sleep(1 + attempt)
+            if last_error:
+                raise RuntimeError("Resumable upload failed; retry the upload from the beginning.") from last_error
+    if offset != path.stat().st_size:
+        raise RuntimeError("Resumable upload ended before all bytes were accepted.")
+    return {"bucket": settings.supabase_storage_bucket, "key": key, "size_bytes": offset, "resumable": True}
+
+
+def download_object_to_file(key: str, destination, max_bytes: int = 2 * 1024 * 1024 * 1024) -> Path:
+    """Stream a private object through a short-lived signed URL to a bounded local file."""
+    from pathlib import Path
+    from urllib.request import Request, urlopen
+    parts = str(key or "").split("/", 2)
+    if len(parts) != 3 or object_key(parts[0], parts[1], parts[2]) != key:
+        raise ValueError("Invalid private object key.")
+    target = Path(destination)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    url = create_signed_download_url_for_key(key, expires_in=300)
+    request = Request(url, headers={"Accept": "application/octet-stream"})
+    total = 0
+    try:
+        with urlopen(request, timeout=120) as response, target.open("wb") as output:
+            while True:
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_bytes:
+                    raise ValueError("Private media source exceeds the configured 2 GB limit.")
+                output.write(chunk)
+    except Exception:
+        target.unlink(missing_ok=True)
+        raise
+    if total == 0:
+        target.unlink(missing_ok=True)
+        raise RuntimeError("Private media object was empty.")
+    return target
 
 
 def create_signed_download_url_for_key(key: str, expires_in: int = 300) -> str:
