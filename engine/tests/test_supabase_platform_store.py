@@ -182,6 +182,16 @@ class SupabasePlatformStoreTests(unittest.TestCase):
         self.assertEqual(len(self.client.tables["hifield_plan_artifacts"]), 1)
         self.assertEqual(self.client.calls[-1][0], "hifield_replace_plan_artifacts")
 
+    def test_same_record_id_can_exist_in_distinct_artifact_types(self):
+        store.save_plan_artifact("user-a", "plan-1", "audio_asset", "shared-id",
+                                 {"kind": "dialogue_candidate"}, "pending", 10, client=self.client)
+        store.save_plan_artifact("user-a", "plan-1", "dialogue_animation", "shared-id",
+                                 {"animation_id": "shared-id"}, "aligned", 11, client=self.client)
+        audio = store.get_plan_artifact("user-a", "plan-1", "audio_asset", "shared-id", client=self.client)
+        animation = store.get_plan_artifact("user-a", "plan-1", "dialogue_animation", "shared-id", client=self.client)
+        self.assertEqual(audio["payload"]["kind"], "dialogue_candidate")
+        self.assertEqual(animation["payload"]["animation_id"], "shared-id")
+
     def test_plan_artifact_lifecycle_is_owner_scoped(self):
         store.save_plan_artifact("user-a","plan-1","quality_review","review-1",
                                  {"review_id":"review-1","score":90},"awaiting_human_approval",10,
