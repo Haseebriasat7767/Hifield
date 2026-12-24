@@ -3243,35 +3243,46 @@ def create_character_reconstruction_brief(data: CharacterReconstructionRequest, 
         raise HTTPException(422, str(exc)) from exc
     report["brief_id"] = uuid.uuid4().hex
     report["capabilities"] = reconstruction_capabilities()
-    with db() as c:
-        c.execute(
-            "INSERT INTO character_reconstruction_briefs(id,user_id,report_json,created_at) VALUES(?,?,?,?)",
-            (report["brief_id"], user["id"], json.dumps(report), time.time()),
-        )
+    if _supabase_platform_data_enabled():
+        _save_plan_record(user["id"], _CHARACTER_RECORD_SCOPE, "character_reconstruction_brief",
+                          report["brief_id"], report, "saved")
+    else:
+        with db() as c:
+            c.execute(
+                "INSERT INTO character_reconstruction_briefs(id,user_id,report_json,created_at) VALUES(?,?,?,?)",
+                (report["brief_id"], user["id"], json.dumps(report), time.time()),
+            )
     return report
 
 
 @router.get("/characters/reconstruction/briefs")
 def list_character_reconstruction_briefs(user=Depends(current_user)):
-    with db() as c:
-        rows = c.execute(
-            "SELECT report_json FROM character_reconstruction_briefs WHERE user_id=? ORDER BY created_at DESC LIMIT 50",
-            (user["id"],),
-        ).fetchall()
-    return {"briefs": [json.loads(row["report_json"]) for row in rows]}
+    if _supabase_platform_data_enabled():
+        rows = _list_plan_records(user["id"], _CHARACTER_RECORD_SCOPE, "character_reconstruction_brief")
+        briefs = [row["payload"] for row in reversed(rows[-50:])]
+    else:
+        with db() as c:
+            rows = c.execute(
+                "SELECT report_json FROM character_reconstruction_briefs WHERE user_id=? ORDER BY created_at DESC LIMIT 50",
+                (user["id"],),
+            ).fetchall()
+        briefs = [json.loads(row["report_json"]) for row in rows]
+    return {"briefs": briefs}
 
 
 @router.post("/characters/reconstruction/briefs/{brief_id}/generate", status_code=202)
 def generate_character_3d(brief_id: str, data: CharacterGenerationRequest, user=Depends(current_user)):
     """Submit a billable Meshy image-to-3D task after explicit user action."""
-    with db() as c:
-        row = c.execute(
-            "SELECT report_json FROM character_reconstruction_briefs WHERE id=? AND user_id=?",
-            (brief_id, user["id"]),
-        ).fetchone()
-    if not row:
+    if _supabase_platform_data_enabled():
+        row = _get_plan_record(user["id"], _CHARACTER_RECORD_SCOPE, "character_reconstruction_brief", brief_id)
+        brief = dict(row["payload"]) if row else None
+    else:
+        with db() as c:
+            row = c.execute("SELECT report_json FROM character_reconstruction_briefs WHERE id=? AND user_id=?",
+                            (brief_id, user["id"])).fetchone()
+        brief = json.loads(row["report_json"]) if row else None
+    if not brief:
         raise HTTPException(404, "Character reconstruction brief not found.")
-    brief = json.loads(row["report_json"])
     refs = brief.get("references") or []
     if not refs:
         raise HTTPException(422, "The reconstruction brief has no reference images.")
@@ -3318,37 +3329,54 @@ def generate_character_3d(brief_id: str, data: CharacterGenerationRequest, user=
         "note": "Multi-view geometry is fused from supplied views when two or more references are available. Rigging is a separate, billable stage requiring explicit approval.",
     }
     now = time.time()
-    with db() as c:
-        c.execute(
-            "INSERT INTO character_reconstruction_generations(id,user_id,brief_id,provider_task_id,model,status,generation_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
-            (generation_id, user["id"], brief_id, submitted["provider_task_id"], submitted["model"], submitted["status"], json.dumps(result), now, now),
-        )
+    if _supabase_platform_data_enabled():
+        _save_plan_record(user["id"], _CHARACTER_RECORD_SCOPE, "character_reconstruction_generation",
+                          generation_id, result, result["status"], now)
+    else:
+        with db() as c:
+            c.execute(
+                "INSERT INTO character_reconstruction_generations(id,user_id,brief_id,provider_task_id,model,status,generation_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                (generation_id, user["id"], brief_id, submitted["provider_task_id"], submitted["model"], submitted["status"], json.dumps(result), now, now),
+            )
     return result
 
 
 @router.post("/characters/reconstruction/generations/{generation_id}/rig", status_code=202)
 def rig_character_generation(generation_id: str, data: CharacterRigRequest, user=Depends(current_user)):
     """Submit a separate billable humanoid rig task after the mesh has succeeded."""
-    with db() as c:
-        row = c.execute("SELECT provider_task_id,status,generation_json FROM character_reconstruction_generations WHERE id=? AND user_id=?", (generation_id, user["id"])).fetchone()
-        existing = c.execute("SELECT id,generation_json FROM character_rig_generations WHERE generation_id=? AND user_id=? ORDER BY created_at DESC LIMIT 1", (generation_id, user["id"])).fetchone()
+    if _supabase_platform_data_enabled():
+        row = _get_plan_record(user["id"], _CHARACTER_RECORD_SCOPE, "character_reconstruction_generation", generation_id)
+        source = dict(row["payload"]) if row else None
+        existing_rows = _list_plan_records(user["id"], _CHARACTER_RECORD_SCOPE, "character_rig_generation")
+        existing = next((item for item in reversed(existing_rows) if item["payload"].get("generation_id") == generation_id), None)
+        provider_task_id = source.get("provider_task_id") if source else None
+        generation_status = row["status"] if row else None
+    else:
+        with db() as c:
+            row = c.execute("SELECT provider_task_id,status,generation_json FROM character_reconstruction_generations WHERE id=? AND user_id=?", (generation_id, user["id"])).fetchone()
+            existing = c.execute("SELECT id,generation_json FROM character_rig_generations WHERE generation_id=? AND user_id=? ORDER BY created_at DESC LIMIT 1", (generation_id, user["id"])).fetchone()
+        source = json.loads(row["generation_json"]) if row else None
+        provider_task_id = row["provider_task_id"] if row else None
+        generation_status = row["status"] if row else None
     if not row:
         raise HTTPException(404, "Character generation not found.")
-    source = json.loads(row["generation_json"])
-    if row["status"] != "succeeded" or not source.get("asset_url"):
+    if generation_status != "succeeded" or not source.get("asset_url"):
         raise HTTPException(409, "Wait for a successful 3D mesh and saved GLB before rigging.")
     if existing:
-        prior = json.loads(existing["generation_json"])
+        prior = existing["payload"] if _supabase_platform_data_enabled() else json.loads(existing["generation_json"])
         return {**prior, "status": "already_submitted", "note": "A rigging task already exists; no duplicate paid task was submitted."}
     try:
-        submitted = submit_rigging(row["provider_task_id"], height_meters=data.height_meters, skeleton_template=data.skeleton_template, include_fingers=data.include_fingers)
+        submitted = submit_rigging(provider_task_id, height_meters=data.height_meters, skeleton_template=data.skeleton_template, include_fingers=data.include_fingers)
     except MeshyError as exc:
         raise HTTPException(502 if "HTTP" in str(exc) or "request failed" in str(exc) else 503, str(exc)) from exc
     rig_id = uuid.uuid4().hex
     result = {**submitted, "rigging_id": rig_id, "generation_id": generation_id, "character_name": source.get("character_name"), "rigged_asset_url": None, "walking_asset_url": None, "running_asset_url": None, "note": "Rigging submitted separately. The original unrigged GLB is retained."}
     now = time.time()
-    with db() as c:
-        c.execute("INSERT INTO character_rig_generations(id,user_id,generation_id,provider_task_id,status,generation_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)", (rig_id, user["id"], generation_id, submitted["provider_task_id"], submitted["status"], json.dumps(result), now, now))
+    if _supabase_platform_data_enabled():
+        _save_plan_record(user["id"], _CHARACTER_RECORD_SCOPE, "character_rig_generation", rig_id, result, result["status"], now)
+    else:
+        with db() as c:
+            c.execute("INSERT INTO character_rig_generations(id,user_id,generation_id,provider_task_id,status,generation_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)", (rig_id, user["id"], generation_id, submitted["provider_task_id"], submitted["status"], json.dumps(result), now, now))
     return result
 
 
