@@ -2,6 +2,21 @@
 
 This checklist is an operational gate, not a declaration that production deployment is complete.
 
+## Implemented persistence foundations (not yet activated in hosting)
+
+- [x] Supabase project metadata, asset catalog and continuity repository adapters with owner-scoped queries.
+- [x] PostgreSQL render queue with atomic claim and lease-token fencing.
+- [x] Durable Hifield account records, sessions, hashed refresh tokens and append-only security audit events.
+- [x] Durable usage metering and API worker jobs with Postgres RPCs for atomic claim, completion and failure.
+- [x] Private Supabase media storage adapter, resumable TUS uploads, bounded downloads and scanner fail-closed asset activation.
+- [x] RLS enabled and browser-role table/function privileges denied for the server-only Hifield tables; Supabase security warning-level checks currently report no issues.
+- [ ] Enable the Supabase backend toggles only after backend secrets are entered in the host's secret manager and the service is deployed.
+- [ ] Migrate remaining specialist production-planning tables and separate provider/shot-worker state from SQLite.
+- [ ] Configure and independently validate a trusted malware scanner.
+- [ ] Deploy and verify a persistent render-worker/media lifecycle; free ephemeral web hosting is not sufficient.
+- [ ] Complete end-to-end staging tests against the deployed API, frontend, storage, scanner and worker.
+
+
 ## Secrets and identity
 
 - [ ] Set `HIFIELD_AUTH_SECRET` to a unique cryptographically random value of at least 32 characters.
