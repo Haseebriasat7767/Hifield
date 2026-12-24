@@ -59,9 +59,19 @@ def _db():
         conn.close()
 
 
+def _supabase_worker_enabled() -> bool:
+    return (getattr(settings, "platform_data_backend", "sqlite") == "supabase"
+            and getattr(settings, "auth_backend", "sqlite") == "supabase"
+            and bool(getattr(settings, "supabase_url", ""))
+            and bool(getattr(settings, "supabase_service_role_key", "")))
+
+
 def claim_shot_job():
     """Atomically claim only jobs this worker understands."""
     now = time.time()
+    if _supabase_worker_enabled():
+        from . import supabase_platform_store as store
+        return store.claim_orchestrator_job(now, LEASE_SECONDS)
     with _db() as conn:
         conn.execute("BEGIN IMMEDIATE")
         conn.execute(
@@ -90,7 +100,22 @@ def claim_shot_job():
         }
 
 
-def _checkpoint_provider_job(job_id: str, local_video_job_id: str):
+def _checkpoint_provider_job(job_id: str, local_video_job_id: str, lease_token: str | None = None,
+                            user_id: str | None = None):
+    if _supabase_worker_enabled():
+        from . import supabase_platform_store as store
+        if not user_id:
+            raise RuntimeError("Supabase worker checkpoint requires the job owner.")
+        row = store.get_job(job_id, user_id)
+        if not row:
+            raise RuntimeError("Job disappeared before provider checkpoint.")
+        payload = dict(row.get("payload") or {})
+        payload["provider_local_job_id"] = local_video_job_id
+        if not lease_token or not store.checkpoint_orchestrator_job(
+            job_id, lease_token, time.time(), payload, LEASE_SECONDS
+        ):
+            raise RuntimeError("Job lease was lost before provider checkpoint.")
+        return
     with _connect() as conn:
         row = conn.execute("SELECT payload FROM jobs WHERE id=? AND status='running'", (job_id,)).fetchone()
         if row is None:
@@ -103,8 +128,18 @@ def _checkpoint_provider_job(job_id: str, local_video_job_id: str):
         )
 
 
-def _heartbeat(job_id: str):
+def _heartbeat(job_id: str, lease_token: str | None = None, user_id: str | None = None):
     now = time.time()
+    if _supabase_worker_enabled():
+        from . import supabase_platform_store as store
+        if not user_id:
+            raise RuntimeError("Supabase worker heartbeat requires the job owner.")
+        row = store.get_job(job_id, user_id)
+        if not row or not lease_token or not store.checkpoint_orchestrator_job(
+            job_id, lease_token, now, row.get("payload") or {}, LEASE_SECONDS
+        ):
+            raise RuntimeError("Job lease was lost during provider polling.")
+        return
     with _connect() as conn:
         conn.execute(
             "UPDATE jobs SET lease_until=?, updated_at=? WHERE id=? AND status='running'",
@@ -112,7 +147,12 @@ def _heartbeat(job_id: str):
         )
 
 
-def _finish(job_id: str, result: dict):
+def _finish(job_id: str, result: dict, lease_token: str | None = None):
+    if _supabase_worker_enabled():
+        from . import supabase_platform_store as store
+        if not lease_token or not store.complete_orchestrator_job(job_id, lease_token, time.time(), result):
+            raise RuntimeError("Job lease was lost before completion.")
+        return
     with _connect() as conn:
         cur = conn.execute(
             "UPDATE jobs SET status='succeeded', result=?, error=NULL, lease_until=NULL, updated_at=? "
@@ -127,6 +167,15 @@ def _fail(job: dict, error: Exception):
     now = time.time()
     message = f"{type(error).__name__}: {error}"[:2000]
     retry = job["attempts"] < MAX_ATTEMPTS
+    if _supabase_worker_enabled():
+        from . import supabase_platform_store as store
+        status = store.fail_orchestrator_job(job["id"], job.get("lease_token") or "",
+                                             now, message, retry, MAX_ATTEMPTS)
+        if status is None:
+            raise RuntimeError("Job lease was lost before failure could be recorded.")
+        log.exception("Shot job %s failed (attempt %s/%s); %s", job["id"], job["attempts"], MAX_ATTEMPTS,
+                      "requeued" if status == "queued" else "marked failed", exc_info=error)
+        return
     with _connect() as conn:
         row = conn.execute("SELECT payload FROM jobs WHERE id=? AND status='running'", (job["id"],)).fetchone()
         payload = json.loads(row["payload"]) if row else job["payload"]
@@ -163,7 +212,7 @@ def execute_shot_job(job: dict) -> dict:
         if not provider_job_id:
             raise VideoProviderError("Video adapter did not return a local job ID.")
         # Persist immediately so restarts resume polling rather than resubmit.
-        _checkpoint_provider_job(job["id"], provider_job_id)
+        _checkpoint_provider_job(job["id"], provider_job_id, job.get("lease_token"), job.get("user_id"))
     deadline = time.time() + VIDEO_TIMEOUT
     while time.time() < deadline:
         status = str(latest.get("status", "")).lower()
@@ -192,7 +241,7 @@ def execute_shot_job(job: dict) -> dict:
             }
         if status in ("failed", "canceled", "cancelled"):
             raise ProviderJobFailed(str(latest.get("error") or f"Provider job ended with status {status}."))
-        _heartbeat(job["id"])
+        _heartbeat(job["id"], job.get("lease_token"), job.get("user_id"))
         time.sleep(POLL_SECONDS)
         latest = refresh_video_job(provider_job_id)
     raise TimeoutError(f"Video job did not finish within {VIDEO_TIMEOUT} seconds; provider job {provider_job_id} may still be running.")
