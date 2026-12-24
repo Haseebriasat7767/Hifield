@@ -68,6 +68,18 @@ class CharacterMediaTenantIsolationTests(unittest.TestCase):
                 "/media/camera_paths/project-a/path.json", "alice"
             ))
 
+
+    def test_private_supabase_render_input_requires_matching_owner_and_owned_project(self):
+        reference = "supabase-object://alice/project-a/assets/clip.mp4"
+        with patch("app.projects.project_owned_by", return_value=True):
+            self.assertTrue(account_media_url_owned(reference, "alice"))
+        with patch("app.projects.project_owned_by", return_value=False):
+            self.assertFalse(account_media_url_owned(reference, "alice"))
+        self.assertFalse(account_media_url_owned(reference, "bob"))
+        self.assertFalse(account_media_url_owned(
+            "supabase-object://alice/project-a/../private.mp4", "alice"
+        ))
+
     def test_remote_reference_requires_explicit_host_allowlist(self):
         with patch.dict("os.environ", {"HIFIELD_CHARACTER_REFERENCE_HOSTS": "images.example.com"}):
             self.assertTrue(approved_character_reference_url("https://images.example.com/a.png"))
