@@ -55,11 +55,19 @@ def evaluate_environment(env: Mapping[str, str]) -> dict:
         add("shared_supabase_account_identity", False,
             "Supabase platform data requires HIFIELD_AUTH_BACKEND=supabase so project/job ownership uses durable account IDs.")
 
-    bucket = env.get("HIFIELD_S3_BUCKET", "").strip()
-    region = env.get("AWS_REGION", "").strip()
-    add("private_object_storage_config", bool(bucket and region),
-        "S3 bucket and AWS region are configured; verify private bucket policy and IAM separately."
-        if bucket and region else "Set HIFIELD_S3_BUCKET and AWS_REGION; use workload IAM roles where possible.")
+    media_backend = env.get("HIFIELD_MEDIA_STORAGE_BACKEND", "local").strip().lower()
+    media_backend_ok = media_backend == "supabase"
+    supabase_url = env.get("SUPABASE_URL", "").strip()
+    supabase_key = env.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    storage_bucket = env.get("HIFIELD_SUPABASE_STORAGE_BUCKET", "hifield-assets").strip()
+    parsed_storage_url = urlsplit(supabase_url) if supabase_url else None
+    storage_url_ok = bool(parsed_storage_url and parsed_storage_url.scheme == "https"
+                           and parsed_storage_url.hostname and parsed_storage_url.hostname.endswith(".supabase.co")
+                           and not parsed_storage_url.username and not parsed_storage_url.password)
+    add("private_object_storage_config", media_backend_ok and storage_url_ok and bool(supabase_key and storage_bucket),
+        "Supabase private media bucket and backend-only service key are configured; verify bucket privacy and quota separately."
+        if media_backend_ok and storage_url_ok and supabase_key and storage_bucket
+        else "Set HIFIELD_MEDIA_STORAGE_BACKEND=supabase, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and HIFIELD_SUPABASE_STORAGE_BUCKET.")
 
     scanner_url = env.get("HIFIELD_MALWARE_SCAN_URL", "").strip()
     scanner_token = env.get("HIFIELD_MALWARE_SCAN_TOKEN", "").strip()
