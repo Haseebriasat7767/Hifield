@@ -589,15 +589,19 @@ def me(user=Depends(current_user)):
 
 @router.post("/auth/logout")
 def logout(user=Depends(current_user)):
+    now=time.time()
     with db() as c:
-        now=time.time()
         c.execute(
-            "UPDATE auth_sessions SET revoked_at=? WHERE id=? AND user_id=? AND revoked_at IS NULL",
-            (now,user["_session_id"],user["id"]),
+            "UPDATE auth_refresh_tokens SET revoked_at=? WHERE family_id=? AND user_id=? AND revoked_at IS NULL",
+            (now,user["_refresh_family_id"],user["id"]),
+        )
+        c.execute(
+            "UPDATE auth_sessions SET revoked_at=? WHERE family_id=? AND user_id=? AND revoked_at IS NULL",
+            (now,user["_refresh_family_id"],user["id"]),
         )
         c.execute(
             "INSERT INTO security_audit_events(id,actor_user_id,action,resource_type,resource_id,created_at,metadata_json) VALUES(?,?,?,?,?,?,?)",
-            (uuid.uuid4().hex,user["id"],"session.revoked","auth_session",user["_session_id"],now,"{}"),
+            (uuid.uuid4().hex,user["id"],"session.family_revoked","auth_refresh_family",user["_refresh_family_id"],now,"{}"),
         )
     return {"status":"logged_out"}
 
@@ -608,6 +612,10 @@ def revoke_all_sessions(user=Depends(current_user)):
     with db() as c:
         c.execute(
             "UPDATE auth_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL",
+            (now,user["id"]),
+        )
+        c.execute(
+            "UPDATE auth_refresh_tokens SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL",
             (now,user["id"]),
         )
         c.execute(
@@ -632,15 +640,23 @@ def list_auth_sessions(user=Depends(current_user)):
 def revoke_auth_session(session_id: str,user=Depends(current_user)):
     now=time.time()
     with db() as c:
-        cur=c.execute(
-            "UPDATE auth_sessions SET revoked_at=? WHERE id=? AND user_id=? AND revoked_at IS NULL",
-            (now,session_id,user["id"]),
-        )
-        if not cur.rowcount:
+        row=c.execute(
+            "SELECT family_id FROM auth_sessions WHERE id=? AND user_id=? AND revoked_at IS NULL",
+            (session_id,user["id"]),
+        ).fetchone()
+        if not row:
             raise HTTPException(404,"Session not found.")
         c.execute(
+            "UPDATE auth_refresh_tokens SET revoked_at=? WHERE family_id=? AND user_id=? AND revoked_at IS NULL",
+            (now,row["family_id"],user["id"]),
+        )
+        c.execute(
+            "UPDATE auth_sessions SET revoked_at=? WHERE family_id=? AND user_id=? AND revoked_at IS NULL",
+            (now,row["family_id"],user["id"]),
+        )
+        c.execute(
             "INSERT INTO security_audit_events(id,actor_user_id,action,resource_type,resource_id,created_at,metadata_json) VALUES(?,?,?,?,?,?,?)",
-            (uuid.uuid4().hex,user["id"],"session.revoked","auth_session",session_id,now,"{}"),
+            (uuid.uuid4().hex,user["id"],"session.family_revoked","auth_refresh_family",row["family_id"],now,"{}"),
         )
     return {"session_id":session_id,"status":"revoked"}
 
