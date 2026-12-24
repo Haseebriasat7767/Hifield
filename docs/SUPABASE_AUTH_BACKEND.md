@@ -1,6 +1,6 @@
-# Supabase durable authentication backend
+# Durable Postgres-backed Hifield authentication
 
-Hifield keeps its existing local SQLite authentication for development. For staging/production, set `HIFIELD_AUTH_BACKEND=supabase` to move account credentials, sessions, refresh-token hashes, and security audit events into the Hifield Supabase Postgres project.
+Hifield keeps its existing local SQLite authentication for development. For staging/production, set `HIFIELD_AUTH_BACKEND=supabase` to move Hifield's own account credentials, sessions, refresh-token hashes, and security audit events into the Hifield Supabase Postgres project. This is Hifield's existing first-party authentication implementation backed by Supabase Postgres; it does not use the separate Supabase Auth identity service.
 
 ## Required backend environment
 
