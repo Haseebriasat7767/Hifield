@@ -1,6 +1,6 @@
 -- Durable, tenant-scoped production-plan artifacts.
 create table if not exists public.hifield_plan_artifacts (
-  id text primary key,
+  id text not null,
   user_id text not null references public.hifield_users(id) on delete cascade,
   plan_id text not null,
   artifact_type text not null,
@@ -8,6 +8,7 @@ create table if not exists public.hifield_plan_artifacts (
   status text not null default 'active',
   created_at double precision not null,
   updated_at double precision not null,
+  constraint hifield_plan_artifacts_pkey primary key (user_id, plan_id, artifact_type, id),
   constraint hifield_plan_artifacts_type_nonempty check (length(trim(artifact_type)) > 0),
   constraint hifield_plan_artifacts_payload_object check (jsonb_typeof(payload) = 'object')
 );
