@@ -1,0 +1,59 @@
+import unittest
+
+from app.production_preflight import evaluate_environment
+
+
+class ProductionPreflightTests(unittest.TestCase):
+    def setUp(self):
+        self.env = {
+            "HIFIELD_AUTH_SECRET": "a" * 48,
+            "HIFIELD_WORKER_SECRET": "w" * 48,
+            "HIFIELD_S3_BUCKET": "hifield-private-prod",
+            "AWS_REGION": "ap-south-1",
+            "HIFIELD_MALWARE_SCAN_URL": "https://scanner.internal.example/v1/scan",
+            "HIFIELD_MALWARE_SCAN_TOKEN": "scanner-token",
+            "HIFIELD_REDIS_URL": "rediss://cache.internal.example:6380/0",
+            "HIFIELD_PUBLIC_BASE_URL": "https://studio.example.com",
+            "HIFIELD_CORS_ORIGINS": "https://studio.example.com,https://admin.example.com",
+        }
+
+    def test_complete_configuration_has_no_shape_blockers_but_never_claims_launch(self):
+        report = evaluate_environment(self.env)
+        self.assertEqual(report["blocker_count"], 0)
+        self.assertEqual(report["status"], "configuration_present")
+        self.assertFalse(report["launch_allowed"])
+        self.assertTrue(report["limitations"])
+
+    def test_missing_scanner_blocks(self):
+        env = dict(self.env, HIFIELD_MALWARE_SCAN_URL="", HIFIELD_MALWARE_SCAN_TOKEN="")
+        report = evaluate_environment(env)
+        self.assertIn("malware_scanner", [x["name"] for x in report["checks"] if x["status"] == "blocked"])
+
+    def test_http_scanner_endpoint_blocks(self):
+        env = dict(self.env, HIFIELD_MALWARE_SCAN_URL="http://scanner.example/scan")
+        report = evaluate_environment(env)
+        self.assertIn("malware_scanner", [x["name"] for x in report["checks"] if x["status"] == "blocked"])
+
+    def test_reused_auth_and_worker_secret_blocks(self):
+        env = dict(self.env, HIFIELD_WORKER_SECRET=self.env["HIFIELD_AUTH_SECRET"])
+        report = evaluate_environment(env)
+        self.assertIn("secret_separation", [x["name"] for x in report["checks"] if x["status"] == "blocked"])
+
+    def test_wildcard_cors_blocks(self):
+        env = dict(self.env, HIFIELD_CORS_ORIGINS="*")
+        report = evaluate_environment(env)
+        self.assertIn("cors_origins", [x["name"] for x in report["checks"] if x["status"] == "blocked"])
+
+    def test_localhost_cors_blocks(self):
+        env = dict(self.env, HIFIELD_CORS_ORIGINS="http://localhost:5173")
+        report = evaluate_environment(env)
+        self.assertIn("cors_origins", [x["name"] for x in report["checks"] if x["status"] == "blocked"])
+
+    def test_non_tls_redis_blocks(self):
+        env = dict(self.env, HIFIELD_REDIS_URL="http://cache.example")
+        report = evaluate_environment(env)
+        self.assertIn("shared_rate_limit_store", [x["name"] for x in report["checks"] if x["status"] == "blocked"])
+
+
+if __name__ == "__main__":
+    unittest.main()
