@@ -1,7 +1,7 @@
-"""Local FFmpeg renderer backed by Hifield's SQLite render queue.
+"""Local FFmpeg renderer backed by Hifield's selectable durable render queue.
 
-A single API process starts one queue worker. Job state and EDL payloads survive
-process restarts; this remains a single-host deployment design.
+Queue state can live in SQLite or Supabase/PostgreSQL. FFmpeg inputs and outputs
+remain on local disk, so this renderer is still a single-host execution design.
 """
 import shutil
 import subprocess
