@@ -87,7 +87,7 @@ async def _distributed_rate_limit_exceeded(identity: str, scope: str, limit: int
         "redis.call('EXPIRE', KEYS[1], 120); return 1"
     )
     allowed = await _RATE_REDIS.eval(
-        script, 1, key, time.time() - 60, limit, time.time(), str(time.time_ns()
+        script, 1, key, time.time() - 60, limit, time.time(), str(time.time_ns())
     )
     return int(allowed) == 0
 
