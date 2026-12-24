@@ -59,6 +59,8 @@ def init_platform():
         CREATE TABLE IF NOT EXISTS storage_assets(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,object_key TEXT NOT NULL UNIQUE,filename TEXT NOT NULL,content_type TEXT NOT NULL,size_bytes INTEGER NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL,uploaded_at REAL,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);
         CREATE INDEX IF NOT EXISTS idx_storage_assets_owner ON storage_assets(user_id,created_at);
         CREATE INDEX IF NOT EXISTS idx_security_audit_actor_time ON security_audit_events(actor_user_id,created_at);
+        CREATE TRIGGER IF NOT EXISTS security_audit_events_no_update BEFORE UPDATE ON security_audit_events BEGIN SELECT RAISE(ABORT,'security audit events are append-only'); END;
+        CREATE TRIGGER IF NOT EXISTS security_audit_events_no_delete BEFORE DELETE ON security_audit_events BEGIN SELECT RAISE(ABORT,'security audit events are append-only'); END;
         CREATE TABLE IF NOT EXISTS auth_sessions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,family_id TEXT,created_at REAL NOT NULL,expires_at REAL NOT NULL,revoked_at REAL,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);
         CREATE TABLE IF NOT EXISTS auth_refresh_tokens(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,family_id TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,created_at REAL NOT NULL,expires_at REAL NOT NULL,used_at REAL,revoked_at REAL,replaced_by_id TEXT,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);
         CREATE INDEX IF NOT EXISTS idx_auth_refresh_user ON auth_refresh_tokens(user_id,expires_at);
