@@ -56,11 +56,23 @@ def upload_bytes(owner_id: str, project_id: str, filename: str, content: bytes, 
     return {"bucket": settings.supabase_storage_bucket, "key": key, "result": result}
 
 
-def create_signed_download_url(owner_id: str, project_id: str, filename: str, expires_in: int = 300) -> str:
-    """Create a short-lived URL after the API has verified asset ownership."""
+
+def upload_file(owner_id: str, project_id: str, filename: str, local_path, content_type: str = "application/octet-stream") -> dict:
+    """Upload a completed local file into the private owner/project namespace."""
+    from pathlib import Path
+    path = Path(local_path)
+    if not path.is_file():
+        raise FileNotFoundError("Storage upload source file does not exist.")
+    return upload_bytes(owner_id, project_id, filename, path.read_bytes(), content_type)
+
+
+def create_signed_download_url_for_key(key: str, expires_in: int = 300) -> str:
+    """Sign a canonical object key after the API has authorized its owner."""
     if not isinstance(expires_in, int) or not 1 <= expires_in <= 3600:
         raise ValueError("expires_in must be between 1 and 3600 seconds.")
-    key = object_key(owner_id, project_id, filename)
+    parts = str(key or "").split("/", 2)
+    if len(parts) != 3 or object_key(parts[0], parts[1], parts[2]) != key:
+        raise ValueError("Invalid private object key.")
     result = _client().storage.from_(settings.supabase_storage_bucket).create_signed_url(key, expires_in)
     if isinstance(result, dict):
         url = result.get("signedURL") or result.get("signedUrl")
@@ -69,6 +81,13 @@ def create_signed_download_url(owner_id: str, project_id: str, filename: str, ex
     if not url:
         raise RuntimeError("Supabase did not return a signed download URL.")
     return url
+
+def create_signed_download_url(owner_id: str, project_id: str, filename: str, expires_in: int = 300) -> str:
+    """Create a short-lived URL after the API has verified asset ownership."""
+    if not isinstance(expires_in, int) or not 1 <= expires_in <= 3600:
+        raise ValueError("expires_in must be between 1 and 3600 seconds.")
+    key = object_key(owner_id, project_id, filename)
+    return create_signed_download_url_for_key(key, expires_in)
 
 
 def delete_object(owner_id: str, project_id: str, filename: str) -> dict:
