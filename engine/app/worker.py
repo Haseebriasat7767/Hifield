@@ -248,7 +248,23 @@ def execute_shot_job(job: dict) -> dict:
 
 
 
-def _update_repair_task(task_id: str, status: str, updates: dict | None = None):
+def _update_repair_task(task_id: str, status: str, updates: dict | None = None,
+                        user_id: str | None = None, plan_id: str | None = None):
+    if _supabase_worker_enabled():
+        if not user_id or not plan_id:
+            raise RuntimeError("Supabase repair-task updates require owner and plan scope.")
+        from .platform_services import _get_plan_record, _update_plan_artifact
+        row = _get_plan_record(user_id, plan_id, "repair_task", task_id)
+        if not row:
+            return
+        task = dict(row["payload"])
+        if updates:
+            task.update(updates)
+        task["status"] = status
+        if not _update_plan_artifact(user_id, plan_id, "repair_task", task_id,
+                                     task, status, time.time()):
+            raise RuntimeError("Repair task changed before worker checkpoint.")
+        return
     with _db() as conn:
         row = conn.execute("SELECT task_json FROM plan_repair_tasks WHERE id=?", (task_id,)).fetchone()
         if not row:
@@ -369,17 +385,20 @@ def run_once() -> bool:
     try:
         if job.get("kind") == "orchestrator_repair":
             result = execute_repair_job(job)
-            _finish(job["id"], result)
-            _update_repair_task(result["repair_task_id"], "replacement_ready_for_review", result)
+            _finish(job["id"], result, job.get("lease_token"))
+            _update_repair_task(result["repair_task_id"], "replacement_ready_for_review", result,
+                                job.get("user_id"), (job.get("payload") or {}).get("plan_id"))
         else:
             result = execute_shot_job(job)
-            _finish(job["id"], result)
+            _finish(job["id"], result, job.get("lease_token"))
         log.info("Completed %s job %s", job.get("kind"), job["id"])
     except Exception as exc:
         _fail(job, exc)
         if job.get("kind") == "orchestrator_repair":
             status = "queued" if job["attempts"] < MAX_ATTEMPTS else "failed"
-            _update_repair_task(job["payload"].get("repair_task_id", ""), status, {"last_error": str(exc)[:1000]})
+            _update_repair_task(job["payload"].get("repair_task_id", ""), status,
+                                {"last_error": str(exc)[:1000]}, job.get("user_id"),
+                                (job.get("payload") or {}).get("plan_id"))
     return True
 
 
