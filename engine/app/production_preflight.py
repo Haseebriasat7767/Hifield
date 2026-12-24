@@ -1,0 +1,105 @@
+"""Production deployment preflight checks.
+
+This checks configuration presence and safe URL/secret shape only. It does not
+connect to AWS, Redis, a malware scanner, or prove infrastructure policies.
+A passing result is necessary, never sufficient, for launch.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from typing import Mapping
+from urllib.parse import urlsplit
+
+
+def evaluate_environment(env: Mapping[str, str]) -> dict:
+    checks: list[dict[str, str]] = []
+
+    def add(name: str, ok: bool, detail: str) -> None:
+        checks.append({"name": name, "status": "pass" if ok else "blocked", "detail": detail})
+
+    auth = env.get("HIFIELD_AUTH_SECRET", "")
+    worker = env.get("HIFIELD_WORKER_SECRET", "")
+    add("auth_secret", len(auth) >= 32,
+        "Authentication secret has the required minimum length." if len(auth) >= 32
+        else "Set a unique random HIFIELD_AUTH_SECRET of at least 32 characters.")
+    add("worker_secret", len(worker) >= 32,
+        "Worker secret has the required minimum length." if len(worker) >= 32
+        else "Set a separate random HIFIELD_WORKER_SECRET of at least 32 characters.")
+    add("secret_separation", bool(auth and worker and auth != worker),
+        "Authentication and worker secrets are distinct." if auth and worker and auth != worker
+        else "Authentication and worker secrets must be distinct.")
+
+    bucket = env.get("HIFIELD_S3_BUCKET", "").strip()
+    region = env.get("AWS_REGION", "").strip()
+    add("private_object_storage_config", bool(bucket and region),
+        "S3 bucket and AWS region are configured; verify private bucket policy and IAM separately."
+        if bucket and region else "Set HIFIELD_S3_BUCKET and AWS_REGION; use workload IAM roles where possible.")
+
+    scanner_url = env.get("HIFIELD_MALWARE_SCAN_URL", "").strip()
+    scanner_token = env.get("HIFIELD_MALWARE_SCAN_TOKEN", "").strip()
+    parsed = urlsplit(scanner_url) if scanner_url else None
+    scanner_https = bool(parsed and parsed.scheme == "https" and parsed.hostname
+                         and not parsed.username and not parsed.password)
+    add("malware_scanner", scanner_https and bool(scanner_token),
+        "HTTPS scanner endpoint and token are configured; independently verify scanner behavior."
+        if scanner_https and scanner_token
+        else "Set an HTTPS HIFIELD_MALWARE_SCAN_URL and HIFIELD_MALWARE_SCAN_TOKEN.")
+
+    redis_url = env.get("HIFIELD_REDIS_URL", "").strip()
+    redis = urlsplit(redis_url) if redis_url else None
+    redis_ok = bool(redis and redis.scheme in {"redis", "rediss"} and redis.hostname)
+    add("shared_rate_limit_store", redis_ok,
+        "Redis URL is configured; verify TLS, authentication, private networking and availability."
+        if redis_ok else "Set HIFIELD_REDIS_URL to a private redis:// or rediss:// endpoint.")
+
+    public_url = env.get("HIFIELD_PUBLIC_BASE_URL", "").strip()
+    public = urlsplit(public_url) if public_url else None
+    public_ok = bool(public and public.scheme == "https" and public.hostname
+                     and not public.username and not public.password)
+    add("public_https_origin", public_ok,
+        "Canonical HTTPS public origin is configured." if public_ok
+        else "Set HIFIELD_PUBLIC_BASE_URL to the canonical HTTPS origin.")
+
+    origins = [item.strip() for item in env.get("HIFIELD_CORS_ORIGINS", "").split(",") if item.strip()]
+    cors_ok = bool(origins) and "*" not in origins and all(
+        (urlsplit(item).scheme == "https" and bool(urlsplit(item).hostname))
+        for item in origins
+    )
+    add("cors_origins", cors_ok,
+        "Explicit HTTPS CORS origins are configured." if cors_ok
+        else "Set HIFIELD_CORS_ORIGINS to comma-separated HTTPS origins; wildcard and localhost are not production-safe.")
+
+    blockers = [item for item in checks if item["status"] != "pass"]
+    return {
+        "format": "hifield_production_preflight_v1",
+        "status": "blocked" if blockers else "configuration_present",
+        "launch_allowed": False,
+        "checks": checks,
+        "blocker_count": len(blockers),
+        "limitations": [
+            "This is a configuration-shape check; it does not contact or authenticate to external services.",
+            "It does not verify S3 bucket policy, encryption, IAM scope, scanner detection quality, Redis health, TLS termination, backups, monitoring or penetration-test results.",
+            "A passing preflight is not production approval. A named release owner must complete the deployment and assurance checklist."
+        ],
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Check Hifield production environment configuration.")
+    parser.add_argument("--json", action="store_true", help="Print machine-readable JSON.")
+    args = parser.parse_args()
+    report = evaluate_environment(os.environ)
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        print("Hifield production preflight: " + report["status"])
+        for item in report["checks"]:
+            print(f"[{item['status'].upper()}] {item['name']}: {item['detail']}")
+        print("External infrastructure and independent assurance are not verified by this command.")
+    return 1 if report["blocker_count"] else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
