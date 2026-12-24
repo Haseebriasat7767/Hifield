@@ -118,7 +118,7 @@ async def enforce_security_boundaries(request: Request, call_next):
             authorized = False
             if len(parts) == 3 and parts[1] == "videos":
                 from .video import video_job_owned_by
-                video_id = filename = parts[2][:-4] if parts[2].endswith(".mp4") else ""
+                video_id = parts[2][:-4] if parts[2].endswith(".mp4") else ""
                 authorized = bool(video_id and video_job_owned_by(video_id, user["id"]))
             elif len(parts) == 3 and parts[1] == "renders":
                 filename = parts[2]
@@ -215,16 +215,13 @@ def run_studio_workflow(request: StudioTaskRequest, request_context: Request):
     try:
         task_context = dict(request.context or {})
         project_id = task_context.get("project_id")
-        if project_id:
-            try:
-                task_context["canonical_continuity"] = continuity_context(project_id)
-                task_context["visual_identity"] = visual_identity_context(project_id)
-            except FileNotFoundError as exc:
-                raise ValueError("The selected continuity project does not exist.") from exc
         user = getattr(request_context, "state", None)
         user = getattr(user, "hifield_user", None)
         if project_id and (not user or not project_owned_by(project_id, user["id"])):
             raise FileNotFoundError("Project not found.")
+        if project_id:
+            task_context["canonical_continuity"] = continuity_context(project_id)
+            task_context["visual_identity"] = visual_identity_context(project_id)
         content = run_studio_task(
             request.task,
             request.brief.model_dump(),
@@ -271,7 +268,7 @@ def create_video(request: VideoGenerationRequest, request_context: Request):
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 @app.post("/api/v1/media/videos/status")
-def video_status(request: VideoJobStatusRequest):
+def video_status(request: VideoJobStatusRequest, request_context: Request):
     try:
         user = request_context.state.hifield_user
         return refresh_video_job(request.job_id, user_id=user["id"])
