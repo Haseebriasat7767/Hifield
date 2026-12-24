@@ -63,6 +63,10 @@ def upload_file(owner_id: str, project_id: str, filename: str, local_path, conte
     path = Path(local_path)
     if not path.is_file():
         raise FileNotFoundError("Storage upload source file does not exist.")
+    # Supabase recommends resumable/TUS uploads for files above 6 MB.
+    # Fail closed until the dedicated resumable adapter is configured.
+    if path.stat().st_size > 6 * 1024 * 1024:
+        raise ValueError("Render output exceeds the 6 MB standard-upload limit; resumable storage upload is required.")
     return upload_bytes(owner_id, project_id, filename, path.read_bytes(), content_type)
 
 
