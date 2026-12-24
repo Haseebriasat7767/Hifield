@@ -2766,50 +2766,54 @@ def approve_plan_dialogue_correction(plan_id: str, candidate_id: str,
                                      data: DialogueCorrectionApproval, user=Depends(current_user)):
     if not _account_plan_jobs(plan_id, user["id"]):
         raise HTTPException(404, "Production plan not found for this account.")
-    if _supabase_platform_data_enabled():
+    cloud = _supabase_platform_data_enabled()
+    if cloud:
         candidate_row = _get_audio_asset(user["id"], plan_id, candidate_id, {"dialogue_candidate"})
         candidate = candidate_row["payload"] if candidate_row else None
-        if not candidate:
-            raise HTTPException(404, "Pending dialogue correction candidate was not found.")
     else:
         with db() as c:
             candidate_row = c.execute(
                 "SELECT asset_json FROM plan_audio_assets WHERE id=? AND user_id=? AND plan_id=? AND kind='dialogue_candidate'",
                 (candidate_id, user["id"], plan_id),
             ).fetchone()
-            if not candidate_row:
-                raise HTTPException(404, "Pending dialogue correction candidate was not found.")
-            candidate = json.loads(candidate_row["asset_json"])
-        if candidate.get("lip_sync", {}).get("status") != "aligned" and not data.acknowledge_unsynced:
-            raise HTTPException(409, "Lip-sync alignment is unavailable. Review the audio manually and explicitly acknowledge the unsynced take.")
-        old_id = candidate.get("replaces_asset_id")
-        if old_id:
-            old_row = c.execute(
-                "SELECT id FROM plan_audio_assets WHERE id=? AND user_id=? AND plan_id=? AND kind='dialogue'",
-                (old_id, user["id"], plan_id),
-            ).fetchone()
-            if not old_row:
-                raise HTTPException(409, "The original dialogue take is no longer active; refresh assets before approval.")
-            c.execute(
-                "UPDATE plan_audio_assets SET kind='dialogue_backup' WHERE id=? AND user_id=? AND plan_id=? AND kind='dialogue'",
-                (old_id, user["id"], plan_id),
-            )
-        candidate["status"] = "approved"
-        candidate["approval_note"] = data.note
-        candidate["approved_at"] = time.time()
-        c.execute(
-            "UPDATE plan_audio_assets SET kind='dialogue',asset_json=? WHERE id=? AND user_id=? AND plan_id=? AND kind='dialogue_candidate'",
-            (json.dumps(candidate), candidate_id, user["id"], plan_id),
-        )
-    if _supabase_platform_data_enabled():
+        candidate = json.loads(candidate_row["asset_json"]) if candidate_row else None
+    if not candidate:
+        raise HTTPException(404, "Pending dialogue correction candidate was not found.")
+    if candidate.get("lip_sync", {}).get("status") != "aligned" and not data.acknowledge_unsynced:
+        raise HTTPException(409, "Lip-sync alignment is unavailable. Review the audio manually and explicitly acknowledge the unsynced take.")
+    old_id = candidate.get("replaces_asset_id")
+    candidate["status"] = "approved"
+    candidate["approval_note"] = data.note
+    candidate["approved_at"] = time.time()
+    if cloud:
         if old_id:
             old_row = _get_audio_asset(user["id"], plan_id, old_id, {"dialogue"})
             if not old_row:
                 raise HTTPException(409, "The original dialogue take is no longer active; refresh assets before approval.")
-            _save_plan_record(user["id"], plan_id, "audio_asset", old_id,
-                              {**old_row["payload"], "kind": "dialogue_backup"}, "backup")
-        _save_plan_record(user["id"], plan_id, "audio_asset", candidate_id,
-                          {**candidate, "kind": "dialogue"}, "active")
+            old_payload = {**old_row["payload"], "kind": "dialogue_backup"}
+            if not _update_plan_artifact(user["id"], plan_id, "audio_asset", old_id,
+                                         old_payload, "backup", time.time()):
+                raise HTTPException(409, "The original dialogue take changed; reload and retry.")
+        if not _update_plan_artifact(user["id"], plan_id, "audio_asset", candidate_id,
+                                     {**candidate, "kind": "dialogue"}, "active", time.time()):
+            raise HTTPException(409, "The pending dialogue candidate changed; reload and retry.")
+    else:
+        with db() as c:
+            if old_id:
+                old_row = c.execute(
+                    "SELECT id FROM plan_audio_assets WHERE id=? AND user_id=? AND plan_id=? AND kind='dialogue'",
+                    (old_id, user["id"], plan_id),
+                ).fetchone()
+                if not old_row:
+                    raise HTTPException(409, "The original dialogue take is no longer active; refresh assets before approval.")
+                c.execute(
+                    "UPDATE plan_audio_assets SET kind='dialogue_backup' WHERE id=? AND user_id=? AND plan_id=? AND kind='dialogue'",
+                    (old_id, user["id"], plan_id),
+                )
+            c.execute(
+                "UPDATE plan_audio_assets SET kind='dialogue',asset_json=? WHERE id=? AND user_id=? AND plan_id=? AND kind='dialogue_candidate'",
+                (json.dumps(candidate), candidate_id, user["id"], plan_id),
+            )
     return {
         "plan_id": plan_id, "asset": candidate, "status": "approved",
         "original_backup_id": old_id,
