@@ -51,10 +51,25 @@ def test_signed_url_rejects_noncanonical_key():
     with pytest.raises(PermissionError):
         media_storage.resolve_private_media_reference(reference, "alice")
 
-def test_large_render_upload_fails_until_resumable_transport_exists(monkeypatch, tmp_path):
+def test_large_render_upload_uses_resumable_transport(monkeypatch, tmp_path):
     source = tmp_path / "large.mp4"
     source.write_bytes(b"x" * (6 * 1024 * 1024 + 1))
-    monkeypatch.setattr("app.supabase_storage.upload_bytes", lambda *args, **kwargs: pytest.fail("must not use standard upload"))
-    with pytest.raises(ValueError, match="resumable storage upload"):
-        from app.supabase_storage import upload_file
-        upload_file("alice", "render-artifacts", "renders/large.mp4", source, "video/mp4")
+    captured = {}
+    def fake_resumable(owner, project, filename, path, content_type):
+        captured.update(owner=owner, project=project, filename=filename, path=path, content_type=content_type)
+        return {"key": f"{owner}/{project}/{filename}", "resumable": True}
+    monkeypatch.setattr("app.supabase_storage._upload_resumable", fake_resumable)
+    from app.supabase_storage import upload_file
+    result = upload_file("alice", "render-artifacts", "renders/large.mp4", source, "video/mp4")
+    assert result["resumable"] is True
+    assert captured["owner"] == "alice"
+    assert captured["content_type"] == "video/mp4"
+
+
+def test_private_render_input_rejects_other_owner():
+    with pytest.raises(PermissionError):
+        media_storage.download_render_input(
+            "supabase-object://bob/project-1/assets/clip.mp4",
+            "alice",
+            Path("/tmp/should-not-download.mp4"),
+        )
