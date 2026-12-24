@@ -50,3 +50,11 @@ def test_signed_url_rejects_noncanonical_key():
     reference = "supabase-object://alice/render-artifacts/../other.mp4"
     with pytest.raises(PermissionError):
         media_storage.resolve_private_media_reference(reference, "alice")
+
+def test_large_render_upload_fails_until_resumable_transport_exists(monkeypatch, tmp_path):
+    source = tmp_path / "large.mp4"
+    source.write_bytes(b"x" * (6 * 1024 * 1024 + 1))
+    monkeypatch.setattr("app.supabase_storage.upload_bytes", lambda *args, **kwargs: pytest.fail("must not use standard upload"))
+    with pytest.raises(ValueError, match="resumable storage upload"):
+        from app.supabase_storage import upload_file
+        upload_file("alice", "render-artifacts", "renders/large.mp4", source, "video/mp4")
