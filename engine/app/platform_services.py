@@ -2246,6 +2246,8 @@ def generate_character_3d(brief_id: str, data: CharacterGenerationRequest, user=
     for item in selected_refs:
         url = str(item.get("image_url") or "")
         if url.startswith("/media/"):
+            if not account_media_reference_allowed(url, user["id"]):
+                raise HTTPException(404, "Reference image is not available to this account.")
             if not settings.public_base_url.startswith("https://"):
                 raise HTTPException(422, "Local reference images require HIFIELD_PUBLIC_BASE_URL to be a public HTTPS origin.")
             url = settings.public_base_url + url
