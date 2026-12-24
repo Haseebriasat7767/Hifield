@@ -74,6 +74,20 @@ async def enforce_security_boundaries(request: Request, call_next):
     protected = path.startswith("/api/v1/") or path == "/media" or path.startswith("/media/")
     user = None
 
+    # Reject oversized declared request bodies before FastAPI buffers/parses them.
+    # Reverse proxies must enforce the same or a stricter limit for chunked bodies.
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) < 0:
+                raise ValueError()
+        except ValueError:
+            from starlette.responses import JSONResponse
+            return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length."})
+        if int(content_length) > 50 * 1024 * 1024:
+            from starlette.responses import JSONResponse
+            return JSONResponse(status_code=413, content={"detail": "Request body exceeds the 50 MB limit."})
+
     if protected:
         worker_endpoint = path == "/api/v1/platform/workers/claim" or (
             path.startswith("/api/v1/platform/workers/") and
@@ -90,8 +104,16 @@ async def enforce_security_boundaries(request: Request, call_next):
         # The per-process limiter is a safety net, not a substitute for a
         # shared Redis/API-gateway limiter in a multi-worker deployment.
         identity = (user["id"] if user else request.client.host if request.client else "unknown")
-        limit = 10 if path.startswith(("/api/v1/media/", "/api/v1/render", "/api/v1/studio/")) else 120
-        bucket_key = (identity, path.split("/")[3] if len(path.split("/")) > 3 else path)
+        if path == "/api/v1/platform/auth/login":
+            limit = 10
+            bucket_scope = path
+        elif path == "/api/v1/platform/auth/register":
+            limit = 5
+            bucket_scope = path
+        else:
+            limit = 10 if path.startswith(("/api/v1/media/", "/api/v1/render", "/api/v1/studio/")) else 120
+            bucket_scope = path.split("/")[3] if len(path.split("/")) > 3 else path
+        bucket_key = (identity, bucket_scope)
         now = time.monotonic()
         with _RATE_LOCK:
             bucket = _RATE_BUCKETS[bucket_key]
