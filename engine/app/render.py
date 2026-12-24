@@ -27,7 +27,7 @@ _MAX_DURATION = 60 * 60
 _MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024
 
 
-def _safe_source(value: str) -> Path:
+def _safe_source(value: str, owner_id=None, staging_dir=None, input_name="input") -> Path:
     if not isinstance(value, str) or not value:
         raise RenderError("Every clip needs a local Hifield media URL.")
     parsed = urlsplit(value)
