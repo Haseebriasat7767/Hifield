@@ -10,9 +10,12 @@ class FakeQuery:
         self.filters, self.limit_value = [], None
         self.operation, self.payload = "select", None
         self.ordering = []
+        self.fields = "*"
+        self.negated = False
 
     @property
     def not_(self):
+        self.negated = True
         return self
 
     def select(self, fields="*"):
@@ -32,7 +35,8 @@ class FakeQuery:
         return self
 
     def is_(self, key, value):
-        self.filters.append((key, "is", value))
+        self.filters.append((key, "not_is" if self.negated else "is", value))
+        self.negated = False
         return self
 
     def gte(self, key, value):
@@ -58,6 +62,8 @@ class FakeQuery:
                 return False
             if op == "is" and ((value == "null" and current is not None) or (value != "null" and current is not value)):
                 return False
+            if op == "not_is" and ((value == "null" and current is None) or (value != "null" and current is value)):
+                return False
             if op == "gte" and (current is None or current < value):
                 return False
             if op == "lt" and (current is None or current >= value):
@@ -79,6 +85,9 @@ class FakeQuery:
             result.sort(key=lambda row: row.get(key) or 0, reverse=desc)
         if self.limit_value is not None:
             result = result[:self.limit_value]
+        if self.fields != "*":
+            selected = {field.strip() for field in self.fields.split(",")}
+            result = [{key: value for key, value in row.items() if key in selected} for row in result]
         return SimpleNamespace(data=result)
 
 
