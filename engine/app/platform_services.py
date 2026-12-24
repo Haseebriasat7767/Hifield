@@ -1666,6 +1666,19 @@ def get_plan_quality_review(plan_id: str, user=Depends(current_user)):
 
 @router.post("/pipeline/plans/{plan_id}/quality-review/approve")
 def approve_plan_quality_review(plan_id: str, data: QualityReviewApproval, user=Depends(current_user)):
+    if _supabase_platform_data_enabled():
+        row = _latest_plan_artifact(user["id"], plan_id, "quality_review")
+        if not row: raise HTTPException(404, "Run a visual quality review before approval.")
+        if row["status"] == "blocked": raise HTTPException(409, "Critical visual defects must be repaired and reviewed again; this report cannot be approved.")
+        if row["status"] != "awaiting_human_approval": raise HTTPException(409, "This quality review is not awaiting approval.")
+        current_jobs = _account_plan_jobs(plan_id, user["id"])
+        report = dict(row["payload"])
+        if report.get("source_manifest") != _quality_source_manifest(current_jobs):
+            raise HTTPException(409, "The shot media changed after this review. Run a new visual quality review before approval.")
+        report.update({"status":"approved","approval_note":data.note,"approved_at":time.time()})
+        if not _update_plan_artifact(user["id"], plan_id, "quality_review", row["id"], report, "approved", time.time()):
+            raise HTTPException(409, "Quality review changed; reload and retry.")
+        return {"plan_id":plan_id,"review_id":row["id"],"status":"approved"}
     with db() as c:
         row = c.execute("SELECT id,report_json,status FROM plan_quality_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
                         (user["id"], plan_id)).fetchone()
@@ -1880,15 +1893,20 @@ def run_plan_director_review(plan_id: str, user=Depends(current_user)):
         raise HTTPException(404, "Production plan not found for this account.")
     if not inspect_plan_jobs(plan_id, jobs).get("ready"):
         raise HTTPException(409, "All planned shots must succeed before the director review.")
-    with db() as c:
-        quality_row = c.execute("SELECT report_json FROM plan_quality_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"], plan_id)).fetchone()
-        continuity_row = c.execute("SELECT report_json FROM plan_continuity_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"], plan_id)).fetchone()
-        audio_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? ORDER BY created_at", (user["id"], plan_id)).fetchall()
+    if _supabase_platform_data_enabled():
+        quality_row = _latest_plan_artifact(user["id"], plan_id, "quality_review")
+        continuity_row = _latest_plan_artifact(user["id"], plan_id, "continuity_review")
+        audio_rows = []
+    else:
+        with db() as c:
+            quality_row = c.execute("SELECT report_json FROM plan_quality_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"], plan_id)).fetchone()
+            continuity_row = c.execute("SELECT report_json FROM plan_continuity_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"], plan_id)).fetchone()
+            audio_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? ORDER BY created_at", (user["id"], plan_id)).fetchall()
     try:
         report = build_director_report(
             plan_id, jobs,
-            json.loads(quality_row["report_json"]) if quality_row else None,
-            json.loads(continuity_row["report_json"]) if continuity_row else None,
+            (dict(quality_row["payload"]) if _supabase_platform_data_enabled() and quality_row else json.loads(quality_row["report_json"]) if quality_row else None),
+            (dict(continuity_row["payload"]) if _supabase_platform_data_enabled() and continuity_row else json.loads(continuity_row["report_json"]) if continuity_row else None),
             [json.loads(row["asset_json"]) for row in audio_rows],
         )
     except ValueError as exc:
@@ -1924,8 +1942,18 @@ def get_plan_director_review(plan_id: str, user=Depends(current_user)):
 @router.post("/pipeline/plans/{plan_id}/director-review/approve")
 def approve_plan_director_review(plan_id: str, data: DirectorReviewApproval, user=Depends(current_user)):
     jobs = _account_plan_jobs(plan_id, user["id"])
-    if not jobs:
-        raise HTTPException(404, "Production plan not found for this account.")
+    if not jobs: raise HTTPException(404, "Production plan not found for this account.")
+    if _supabase_platform_data_enabled():
+        row = _latest_plan_artifact(user["id"], plan_id, "director_review")
+        if not row: raise HTTPException(404, "Run the film-level director review first.")
+        if row["status"] != "awaiting_human_approval": raise HTTPException(409, "The latest director review is not awaiting approval.")
+        report = dict(row["payload"])
+        if report.get("source_manifest") != _quality_source_manifest(jobs):
+            raise HTTPException(409, "The shot media changed after the director review. Run a fresh director review.")
+        report.update({"status":"approved","approval_note":data.note,"approved_at":time.time()})
+        if not _update_plan_artifact(user["id"], plan_id, "director_review", row["id"], report, "approved", time.time()):
+            raise HTTPException(409, "Director review changed; reload and retry.")
+        return {"plan_id":plan_id,"review_id":row["id"],"status":"approved"}
     with db() as c:
         row = c.execute("SELECT id,report_json,status FROM plan_director_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
                         (user["id"], plan_id)).fetchone()
@@ -1951,13 +1979,20 @@ def _approved_release_manifest(plan_id: str, user_id: str, jobs: list[dict]) -> 
         ("plan_continuity_reviews", "Continuity review"),
         ("plan_quality_reviews", "Visual quality review"),
     ]
+    type_map = {"plan_director_reviews":"director_review","plan_continuity_reviews":"continuity_review","plan_quality_reviews":"quality_review"}
     for table, label in checks:
-        with db() as c:
-            row = c.execute(f"SELECT status,report_json FROM {table} WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
-                            (user_id, plan_id)).fetchone()
-        if not row or row["status"] != "approved":
+        if _supabase_platform_data_enabled():
+            row = _latest_plan_artifact(user_id, plan_id, type_map[table])
+            report = dict(row["payload"]) if row else None
+            status = row["status"] if row else None
+        else:
+            with db() as c:
+                row = c.execute(f"SELECT status,report_json FROM {table} WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                                (user_id, plan_id)).fetchone()
+            report = json.loads(row["report_json"]) if row else None
+            status = row["status"] if row else None
+        if not row or status != "approved":
             raise HTTPException(409, f"{label} must be approved before creating or rendering alternative cuts.")
-        report = json.loads(row["report_json"])
         if report.get("source_manifest") != manifest:
             raise HTTPException(409, f"{label} approval is stale. Rerun the release review.")
     return manifest
@@ -1971,12 +2006,15 @@ def run_plan_semantic_review(plan_id: str, user=Depends(current_user)):
         raise HTTPException(404, "Production plan not found for this account.")
     if not inspect_plan_jobs(plan_id, jobs).get("ready"):
         raise HTTPException(409, "All planned shots must succeed before semantic film analysis.")
-    with db() as c:
-        row = c.execute("SELECT report_json FROM plan_director_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
-                        (user["id"], plan_id)).fetchone()
-    if not row:
-        raise HTTPException(409, "Run the film-level director review before semantic analysis.")
-    director = json.loads(row["report_json"])
+    if _supabase_platform_data_enabled():
+        row = _latest_plan_artifact(user["id"], plan_id, "director_review")
+        director = dict(row["payload"]) if row else None
+    else:
+        with db() as c:
+            row = c.execute("SELECT report_json FROM plan_director_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                            (user["id"], plan_id)).fetchone()
+        director = json.loads(row["report_json"]) if row else None
+    if not row: raise HTTPException(409, "Run the film-level director review before semantic analysis.")
     manifest = _quality_source_manifest(jobs)
     if director.get("source_manifest") != manifest:
         raise HTTPException(409, "Source footage changed after director review. Run a fresh director review.")
