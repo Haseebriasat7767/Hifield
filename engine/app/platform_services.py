@@ -138,10 +138,21 @@ def _verify_password(password: str, encoded: str) -> bool:
         return hmac.compare_digest(hashlib.scrypt(password.encode(),salt=bytes.fromhex(salt_hex),n=2**14,r=8,p=1).hex(),digest_hex)
     except (ValueError,TypeError): return False
 
+def _supabase_auth_enabled() -> bool:
+    return settings.auth_backend == "supabase"
+
+
 def _issue_refresh_token(user_id: str, family_id: str | None = None) -> tuple[str, str]:
     family_id = family_id or uuid.uuid4().hex
     raw = secrets.token_urlsafe(48)
     now = int(time.time())
+    if _supabase_auth_enabled():
+        from . import supabase_auth_store as store
+        token_id = uuid.uuid4().hex
+        store.create_refresh_token(token_id, user_id, family_id,
+                                   hashlib.sha256(raw.encode()).hexdigest(), now, now + 30 * 86400)
+        store.audit(user_id, "refresh_token.created", "auth_refresh_family", family_id, now)
+        return raw, family_id
     with db() as c:
         c.execute(
             "INSERT INTO auth_refresh_tokens(id,user_id,family_id,token_hash,created_at,expires_at,used_at,revoked_at,replaced_by_id) "
@@ -161,20 +172,26 @@ def _token(user_id: str, role: str="user", family_id: str | None = None) -> str:
     expires_at = now + 86400
     session_id = secrets.token_urlsafe(32)
     family_id = family_id or uuid.uuid4().hex
-    with db() as c:
-        c.execute(
-            "INSERT INTO auth_sessions(id,user_id,family_id,created_at,expires_at,revoked_at) VALUES(?,?,?,?,?,NULL)",
-            (session_id,user_id,family_id,now,expires_at),
-        )
-        c.execute(
-            "INSERT INTO security_audit_events(id,actor_user_id,action,resource_type,resource_id,created_at,metadata_json) "
-            "VALUES(?,?,?,?,?,?,?)",
-            (uuid.uuid4().hex,user_id,"session.created","auth_session",session_id,now,"{}"),
-        )
+    if _supabase_auth_enabled():
+        from . import supabase_auth_store as store
+        store.create_session(session_id, user_id, family_id, now, expires_at)
+        store.audit(user_id, "session.created", "auth_session", session_id, now)
+    else:
+        with db() as c:
+            c.execute(
+                "INSERT INTO auth_sessions(id,user_id,family_id,created_at,expires_at,revoked_at) VALUES(?,?,?,?,?,NULL)",
+                (session_id,user_id,family_id,now,expires_at),
+            )
+            c.execute(
+                "INSERT INTO security_audit_events(id,actor_user_id,action,resource_type,resource_id,created_at,metadata_json) "
+                "VALUES(?,?,?,?,?,?,?)",
+                (uuid.uuid4().hex,user_id,"session.created","auth_session",session_id,now,"{}"),
+            )
     payload=json.dumps({"sub":user_id,"role":role,"sid":session_id,"exp":expires_at},separators=(",",":")).encode()
     body=base64.urlsafe_b64encode(payload).rstrip(b"=").decode()
     sig=hmac.new(TOKEN_SECRET.encode(),body.encode(),hashlib.sha256).hexdigest()
     return body+"."+sig
+
 
 def current_user(authorization: str|None=Header(default=None)):
     if not authorization or not authorization.startswith("Bearer "): raise HTTPException(401,"Authentication required.")
@@ -184,6 +201,12 @@ def current_user(authorization: str|None=Header(default=None)):
         if len(TOKEN_SECRET)<32 or not hmac.compare_digest(sig,expected): raise ValueError()
         payload=json.loads(base64.urlsafe_b64decode(body+"="*((4-len(body)%4)%4)))
         if payload["exp"]<time.time() or not payload.get("sid"): raise ValueError()
+        if _supabase_auth_enabled():
+            from . import supabase_auth_store as store
+            user = store.current_user(payload["sub"], payload["sid"], time.time())
+            if not user:
+                raise ValueError()
+            return user
         with db() as c:
             row=c.execute("SELECT id,email,role FROM users WHERE id=?",(payload["sub"],)).fetchone()
             session=c.execute(
@@ -553,16 +576,29 @@ def register(data:Register):
     try:hashed=_hash_password(data.password)
     except ValueError as exc:raise HTTPException(422,str(exc))
     uid=uuid.uuid4().hex
-    try:
-        with db() as c:c.execute("INSERT INTO users VALUES(?,?,?,?,?)",(uid,email,hashed,time.time(),"user"))
-    except sqlite3.IntegrityError:raise HTTPException(409,"An account with this email already exists.")
+    if _supabase_auth_enabled():
+        from . import supabase_auth_store as store
+        try:
+            store.create_user(uid, email, hashed, time.time(), "user")
+        except Exception as exc:
+            if "23505" in str(exc) or "duplicate" in str(exc).lower() or "unique" in str(exc).lower():
+                raise HTTPException(409,"An account with this email already exists.")
+            raise HTTPException(503,"Supabase account storage is unavailable.") from exc
+    else:
+        try:
+            with db() as c:c.execute("INSERT INTO users VALUES(?,?,?,?,?)",(uid,email,hashed,time.time(),"user"))
+        except sqlite3.IntegrityError:raise HTTPException(409,"An account with this email already exists.")
     refresh_token,family_id=_issue_refresh_token(uid)
     access_token=_token(uid,"user",family_id)
     return {"user":{"id":uid,"email":email,"role":"user"},"access_token":access_token,"refresh_token":refresh_token,"token_type":"bearer","expires_in":86400,"refresh_expires_in":30*86400}
 
 @router.post("/auth/login")
 def login(data:Login):
-    with db() as c:row=c.execute("SELECT * FROM users WHERE email=?",(data.email.strip().lower(),)).fetchone()
+    if _supabase_auth_enabled():
+        from . import supabase_auth_store as store
+        row = store.get_user_by_email(data.email.strip().lower())
+    else:
+        with db() as c:row=c.execute("SELECT * FROM users WHERE email=?",(data.email.strip().lower(),)).fetchone()
     if not row or not _verify_password(data.password,row["password_hash"]):raise HTTPException(401,"Email or password is incorrect.")
     refresh_token,family_id=_issue_refresh_token(row["id"])
     access_token=_token(row["id"],row["role"],family_id)
@@ -570,6 +606,23 @@ def login(data:Login):
 
 @router.post("/auth/refresh")
 def refresh_access_token(data:RefreshRequest):
+    if _supabase_auth_enabled():
+        from . import supabase_auth_store as store
+        now = int(time.time())
+        rotated_token = secrets.token_urlsafe(48)
+        result = store.rotate_refresh_token(
+            hashlib.sha256(data.refresh_token.encode()).hexdigest(),
+            hashlib.sha256(rotated_token.encode()).hexdigest(),
+            uuid.uuid4().hex, now,
+        )
+        if result.get("status") != "rotated":
+            raise HTTPException(401,"Refresh token is invalid, expired, revoked or already used.")
+        user = store.get_user_by_id(result["user_id"])
+        if not user:
+            raise HTTPException(401,"Account no longer exists.")
+        access_token = _token(result["user_id"], user["role"], result["family_id"])
+        return {"access_token":access_token,"refresh_token":rotated_token,"token_type":"bearer",
+                "expires_in":86400,"refresh_expires_in":30*86400}
     token_hash=hashlib.sha256(data.refresh_token.encode()).hexdigest()
     now=int(time.time())
     invalid=False
@@ -620,7 +673,6 @@ def refresh_access_token(data:RefreshRequest):
     return {"access_token":access_token,"refresh_token":rotated_token,"token_type":"bearer",
             "expires_in":86400,"refresh_expires_in":30*86400}
 
-
 @router.get("/auth/me")
 def me(user=Depends(current_user)):
     return {key:value for key,value in user.items() if not key.startswith("_")}
@@ -629,6 +681,10 @@ def me(user=Depends(current_user)):
 @router.post("/auth/logout")
 def logout(user=Depends(current_user)):
     now=time.time()
+    if _supabase_auth_enabled():
+        from . import supabase_auth_store as store
+        store.revoke_family(user["id"], user["_refresh_family_id"], now)
+        return {"status":"logged_out"}
     with db() as c:
         c.execute(
             "UPDATE auth_refresh_tokens SET revoked_at=? WHERE family_id=? AND user_id=? AND revoked_at IS NULL",
@@ -644,8 +700,29 @@ def logout(user=Depends(current_user)):
         )
     return {"status":"logged_out"}
 
-
 @router.post("/auth/sessions/revoke-all")
+def revoke_all_sessions(user=Depends(current_user)):
+    now=time.time()
+    if _supabase_auth_enabled():
+        from . import supabase_auth_store as store
+        store.revoke_all(user["id"], now)
+        return {"status":"all_sessions_revoked","reauthentication_required":True}
+    with db() as c:
+        c.execute(
+            "UPDATE auth_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL",
+            (now,user["id"]),
+        )
+        c.execute(
+            "UPDATE auth_refresh_tokens SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL",
+            (now,user["id"]),
+        )
+        c.execute(
+            "INSERT INTO security_audit_events(id,actor_user_id,action,resource_type,resource_id,created_at,metadata_json) VALUES(?,?,?,?,?,?,?)",
+            (uuid.uuid4().hex,user["id"],"sessions.revoked_all","account",user["id"],now,"{}"),
+        )
+    return {"status":"all_sessions_revoked","reauthentication_required":True}
+
+
 def revoke_all_sessions(user=Depends(current_user)):
     now=time.time()
     with db() as c:
@@ -666,6 +743,9 @@ def revoke_all_sessions(user=Depends(current_user)):
 
 @router.get("/auth/sessions")
 def list_auth_sessions(user=Depends(current_user)):
+    if _supabase_auth_enabled():
+        from . import supabase_auth_store as store
+        return {"sessions": store.list_sessions(user["id"], time.time(), user["_session_id"])}
     with db() as c:
         rows=c.execute(
             "SELECT id,created_at,expires_at FROM auth_sessions "
@@ -680,6 +760,9 @@ def list_security_audit_events(limit: int = 50, before: float | None = None,
                                user=Depends(current_user)):
     """Return only the caller's own security history; never expose other tenants' events."""
     page_size = max(1, min(int(limit), 100))
+    if _supabase_auth_enabled():
+        from . import supabase_auth_store as store
+        return store.list_audit_events(user["id"], page_size, before)
     with db() as c:
         if before is None:
             rows = c.execute(
@@ -713,6 +796,11 @@ def list_security_audit_events(limit: int = 50, before: float | None = None,
 @router.delete("/auth/sessions/{session_id}")
 def revoke_auth_session(session_id: str,user=Depends(current_user)):
     now=time.time()
+    if _supabase_auth_enabled():
+        from . import supabase_auth_store as store
+        if not store.revoke_session(user["id"], session_id, now):
+            raise HTTPException(404,"Session not found.")
+        return {"session_id":session_id,"status":"revoked"}
     with db() as c:
         row=c.execute(
             "SELECT family_id FROM auth_sessions WHERE id=? AND user_id=? AND revoked_at IS NULL",
