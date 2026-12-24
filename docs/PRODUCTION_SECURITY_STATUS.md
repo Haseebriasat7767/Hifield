@@ -13,6 +13,8 @@ Last reviewed: 2026-12-24
 - Billing webhook ingress verifies an HMAC signature and persistently deduplicates provider event IDs/payload hashes; provider settlement processing is intentionally not enabled.
 - Generated image API outputs are written beneath the authenticated account's private character-media namespace; image usage is attributed to that account.
 - Character reconstruction references must be owned local media or HTTPS URLs on explicitly configured trusted hosts; stored briefs are revalidated before provider submission.
+- Reused local media in film assembly, render inputs, plan identity references, music assets and approved shot repairs is checked against the requesting account's character, video, render or project ownership record; character references are rechecked before 3D provider fetches.
+- S3 upload intents are account-prefixed and short-lived, with a restricted filename/MIME contract, signed 1–50 MiB content length and an AES-256 server-side encryption request; bucket policy enforcement and content scanning remain deployment requirements.
 - Login and registration have separate per-process rate limits; declared request bodies above 50 MB are rejected before parsing.
 - Per-process request throttling and baseline browser security headers are enabled.
 
