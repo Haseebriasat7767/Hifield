@@ -3725,11 +3725,14 @@ def get_plan_release_readiness(plan_id: str, user=Depends(current_user)):
             item = _latest_plan_artifact(user["id"], plan_id, artifact_type)
             latest[key] = ({"report_json":json.dumps(item["payload"]), "status":item["status"]}
                            if item else None)
+        audio_rows = _audio_asset_rows(user["id"], plan_id)
         asset_counts = {}
-        sync = None
-        production["dialogue_assets"] = 0
-        production["music_assets"] = 0
-        production["sfx_assets"] = 0
+        for item in audio_rows:
+            asset_counts[item["kind"]] = asset_counts.get(item["kind"], 0) + 1
+        sync = _latest_record_row(user["id"], plan_id, "audio_visual_sync")
+        production["dialogue_assets"] = asset_counts.get("dialogue", 0)
+        production["music_assets"] = asset_counts.get("music", 0)
+        production["sfx_assets"] = asset_counts.get("sfx", 0)
         production["identity_references"] = len(identity_refs)
     else:
         with db() as conn:
@@ -3778,12 +3781,15 @@ def get_plan_release_readiness(plan_id: str, user=Depends(current_user)):
             reviews[key] = None
     if sync:
         try:
-            _, current_sync_manifest = _build_account_audio_visual_sync(plan_id, user["id"], 0.12)
-            sync_current = current_sync_manifest == sync["source_manifest"]
+            sync_source_manifest = (sync.get("payload") or {}).get("source_manifest") if _supabase_platform_data_enabled() else sync["source_manifest"]
+            sync_report = (sync.get("payload") or {}).get("report") or {} if _supabase_platform_data_enabled() else {}
+            _, current_sync_manifest = _build_account_audio_visual_sync(
+                plan_id, user["id"], sync_report.get("tolerance_seconds", 0.12) if _supabase_platform_data_enabled() else 0.12)
+            sync_current = current_sync_manifest == sync_source_manifest
         except HTTPException:
             sync_current = False
         reviews["audio_visual_sync"] = {"status": sync["status"] if sync_current else "stale",
-                                         "source_manifest": manifest}
+                                         "source_manifest": sync_source_manifest}
     else:
         reviews["audio_visual_sync"] = None
     for key in ("semantic_film", "story_intelligence", "script_verification"):
