@@ -20,6 +20,17 @@ authenticated owner-scoped job lookup creates a 5-minute signed URL. A
 different account cannot resolve that reference. The service-role credential
 must never be put in frontend configuration or chat.
 
+## Project asset uploads
+
+Authenticated clients can upload a project asset through
+`POST /api/v1/projects/{project_id}/assets/upload` using multipart form fields
+`file`, `asset_type`, and optional `name`. The endpoint streams the upload to a
+temporary file, enforces a 2 GB ceiling and MIME allowlist, uploads to the
+owner/project namespace, then registers the private object reference in the
+project asset catalog. If catalog registration fails, it attempts to delete
+the uploaded object. The endpoint requires the backend-only Supabase service
+role key and the `python-multipart` dependency.
+
 ## Current boundary — not production-ready for full films yet
 
 - Render input EDL entries can use `supabase-object://<owner>/<project>/<path>`.
@@ -31,7 +42,8 @@ must never be put in frontend configuration or chat.
   videos into memory.
 - Render execution and temporary FFmpeg files remain local. This does not make
   the worker horizontally scalable or suitable for ephemeral multi-instance
-  hosting.
+  hosting. Keep render queue and media worker on one persistent host until a
+  dedicated worker service and durable staging lifecycle are deployed.
 - Local storage remains the default. Do not switch the deployed service to `supabase` until the end-to-end
   storage integration is exercised against a staging service and the worker is
   deployed with persistent shared queue configuration.
