@@ -2527,47 +2527,65 @@ def assemble_production_plan(plan_id: str, data: PlanAssemblyRequest, user=Depen
     jobs = _account_plan_jobs(plan_id, user["id"])
     if not jobs:
         raise HTTPException(404, "Production plan not found for this account.")
-    with db() as c:
-        director = c.execute("SELECT status,report_json FROM plan_director_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
-                             (user["id"], plan_id)).fetchone()
-    if not director or director["status"] != "approved":
-        raise HTTPException(409, "A film-level director review and explicit human approval are required before export.")
-    director_report = json.loads(director["report_json"])
-    if director_report.get("source_manifest") != _quality_source_manifest(jobs):
-        raise HTTPException(409, "Director approval is stale or predates a shot change. Run and approve a fresh director review.")
-    with db() as c:
-        approval = c.execute("SELECT status,report_json FROM plan_continuity_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
-                             (user["id"], plan_id)).fetchone()
-    if not approval or approval["status"] != "approved":
-        raise HTTPException(409, "A completed continuity scan and explicit human approval are required before film assembly.")
-
-    continuity_report = json.loads(approval["report_json"])
-    if continuity_report.get("source_manifest") != _quality_source_manifest(jobs):
-        raise HTTPException(409, "Continuity approval is stale or predates a shot replacement. Run a fresh continuity review.")
-    with db() as c:
-        quality = c.execute("SELECT status,report_json FROM plan_quality_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
-                            (user["id"], plan_id)).fetchone()
-    if not quality or quality["status"] != "approved":
-        raise HTTPException(409, "A visual quality review and explicit human approval are required before film assembly.")
-    quality_report = json.loads(quality["report_json"])
-    if quality_report.get("source_manifest") != _quality_source_manifest(jobs):
-        raise HTTPException(409, "The shot media changed after visual quality approval. Run a fresh review and approve it before assembly.")
-    with db() as c:
-        sync_gate = c.execute("SELECT status,source_manifest FROM plan_audio_visual_sync WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"],plan_id)).fetchone()
-    if not sync_gate or sync_gate["status"] != "approved":
-        raise HTTPException(409, "A film-wide audio-visual synchronization review and explicit human approval are required before assembly.")
-    _, current_sync_manifest = _build_account_audio_visual_sync(plan_id,user["id"],0.12)
-    if current_sync_manifest != sync_gate["source_manifest"]:
-        raise HTTPException(409, "Picture, audio or acting changed after synchronization approval. Run a fresh sync review and approve it before assembly.")
-    try:
+    manifest = _quality_source_manifest(jobs)
+    cloud = _supabase_platform_data_enabled()
+    if cloud:
+        director = _latest_plan_artifact(user["id"], plan_id, "director_review")
+        continuity = _latest_plan_artifact(user["id"], plan_id, "continuity_review")
+        quality = _latest_plan_artifact(user["id"], plan_id, "quality_review")
+        sync_gate = _latest_record_row(user["id"], plan_id, "audio_visual_sync")
+        director_report = dict(director["payload"]) if director else None
+        continuity_report = dict(continuity["payload"]) if continuity else None
+        quality_report = dict(quality["payload"]) if quality else None
+        sync_payload = dict(sync_gate["payload"]) if sync_gate else None
+        saved_voice = [row["payload"] for row in _audio_asset_rows(user["id"], plan_id, {"dialogue"})]
+        saved_music = [{**row["payload"], "kind": row["kind"]}
+                       for row in _audio_asset_rows(user["id"], plan_id, {"music", "sfx"})]
+    else:
         with db() as c:
-            saved_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='dialogue' ORDER BY created_at", (user["id"], plan_id)).fetchall()
-            saved_music_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind IN ('music','sfx') ORDER BY created_at", (user["id"], plan_id)).fetchall()
+            director = c.execute("SELECT status,report_json FROM plan_director_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                                 (user["id"], plan_id)).fetchone()
+            continuity = c.execute("SELECT status,report_json FROM plan_continuity_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                                   (user["id"], plan_id)).fetchone()
+            quality = c.execute("SELECT status,report_json FROM plan_quality_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                                (user["id"], plan_id)).fetchone()
+            sync_gate = c.execute("SELECT status,source_manifest FROM plan_audio_visual_sync WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                                  (user["id"], plan_id)).fetchone()
+            saved_rows = c.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='dialogue' ORDER BY created_at",
+                                   (user["id"], plan_id)).fetchall()
+            saved_music_rows = c.execute("SELECT kind,asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind IN ('music','sfx') ORDER BY created_at",
+                                         (user["id"], plan_id)).fetchall()
+        director_report = json.loads(director["report_json"]) if director else None
+        continuity_report = json.loads(continuity["report_json"]) if continuity else None
+        quality_report = json.loads(quality["report_json"]) if quality else None
+        sync_payload = None
         saved_voice = [json.loads(row["asset_json"]) for row in saved_rows]
         saved_music = [{**json.loads(row["asset_json"]), "kind": row["kind"]} for row in saved_music_rows]
-        voice_assets = saved_voice + data.voice_assets
-        music_assets = saved_music + data.music_assets
-        edl = build_plan_edl(plan_id, jobs, data.title, voice_assets, music_assets, data.width, data.height, data.fps)
+    for row, report, label in (
+        (director, director_report, "A film-level director review"),
+        (continuity, continuity_report, "A completed continuity scan"),
+        (quality, quality_report, "A visual quality review"),
+    ):
+        status = row["status"] if row else None
+        if not row or status != "approved":
+            raise HTTPException(409, f"{label} and explicit human approval are required before film assembly.")
+        if report.get("source_manifest") != manifest:
+            raise HTTPException(409, f"{label} approval is stale or predates a shot change. Run a fresh review and approve it before assembly.")
+    if not sync_gate or (sync_gate["status"] if cloud else sync_gate["status"]) != "approved":
+        raise HTTPException(409, "A film-wide audio-visual synchronization review and explicit human approval are required before assembly.")
+    if cloud:
+        sync_report = (sync_payload or {}).get("report") or {}
+        sync_manifest = (sync_payload or {}).get("source_manifest")
+        sync_tolerance = sync_report.get("tolerance_seconds", 0.12)
+    else:
+        sync_manifest = sync_gate["source_manifest"]
+        sync_tolerance = 0.12
+    _, current_sync_manifest = _build_account_audio_visual_sync(plan_id, user["id"], sync_tolerance)
+    if current_sync_manifest != sync_manifest:
+        raise HTTPException(409, "Picture, audio or acting changed after synchronization approval. Run a fresh sync review and approve it before assembly.")
+    try:
+        edl = build_plan_edl(plan_id, jobs, data.title, saved_voice, saved_music,
+                             data.width, data.height, data.fps)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     render_job = None
@@ -2575,19 +2593,17 @@ def assemble_production_plan(plan_id: str, data: PlanAssemblyRequest, user=Depen
         try:
             render_job = submit_render(edl, data.title, data.width, data.height, data.fps, owner_id=user["id"])
             with db() as c:
-                c.execute(
-                    "INSERT INTO jobs(id,user_id,kind,payload,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
-                    (uuid.uuid4().hex, user["id"], "film_render",
-                     json.dumps({"plan_id": plan_id, "render_job_id": render_job["job_id"]}),
-                     "queued", time.time(), time.time()),
-                )
+                c.execute("INSERT INTO jobs(id,user_id,kind,payload,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                          (uuid.uuid4().hex, user["id"], "film_render",
+                           json.dumps({"plan_id": plan_id, "render_job_id": render_job["job_id"]}),
+                           "queued", time.time(), time.time()))
         except RenderError as exc:
             raise HTTPException(422, str(exc)) from exc
     return {
         "plan_id": plan_id, "edl": edl, "render": render_job,
         "execution_state": "render_queued" if render_job else "edl_ready",
         "render_status_endpoint": ("/api/v1/platform/pipeline/renders/" + render_job["job_id"]) if render_job else None,
-        "note": "Dialogue/music are included only when valid local /media/ assets are supplied. Continuity approval remains a separate human review gate."
+        "note": "Dialogue and sound assets are loaded from the account-owned production library. Continuity, quality, director and audio-visual synchronization approvals remain mandatory.",
     }
 
 
