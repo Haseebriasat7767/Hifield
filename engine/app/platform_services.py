@@ -40,10 +40,23 @@ WORKER_SECRET = os.getenv("HIFIELD_WORKER_SECRET", "")
 def db():
     conn=sqlite3.connect(DB,timeout=20); conn.row_factory=sqlite3.Row; return conn
 
+def _audit_event(actor_user_id: str | None, action: str, resource_type: str,
+                 resource_id: str | None = None, metadata: dict | None = None) -> None:
+    """Persist security-relevant events without credentials, tokens or signed URLs."""
+    with db() as c:
+        c.execute(
+            "INSERT INTO security_audit_events(id,actor_user_id,action,resource_type,resource_id,created_at,metadata_json) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (uuid.uuid4().hex, actor_user_id, action, resource_type, resource_id,
+             time.time(), json.dumps(metadata or {}, separators=(",", ":"))[:4000]),
+        )
+
 def init_platform():
     with db() as c:
         c.executescript("""
         CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,created_at REAL NOT NULL,role TEXT NOT NULL DEFAULT 'user');
+        CREATE TABLE IF NOT EXISTS security_audit_events(id TEXT PRIMARY KEY,actor_user_id TEXT,action TEXT NOT NULL,resource_type TEXT NOT NULL,resource_id TEXT,created_at REAL NOT NULL,metadata_json TEXT NOT NULL DEFAULT '{}');
+        CREATE INDEX IF NOT EXISTS idx_security_audit_actor_time ON security_audit_events(actor_user_id,created_at);
         CREATE TABLE IF NOT EXISTS auth_sessions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,created_at REAL NOT NULL,expires_at REAL NOT NULL,revoked_at REAL,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);
         CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id,expires_at);
         CREATE TABLE IF NOT EXISTS usage(id TEXT PRIMARY KEY,user_id TEXT,project_id TEXT,task TEXT NOT NULL,provider TEXT NOT NULL,model TEXT NOT NULL,units REAL NOT NULL,unit_type TEXT NOT NULL,cost_usd REAL NOT NULL,credits REAL NOT NULL,created_at REAL NOT NULL,metadata TEXT NOT NULL DEFAULT '{}');
@@ -121,6 +134,11 @@ def _token(user_id: str, role: str="user") -> str:
         c.execute(
             "INSERT INTO auth_sessions(id,user_id,created_at,expires_at,revoked_at) VALUES(?,?,?,?,NULL)",
             (session_id,user_id,now,expires_at),
+        )
+        c.execute(
+            "INSERT INTO security_audit_events(id,actor_user_id,action,resource_type,resource_id,created_at,metadata_json) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (uuid.uuid4().hex,user_id,"session.created","auth_session",session_id,now,"{}"),
         )
     payload=json.dumps({"sub":user_id,"role":role,"sid":session_id,"exp":expires_at},separators=(",",":")).encode()
     body=base64.urlsafe_b64encode(payload).rstrip(b"=").decode()
@@ -484,9 +502,14 @@ def me(user=Depends(current_user)):
 @router.post("/auth/logout")
 def logout(user=Depends(current_user)):
     with db() as c:
+        now=time.time()
         c.execute(
             "UPDATE auth_sessions SET revoked_at=? WHERE id=? AND user_id=? AND revoked_at IS NULL",
-            (time.time(),user["_session_id"],user["id"]),
+            (now,user["_session_id"],user["id"]),
+        )
+        c.execute(
+            "INSERT INTO security_audit_events(id,actor_user_id,action,resource_type,resource_id,created_at,metadata_json) VALUES(?,?,?,?,?,?,?)",
+            (uuid.uuid4().hex,user["id"],"session.revoked","auth_session",user["_session_id"],now,"{}"),
         )
     return {"status":"logged_out"}
 
@@ -498,6 +521,10 @@ def revoke_all_sessions(user=Depends(current_user)):
         c.execute(
             "UPDATE auth_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL",
             (now,user["id"]),
+        )
+        c.execute(
+            "INSERT INTO security_audit_events(id,actor_user_id,action,resource_type,resource_id,created_at,metadata_json) VALUES(?,?,?,?,?,?,?)",
+            (uuid.uuid4().hex,user["id"],"sessions.revoked_all","account",user["id"],now,"{}"),
         )
     return {"status":"all_sessions_revoked","reauthentication_required":True}
 
@@ -744,6 +771,8 @@ def storage_upload_intent(data:dict,user=Depends(current_user)):
         params={"Bucket":bucket,"Key":key,"ContentType":content_type,
                 "ContentLength":size_bytes,"ServerSideEncryption":"AES256"}
         url=client.generate_presigned_url("put_object",Params=params,ExpiresIn=600)
+        _audit_event(user["id"],"storage.upload_intent_created","object",key,
+                     {"size_bytes":size_bytes,"content_type":content_type})
         return {"upload_url":url,"object_key":key,"method":"PUT","expires_in":600,
                 "size_bytes":size_bytes,"content_type":content_type,"storage":"s3"}
     except ImportError:raise HTTPException(503,"Install boto3 to enable S3 storage.")
