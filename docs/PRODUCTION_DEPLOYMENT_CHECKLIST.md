@@ -16,7 +16,8 @@ This checklist is an operational gate, not a declaration that production deploym
 
 - [ ] Terminate TLS at a trusted reverse proxy and enable HSTS only after HTTPS is enforced end-to-end.
 - [ ] Enforce request-body limits at the proxy, including chunked/streamed requests; the application currently checks declared Content-Length up to 50 MB.
-- [ ] Apply shared rate limits (Redis or API gateway) for login, registration, media generation, provider polling and expensive workflows.
+- [ ] Configure `HIFIELD_REDIS_URL` for the implemented shared Redis sliding-window limiter; secure Redis with TLS/authentication/private networking and alert on availability. API throttling fails closed when Redis is configured but unavailable.
+- [ ] Add API-gateway limits for volumetric abuse and provider-specific budgets for login, registration, media generation, provider polling and expensive workflows.
 - [ ] Restrict worker endpoints to private network ingress where possible, in addition to the worker secret.
 - [ ] Configure outbound egress restrictions; only required provider APIs and approved asset hosts should be reachable.
 - [ ] Verify provider-side URL fetch and redirect behavior for every configured reference host.
@@ -34,7 +35,8 @@ This checklist is an operational gate, not a declaration that production deploym
 
 ## Authentication and assurance
 
-- [ ] Implement refresh-token rotation, token revocation and per-device session management.
+- [x] Implement persisted access-session revocation, active-session listing and revoke-all controls in the API.
+- [ ] Implement refresh-token rotation, per-device metadata and user-facing device/session management.
 - [ ] Implement verified email, MFA and secure account recovery before broad public access.
 - [ ] Complete endpoint-by-endpoint tenant authorization review and automated account-A/account-B denial tests.
 - [ ] Add tamper-evident audit logs, security alerting, incident response and on-call ownership.
