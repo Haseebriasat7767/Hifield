@@ -232,21 +232,21 @@ def security_posture(user=Depends(current_user)):
         "status": "pre_production",
         "checks": {
             "password_hashing": "scrypt",
-            "signed_access_tokens": "HMAC; 24-hour expiry; no refresh, revocation or device sessions",
+            "signed_access_tokens": "HMAC; 24-hour expiry; persisted per-session revocation and active-session management; refresh rotation and device metadata not implemented",
             "api_authentication": "middleware protects /api/v1 except documented public and internal callback routes",
             "project_tenant_isolation": "project routes are owner-checked; legacy unowned projects fail closed",
             "tenant_isolation_all_legacy_routes": "partial; project and selected generation resources are owner-checked, but every legacy route and asset still requires endpoint-by-endpoint verification",
             "render_tenant_isolation": "render status, retry and output are owner-scoped",
-            "static_media_authorization": "render and allowlisted project artifact paths are owner-checked; all other media paths fail closed",
-            "generation_asset_ownership": "partial; authenticated image outputs use account namespaces and video jobs are owner-checked, but all provider tasks, legacy assets and uploads need a durable owner-linked registry",
+            "static_media_authorization": "render, project artifacts and account character-media namespaces are owner-checked; unknown/root media paths fail closed",
+            "generation_asset_ownership": "partial; authenticated image/audio outputs use account namespaces, video jobs are owner-checked, and S3 uploads have an owner-scoped pending-scan registry; provider tasks, legacy assets and downloads still need coverage",
             "platform_resource_authorization": "requires endpoint-by-endpoint ownership verification and cross-account negative tests",
-            "rate_limiting": "per-process limits; login/register throttles and 50 MB declared-body cap enabled; shared and streaming limits required",
+            "rate_limiting": "shared atomic Redis sliding-window limiter when HIFIELD_REDIS_URL is configured (fails closed on outage); process-local fallback otherwise; 50 MB declared-body cap enabled; proxy streaming limits required",
             "security_response_headers": "baseline headers enabled",
             "mfa_and_account_recovery": "not_implemented",
             "secret_management": "deployment_required",
-            "private_object_storage_and_scanning": "deployment_required",
+            "private_object_storage_and_scanning": "upload intents and owner registry implemented; bucket policy, malware scanning and file-signature validation not completed",
             "distributed_queue_and_worker_identity": "deployment_required",
-            "audit_logging": "not_implemented",
+            "audit_logging": "partial; session lifecycle and upload events stored locally; tamper-evident central forwarding and alerting not implemented",
             "backup_restore_and_monitoring": "deployment_required",
             "external_security_assessment": "not_completed"
         },
@@ -255,10 +255,10 @@ def security_posture(user=Depends(current_user)):
         "public_launch_allowed": False,
         "blockers": [
             "complete and test ownership for every generation job, provider task, uploaded/generated asset, and project-linked platform resource",
-            "add refresh-token rotation, revocation, MFA, verified account recovery, and account/session management",
-            "replace process-local throttling with shared limits; enforce streamed-body limits and abuse monitoring",
-            "deploy private object storage, malware scanning, managed secrets, TLS, and authenticated distributed workers",
-            "deploy durable queueing, audit logs, monitoring, backups, and verified restore procedures",
+            "add refresh-token rotation, MFA, verified email/account recovery and device metadata; session revocation/listing is implemented",
+            "configure shared Redis throttling in production; enforce streamed-body limits and abuse monitoring",
+            "enforce private object-storage bucket policy, integrate malware/signature scanning, managed secrets, TLS, and authenticated distributed workers",
+            "deploy durable queueing, tamper-evident centralized audit logs, monitoring, backups, and verified restore procedures",
             "complete dependency/secret/container scanning, external penetration testing, and incident-response procedures"
         ]
     }
