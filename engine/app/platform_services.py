@@ -2280,18 +2280,23 @@ def run_plan_final_cut_review(plan_id: str, user=Depends(current_user)):
         raise HTTPException(404, "Production plan not found for this account.")
     if not inspect_plan_jobs(plan_id, jobs).get("ready"):
         raise HTTPException(409, "All planned shots must succeed before final-cut analysis.")
-    with db() as c:
-        director_row = c.execute(
-            "SELECT report_json FROM plan_director_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
-            (user["id"], plan_id),
-        ).fetchone()
-        audio_rows = c.execute(
-            "SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='dialogue' ORDER BY created_at",
-            (user["id"], plan_id),
-        ).fetchall()
+    if _supabase_platform_data_enabled():
+        director_row = _latest_plan_artifact(user["id"], plan_id, "director_review")
+        audio_rows = []
+        director_report = dict(director_row["payload"]) if director_row else None
+    else:
+        with db() as c:
+            director_row = c.execute(
+                "SELECT report_json FROM plan_director_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                (user["id"], plan_id),
+            ).fetchone()
+            audio_rows = c.execute(
+                "SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='dialogue' ORDER BY created_at",
+                (user["id"], plan_id),
+            ).fetchall()
+        director_report = json.loads(director_row["report_json"]) if director_row else None
     if not director_row:
         raise HTTPException(409, "Run the film-level director review before final-cut analysis.")
-    director_report = json.loads(director_row["report_json"])
     if director_report.get("source_manifest") != _quality_source_manifest(jobs):
         raise HTTPException(409, "The source footage changed after director review. Run a fresh director review.")
     try:
@@ -3277,11 +3282,15 @@ def create_plan_reactive_choreography(plan_id: str, data: ReactiveChoreographyRe
     except ReactiveChoreographyError as exc:
         raise HTTPException(422, str(exc)) from exc
     report["plan_id"] = plan_id
-    with db() as c:
-        c.execute(
-            "INSERT INTO plan_reactive_choreography(id,user_id,plan_id,report_json,created_at) VALUES(?,?,?,?,?)",
-            (report["reactive_id"], user["id"], plan_id, json.dumps(report), time.time()),
-        )
+    now = time.time()
+    if _supabase_platform_data_enabled():
+        _save_plan_artifact(user["id"], plan_id, "reactive_choreography", report["reactive_id"], report, "complete", now)
+    else:
+        with db() as c:
+            c.execute(
+                "INSERT INTO plan_reactive_choreography(id,user_id,plan_id,report_json,created_at) VALUES(?,?,?,?,?)",
+                (report["reactive_id"], user["id"], plan_id, json.dumps(report), now),
+            )
     return report
 
 
@@ -3289,14 +3298,18 @@ def create_plan_reactive_choreography(plan_id: str, data: ReactiveChoreographyRe
 def get_plan_reactive_choreography(plan_id: str, user=Depends(current_user)):
     if not _account_plan_jobs(plan_id, user["id"]):
         raise HTTPException(404, "Production plan not found for this account.")
-    with db() as c:
-        row = c.execute(
-            "SELECT report_json FROM plan_reactive_choreography WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
-            (user["id"], plan_id),
-        ).fetchone()
-    if not row:
-        raise HTTPException(404, "No reactive choreography report exists for this plan.")
-    return json.loads(row["report_json"])
+    if _supabase_platform_data_enabled():
+        row = _latest_plan_artifact(user["id"], plan_id, "reactive_choreography")
+        report = dict(row["payload"]) if row else None
+    else:
+        with db() as c:
+            row = c.execute(
+                "SELECT report_json FROM plan_reactive_choreography WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                (user["id"], plan_id),
+            ).fetchone()
+        report = json.loads(row["report_json"]) if row else None
+    if not row: raise HTTPException(404, "No reactive choreography report exists for this plan.")
+    return report
 
 
 class ActorAnimationExportRequest(BaseModel):
