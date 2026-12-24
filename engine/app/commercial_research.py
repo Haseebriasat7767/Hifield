@@ -246,7 +246,7 @@ def security_posture(user=Depends(current_user)):
             "secret_management": "deployment_required",
             "private_object_storage_and_scanning": "upload intents and owner registry implemented; bucket policy, malware scanning and file-signature validation not completed",
             "distributed_queue_and_worker_identity": "deployment_required",
-            "audit_logging": "partial; session lifecycle and upload events stored locally; tamper-evident central forwarding and alerting not implemented",
+            "audit_logging": "partial; session, refresh-token and upload events stored in append-only local table; tamper-evident central forwarding and alerting not implemented",
             "backup_restore_and_monitoring": "deployment_required",
             "external_security_assessment": "not_completed"
         },
