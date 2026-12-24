@@ -8,8 +8,12 @@ class ProductionPreflightTests(unittest.TestCase):
         self.env = {
             "HIFIELD_AUTH_SECRET": "a" * 48,
             "HIFIELD_WORKER_SECRET": "w" * 48,
-            "HIFIELD_S3_BUCKET": "hifield-private-prod",
-            "AWS_REGION": "ap-south-1",
+            "HIFIELD_AUTH_BACKEND": "supabase",
+            "HIFIELD_PLATFORM_DATA_BACKEND": "supabase",
+            "HIFIELD_MEDIA_STORAGE_BACKEND": "supabase",
+            "SUPABASE_URL": "https://project-ref.supabase.co",
+            "SUPABASE_SERVICE_ROLE_KEY": "server-only-secret",
+            "HIFIELD_SUPABASE_STORAGE_BUCKET": "hifield-assets",
             "HIFIELD_MALWARE_SCAN_URL": "https://scanner.internal.example/v1/scan",
             "HIFIELD_MALWARE_SCAN_TOKEN": "scanner-token",
             "HIFIELD_REDIS_URL": "rediss://cache.internal.example:6380/0",
@@ -56,6 +60,12 @@ class ProductionPreflightTests(unittest.TestCase):
         env["HIFIELD_AUTH_BACKEND"] = "supabase"
         report = evaluate_environment(env)
         self.assertNotIn("shared_supabase_account_identity", [
+            item["name"] for item in report["checks"] if item["status"] == "blocked"
+        ])
+
+    def test_local_media_storage_blocks_production(self):
+        report = evaluate_environment(dict(self.env, HIFIELD_MEDIA_STORAGE_BACKEND="local"))
+        self.assertIn("private_object_storage_config", [
             item["name"] for item in report["checks"] if item["status"] == "blocked"
         ])
 
