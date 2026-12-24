@@ -142,6 +142,30 @@ class SupabasePlatformStoreTests(unittest.TestCase):
         self.assertEqual(store.fail_job("job-a","lease",100,"temporary",True,client=self.client),"queued")
         self.assertEqual(self.client.calls[-1][0], "hifield_fail_platform_job")
 
+    def test_orchestrator_queue_uses_dedicated_fenced_worker_rpcs(self):
+        self.client.rpc_results["hifield_claim_orchestrator_job"] = {
+            "id": "shot-1", "user_id": "user-a", "kind": "orchestrator_shot",
+            "payload": {"plan_id": "plan-1"}, "attempts": 1,
+            "lease_until": 500, "lease_token": "opaque-lease",
+        }
+        job = store.claim_orchestrator_job(100, 400, client=self.client)
+        self.assertEqual(job["kind"], "orchestrator_shot")
+        self.assertEqual(job["lease_token"], "opaque-lease")
+        self.client.rpc_results["hifield_checkpoint_orchestrator_job"] = True
+        self.assertTrue(store.checkpoint_orchestrator_job(
+            "shot-1", "opaque-lease", 200, {"plan_id": "plan-1"}, 400, client=self.client))
+        self.client.rpc_results["hifield_complete_orchestrator_job"] = True
+        self.assertTrue(store.complete_orchestrator_job(
+            "shot-1", "opaque-lease", 300, {"video_url": "/media/video.mp4"}, client=self.client))
+        self.client.rpc_results["hifield_fail_orchestrator_job"] = "queued"
+        self.assertEqual(store.fail_orchestrator_job(
+            "shot-1", "opaque-lease", 300, "temporary", True, 3, client=self.client), "queued")
+        self.assertEqual(
+            [call[0] for call in self.client.calls[-4:]],
+            ["hifield_claim_orchestrator_job", "hifield_checkpoint_orchestrator_job",
+             "hifield_complete_orchestrator_job", "hifield_fail_orchestrator_job"],
+        )
+
     def test_plan_artifacts_are_replaced_and_read_with_owner_scope(self):
         first = [{"profile_id":"ref-1","name":"Hero","status":"active"}]
         store.replace_plan_artifacts("user-a","plan-1","identity_reference",first,10,client=self.client)
