@@ -1,7 +1,7 @@
 """Production deployment preflight checks.
 
 This checks configuration presence and safe URL/secret shape only. It does not
-connect to AWS, Redis, a malware scanner, or prove infrastructure policies.
+connect to Supabase, Redis, a malware scanner, or prove infrastructure policies.
 A passing result is necessary, never sufficient, for launch.
 """
 from __future__ import annotations
@@ -126,7 +126,7 @@ def evaluate_environment(env: Mapping[str, str]) -> dict:
         "blocker_count": len(blockers),
         "limitations": [
             "This is a configuration-shape check; it does not contact or authenticate to external services.",
-            "It does not verify S3 bucket policy, encryption, IAM scope, scanner detection quality, Redis health, TLS termination, backups, monitoring or penetration-test results.",
+            "It does not verify Supabase bucket privacy, storage quotas/egress, service-role scope, scanner detection quality, Redis health, TLS termination, backups, monitoring or penetration-test results.",
             "A passing preflight is not production approval. A named release owner must complete the deployment and assurance checklist."
         ],
     }
