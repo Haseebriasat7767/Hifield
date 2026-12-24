@@ -3382,17 +3382,25 @@ def rig_character_generation(generation_id: str, data: CharacterRigRequest, user
 
 @router.get("/characters/reconstruction/riggings/{rigging_id}")
 def get_character_rigging(rigging_id: str, user=Depends(current_user)):
-    with db() as c:
-        row = c.execute("SELECT * FROM character_rig_generations WHERE id=? AND user_id=?", (rigging_id, user["id"])).fetchone()
+    if _supabase_platform_data_enabled():
+        row = _get_plan_record(user["id"], _CHARACTER_RECORD_SCOPE, "character_rig_generation", rigging_id)
+        result = dict(row["payload"]) if row else None
+        provider_task_id = result.get("provider_task_id") if result else None
+        generation_id = result.get("generation_id") if result else None
+    else:
+        with db() as c:
+            row = c.execute("SELECT * FROM character_rig_generations WHERE id=? AND user_id=?", (rigging_id, user["id"])).fetchone()
+        result = json.loads(row["generation_json"]) if row else None
+        provider_task_id = row["provider_task_id"] if row else None
+        generation_id = row["generation_id"] if row else None
     if not row:
         raise HTTPException(404, "Character rigging task not found.")
-    result = json.loads(row["generation_json"])
     if result.get("status") not in {"succeeded", "failed", "canceled"}:
         try:
-            latest = get_rigging_task(row["provider_task_id"])
+            latest = get_rigging_task(provider_task_id)
             result.update(latest)
             result["rigging_id"] = rigging_id
-            result["generation_id"] = row["generation_id"]
+            result["generation_id"] = generation_id
             if latest["status"] == "succeeded" and latest.get("rigged_glb_url") and not result.get("rigged_asset_url"):
                 result["rigged_asset_url"] = download_generated_glb(latest["rigged_glb_url"], user["id"], "rig-" + rigging_id)
             if latest["status"] == "succeeded" and latest.get("walking_glb_url") and not result.get("walking_asset_url"):
@@ -3402,22 +3410,30 @@ def get_character_rigging(rigging_id: str, user=Depends(current_user)):
             if latest["status"] == "succeeded" and not result.get("usage_recorded"):
                 credits = latest.get("consumed_credits")
                 if credits is not None and float(credits) > 0:
-                    record_usage_event(user["id"], "character_rigging", "meshy", "rigging-v2", float(credits), "provider_credits", {"rigging_id": rigging_id, "generation_id": row["generation_id"]})
+                    record_usage_event(user["id"], "character_rigging", "meshy", "rigging-v2", float(credits), "provider_credits", {"rigging_id": rigging_id, "generation_id": generation_id})
                 result["usage_recorded"] = True
         except MeshyError as exc:
             raise HTTPException(502, str(exc)) from exc
-        with db() as c:
-            c.execute("UPDATE character_rig_generations SET status=?,generation_json=?,updated_at=? WHERE id=? AND user_id=?", (result.get("status", "unknown"), json.dumps(result), time.time(), rigging_id, user["id"]))
+        if _supabase_platform_data_enabled():
+            _update_plan_artifact(user["id"], _CHARACTER_RECORD_SCOPE, "character_rig_generation",
+                                  rigging_id, result, result.get("status", "unknown"), time.time())
+        else:
+            with db() as c:
+                c.execute("UPDATE character_rig_generations SET status=?,generation_json=?,updated_at=? WHERE id=? AND user_id=?", (result.get("status", "unknown"), json.dumps(result), time.time(), rigging_id, user["id"]))
     return result
 
 @router.post("/characters/reconstruction/riggings/{rigging_id}/compatibility")
 def inspect_character_rig_compatibility(rigging_id: str, user=Depends(current_user)):
     """Inspect a saved rigged GLB and return Hifield semantic bone mappings."""
-    with db() as c:
-        row = c.execute("SELECT generation_json FROM character_rig_generations WHERE id=? AND user_id=?", (rigging_id, user["id"])).fetchone()
+    if _supabase_platform_data_enabled():
+        row = _get_plan_record(user["id"], _CHARACTER_RECORD_SCOPE, "character_rig_generation", rigging_id)
+        result = dict(row["payload"]) if row else None
+    else:
+        with db() as c:
+            row = c.execute("SELECT generation_json FROM character_rig_generations WHERE id=? AND user_id=?", (rigging_id, user["id"])).fetchone()
+        result = json.loads(row["generation_json"]) if row else None
     if not row:
         raise HTTPException(404, "Character rigging task not found.")
-    result = json.loads(row["generation_json"])
     asset_url = result.get("rigged_asset_url")
     if not asset_url or not asset_url.startswith("/media/"):
         raise HTTPException(409, "Wait for the rigged GLB to be saved before compatibility inspection.")
@@ -3470,20 +3486,28 @@ def retarget_character_choreography(rigging_id: str, data: CharacterRetargetRequ
 
 @router.get("/characters/reconstruction/generations/{generation_id}")
 def get_character_3d_generation(generation_id: str, user=Depends(current_user)):
-    with db() as c:
-        row = c.execute(
-            "SELECT * FROM character_reconstruction_generations WHERE id=? AND user_id=?",
-            (generation_id, user["id"]),
-        ).fetchone()
+    if _supabase_platform_data_enabled():
+        row = _get_plan_record(user["id"], _CHARACTER_RECORD_SCOPE, "character_reconstruction_generation", generation_id)
+        result = dict(row["payload"]) if row else None
+        provider_task_id = result.get("provider_task_id") if result else None
+        brief_id = result.get("brief_id") if result else None
+        model = result.get("model") if result else None
+    else:
+        with db() as c:
+            row = c.execute("SELECT * FROM character_reconstruction_generations WHERE id=? AND user_id=?",
+                            (generation_id, user["id"])).fetchone()
+        result = json.loads(row["generation_json"]) if row else None
+        provider_task_id = row["provider_task_id"] if row else None
+        brief_id = row["brief_id"] if row else None
+        model = row["model"] if row else None
     if not row:
         raise HTTPException(404, "Character generation not found.")
-    result = json.loads(row["generation_json"])
     if result.get("status") not in {"succeeded", "failed", "canceled"}:
         try:
-            latest = get_image_to_3d_task(row["provider_task_id"])
+            latest = get_image_to_3d_task(provider_task_id)
             result.update(latest)
             result["generation_id"] = generation_id
-            result["brief_id"] = row["brief_id"]
+            result["brief_id"] = brief_id
             result["character_name"] = result.get("character_name")
             if latest["status"] == "succeeded" and latest.get("model_url") and not result.get("asset_url"):
                 result["asset_url"] = download_generated_glb(latest["model_url"], user["id"], generation_id)
@@ -3491,15 +3515,19 @@ def get_character_3d_generation(generation_id: str, user=Depends(current_user)):
             if latest["status"] == "succeeded" and not result.get("usage_recorded"):
                 credits = latest.get("consumed_credits")
                 if credits is not None and float(credits) > 0:
-                    record_usage_event(user["id"], "character_3d_generation", "meshy", row["model"], float(credits), "provider_credits", {"generation_id": generation_id, "brief_id": row["brief_id"]})
+                    record_usage_event(user["id"], "character_3d_generation", "meshy", model, float(credits), "provider_credits", {"generation_id": generation_id, "brief_id": brief_id})
                 result["usage_recorded"] = True
         except MeshyError as exc:
             raise HTTPException(502, str(exc)) from exc
-        with db() as c:
-            c.execute(
-                "UPDATE character_reconstruction_generations SET status=?,generation_json=?,updated_at=? WHERE id=? AND user_id=?",
-                (result.get("status", "unknown"), json.dumps(result), time.time(), generation_id, user["id"]),
-            )
+        if _supabase_platform_data_enabled():
+            _update_plan_artifact(user["id"], _CHARACTER_RECORD_SCOPE, "character_reconstruction_generation",
+                                  generation_id, result, result.get("status", "unknown"), time.time())
+        else:
+            with db() as c:
+                c.execute(
+                    "UPDATE character_reconstruction_generations SET status=?,generation_json=?,updated_at=? WHERE id=? AND user_id=?",
+                    (result.get("status", "unknown"), json.dumps(result), time.time(), generation_id, user["id"]),
+                )
     return result
 
 
