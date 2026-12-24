@@ -334,13 +334,45 @@ def run_once() -> bool:
     return True
 
 
+_LAST_STORAGE_MAINTENANCE = 0.0
+STORAGE_MAINTENANCE_INTERVAL = max(300, int(os.getenv("HIFIELD_STORAGE_MAINTENANCE_INTERVAL", "900")))
+
+
+def run_storage_maintenance_once() -> dict:
+    """Scan pending uploads and enforce per-account storage retention."""
+    from .platform_services import scan_pending_storage_assets, cleanup_abandoned_storage_assets
+    scan_result = scan_pending_storage_assets(limit=50)
+    with _db() as conn:
+        owners = [row["user_id"] for row in conn.execute(
+            "SELECT DISTINCT user_id FROM storage_assets "
+            "WHERE status IN ('pending_upload','rejected','pending_scan','quarantined')"
+        ).fetchall()]
+    deleted = failed = 0
+    for owner_id in owners:
+        result = cleanup_abandoned_storage_assets({"id": owner_id})
+        deleted += result["deleted_count"]
+        failed += result["failed_count"]
+    return {"scan": scan_result, "deleted_count": deleted, "cleanup_failures": failed}
+
+
 def main():
+    global _LAST_STORAGE_MAINTENANCE
     init_platform()
     signal.signal(signal.SIGINT, _stop)
     signal.signal(signal.SIGTERM, _stop)
     log.info("Hifield worker started; queue=%s max_attempts=%s", DB, MAX_ATTEMPTS)
     while not _STOP:
         try:
+            now = time.time()
+            if now - _LAST_STORAGE_MAINTENANCE >= STORAGE_MAINTENANCE_INTERVAL:
+                try:
+                    result = run_storage_maintenance_once()
+                    log.info("Storage maintenance: %s", result)
+                except Exception:
+                    # Missing scanner configuration must not activate assets;
+                    # report it and retry on the next maintenance interval.
+                    log.exception("Storage maintenance unavailable; assets remain non-public")
+                _LAST_STORAGE_MAINTENANCE = now
             if not run_once():
                 time.sleep(IDLE_SECONDS)
         except Exception:
