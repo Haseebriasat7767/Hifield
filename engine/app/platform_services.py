@@ -225,6 +225,7 @@ def _persist_character_media(user_id: str, media_url: str, asset_name: str,
 def _audio_asset_rows(user_id: str, plan_id: str, kinds: set[str] | None = None) -> list[dict]:
     rows = _list_plan_records(user_id, plan_id, "audio_asset")
     rows += _list_plan_records(user_id, plan_id, "music_asset")
+    rows += _list_plan_records(user_id, plan_id, "sfx_asset")
     result = []
     for row in rows:
         payload = dict(row.get("payload") or {})
@@ -2998,6 +2999,31 @@ def save_plan_music_assets(plan_id: str, data: PlanMusicAssetBatch, user=Depends
             for asset in assets:
                 c.execute("INSERT INTO plan_audio_assets(id,user_id,plan_id,kind,asset_json,created_at) VALUES(?,?,?,?,?,?)",
                           (asset["id"], user["id"], plan_id, "music", json.dumps(asset), time.time()))
+    return {"plan_id": plan_id, "saved": len(assets), "assets": assets}
+
+
+@router.post("/pipeline/plans/{plan_id}/sfx-assets", status_code=201)
+def save_plan_sfx_assets(plan_id: str, data: PlanMusicAssetBatch, user=Depends(current_user)):
+    if not _account_plan_jobs(plan_id, user["id"]):
+        raise HTTPException(404, "Production plan not found for this account.")
+    assets = []
+    for item in data.assets:
+        if not account_media_url_owned(item.url, user["id"]):
+            raise HTTPException(404, "Sound-effect media is not available to this account.")
+        asset = item.model_dump()
+        asset["id"] = asset["id"] or uuid.uuid4().hex
+        asset["volume"] = min(100, asset["volume"])
+        assets.append(asset)
+    if _supabase_platform_data_enabled():
+        _replace_plan_records(user["id"], plan_id, "sfx_asset",
+                              [{**asset, "kind": "sfx"} for asset in assets])
+    else:
+        with db() as c:
+            c.execute("DELETE FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='sfx'",
+                      (user["id"], plan_id))
+            for asset in assets:
+                c.execute("INSERT INTO plan_audio_assets(id,user_id,plan_id,kind,asset_json,created_at) VALUES(?,?,?,?,?,?)",
+                          (asset["id"], user["id"], plan_id, "sfx", json.dumps(asset), time.time()))
     return {"plan_id": plan_id, "saved": len(assets), "assets": assets}
 
 
