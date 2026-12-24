@@ -61,6 +61,8 @@ def init_platform():
         CREATE INDEX IF NOT EXISTS idx_security_audit_actor_time ON security_audit_events(actor_user_id,created_at);
         CREATE TABLE IF NOT EXISTS auth_sessions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,family_id TEXT,created_at REAL NOT NULL,expires_at REAL NOT NULL,revoked_at REAL,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);
         CREATE TABLE IF NOT EXISTS auth_refresh_tokens(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,family_id TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,created_at REAL NOT NULL,expires_at REAL NOT NULL,used_at REAL,revoked_at REAL,replaced_by_id TEXT,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);
+        CREATE INDEX IF NOT EXISTS idx_auth_refresh_user ON auth_refresh_tokens(user_id,expires_at);
+        CREATE INDEX IF NOT EXISTS idx_auth_refresh_family ON auth_refresh_tokens(family_id,revoked_at);
         CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id,expires_at);
         CREATE TABLE IF NOT EXISTS usage(id TEXT PRIMARY KEY,user_id TEXT,project_id TEXT,task TEXT NOT NULL,provider TEXT NOT NULL,model TEXT NOT NULL,units REAL NOT NULL,unit_type TEXT NOT NULL,cost_usd REAL NOT NULL,credits REAL NOT NULL,created_at REAL NOT NULL,metadata TEXT NOT NULL DEFAULT '{}');
         CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,kind TEXT NOT NULL,payload TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,created_at REAL NOT NULL,updated_at REAL NOT NULL,lease_until REAL,result TEXT,error TEXT,lease_token TEXT);
