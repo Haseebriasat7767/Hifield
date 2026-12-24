@@ -3357,41 +3357,61 @@ def get_plan_release_readiness(plan_id: str, user=Depends(current_user)):
     if not jobs:
         raise HTTPException(404, "Production plan not found for this account.")
     production = inspect_plan_jobs(plan_id, jobs)
-    with db() as conn:
-        counts = conn.execute(
-            "SELECT kind,COUNT(*) AS n FROM plan_audio_assets WHERE user_id=? AND plan_id=? GROUP BY kind",
-            (user["id"], plan_id),
-        ).fetchall()
-        reference = conn.execute(
-            "SELECT COUNT(*) AS n FROM plan_identity_refs WHERE user_id=? AND plan_id=?",
-            (user["id"], plan_id),
-        ).fetchone()
+    if _supabase_platform_data_enabled():
+        from . import supabase_platform_store as store
+        identity_refs = store.list_plan_artifacts(user["id"], plan_id, "identity_reference")
         latest = {}
-        for key, table in (
-            ("continuity", "plan_continuity_reviews"),
-            ("technical_quality", "plan_quality_reviews"),
-            ("director", "plan_director_reviews"),
-            ("semantic_film", "plan_semantic_reviews"),
-            ("story_intelligence", "plan_story_intelligence"),
-            ("script_verification", "plan_script_verifications"),
-        ):
-            mandatory = key in {"continuity", "technical_quality", "director"}
-            row = conn.execute(
-                f"SELECT report_json,status FROM {table} WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1"
-                if mandatory else
-                f"SELECT report_json,NULL AS status FROM {table} WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+        type_map = {
+            "continuity":"continuity_review", "technical_quality":"quality_review",
+            "director":"director_review", "semantic_film":"semantic_review",
+            "story_intelligence":"story_intelligence", "script_verification":"script_verification",
+        }
+        for key, artifact_type in type_map.items():
+            item = _latest_plan_artifact(user["id"], plan_id, artifact_type)
+            latest[key] = ({"report_json":json.dumps(item["payload"]), "status":item["status"]}
+                           if item else None)
+        asset_counts = {}
+        sync = None
+        production["dialogue_assets"] = 0
+        production["music_assets"] = 0
+        production["sfx_assets"] = 0
+        production["identity_references"] = len(identity_refs)
+    else:
+        with db() as conn:
+            counts = conn.execute(
+                "SELECT kind,COUNT(*) AS n FROM plan_audio_assets WHERE user_id=? AND plan_id=? GROUP BY kind",
+                (user["id"], plan_id),
+            ).fetchall()
+            reference = conn.execute(
+                "SELECT COUNT(*) AS n FROM plan_identity_refs WHERE user_id=? AND plan_id=?",
                 (user["id"], plan_id),
             ).fetchone()
-            latest[key] = dict(row) if row else None
-        sync = conn.execute(
-            "SELECT status,source_manifest FROM plan_audio_visual_sync WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
-            (user["id"], plan_id),
-        ).fetchone()
-    asset_counts = {row["kind"]: int(row["n"]) for row in counts}
-    production["dialogue_assets"] = asset_counts.get("dialogue", 0)
-    production["music_assets"] = asset_counts.get("music", 0)
-    production["sfx_assets"] = asset_counts.get("sfx", 0)
-    production["identity_references"] = int(reference["n"] if reference else 0)
+            latest = {}
+            for key, table in (
+                ("continuity", "plan_continuity_reviews"),
+                ("technical_quality", "plan_quality_reviews"),
+                ("director", "plan_director_reviews"),
+                ("semantic_film", "plan_semantic_reviews"),
+                ("story_intelligence", "plan_story_intelligence"),
+                ("script_verification", "plan_script_verifications"),
+            ):
+                mandatory = key in {"continuity", "technical_quality", "director"}
+                row = conn.execute(
+                    f"SELECT report_json,status FROM {table} WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1"
+                    if mandatory else
+                    f"SELECT report_json,NULL AS status FROM {table} WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                    (user["id"], plan_id),
+                ).fetchone()
+                latest[key] = dict(row) if row else None
+            sync = conn.execute(
+                "SELECT status,source_manifest FROM plan_audio_visual_sync WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                (user["id"], plan_id),
+            ).fetchone()
+        asset_counts = {row["kind"]: int(row["n"]) for row in counts}
+        production["dialogue_assets"] = asset_counts.get("dialogue", 0)
+        production["music_assets"] = asset_counts.get("music", 0)
+        production["sfx_assets"] = asset_counts.get("sfx", 0)
+        production["identity_references"] = int(reference["n"] if reference else 0)
     manifest = _quality_source_manifest(jobs) if production.get("ready") else None
     reviews = {}
     for key in ("continuity", "technical_quality", "director"):
