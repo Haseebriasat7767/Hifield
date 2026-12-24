@@ -101,10 +101,17 @@ def get_worker_job(job_id: str):
     return result
 
 
+def _resolve_output_reference(result: dict, user_id: str | None) -> dict:
+    if result.get("output_url", "").startswith("supabase-object://"):
+        from .media_storage import resolve_private_media_reference
+        result["output_url"] = resolve_private_media_reference(result["output_url"], user_id)
+    return result
+
+
 def get_job(job_id: str, user_id: str | None = None):
     if _use_supabase():
         from .supabase_render_queue import get_job as get_cloud
-        return get_cloud(job_id, user_id)
+        return _resolve_output_reference(get_cloud(job_id, user_id), user_id)
     with _connection() as db:
         if user_id is None:
             row = db.execute("SELECT * FROM render_jobs WHERE job_id=?", (job_id,)).fetchone()
@@ -115,7 +122,7 @@ def get_job(job_id: str, user_id: str | None = None):
     result = dict(row)
     result.pop("payload", None)
     result.pop("attempts", None)
-    return result
+    return _resolve_output_reference(result, user_id)
 
 
 def update_job(job: dict):
