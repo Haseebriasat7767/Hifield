@@ -22,6 +22,10 @@ class Query:
         self.operation = "delete"
         return self
 
+    def update(self, payload):
+        self.operation, self.payload = "update", payload
+        return self
+
     def eq(self, key, value):
         self.filters.append((key, value))
         return self
@@ -43,6 +47,12 @@ class Query:
         elif self.operation == "delete":
             result = [dict(row) for row in rows if all(row.get(k) == v for k, v in self.filters)]
             self.client.tables[self.table] = [row for row in rows if not all(row.get(k) == v for k, v in self.filters)]
+        elif self.operation == "update":
+            result = []
+            for row in rows:
+                if all(row.get(k) == v for k, v in self.filters):
+                    row.update(self.payload)
+                    result.append(dict(row))
         else:
             result = [dict(row) for row in rows if all(row.get(k) == v for k, v in self.filters)]
         for key, desc in reversed(self.ordering):
@@ -128,6 +138,20 @@ class SupabasePlatformStoreTests(unittest.TestCase):
         store.delete_plan_artifacts("user-a","plan-1","identity_reference",client=self.client)
         self.assertEqual(store.list_plan_artifacts("user-a","plan-1","identity_reference",client=self.client), [])
         self.assertEqual(len(self.client.tables["hifield_plan_artifacts"]), 1)
+
+    def test_plan_artifact_lifecycle_is_owner_scoped(self):
+        store.save_plan_artifact("user-a","plan-1","quality_review","review-1",
+                                 {"review_id":"review-1","score":90},"awaiting_human_approval",10,
+                                 client=self.client)
+        self.assertIsNone(store.latest_plan_artifact("user-b","plan-1","quality_review",client=self.client))
+        latest=store.latest_plan_artifact("user-a","plan-1","quality_review",client=self.client)
+        self.assertEqual(latest["payload"]["score"],90)
+        self.assertTrue(store.update_plan_artifact("user-a","plan-1","quality_review","review-1",
+                                                   {"review_id":"review-1","score":90,"approved":True},
+                                                   "approved",11,client=self.client))
+        self.assertEqual(store.latest_plan_artifact("user-a","plan-1","quality_review",client=self.client)["status"],"approved")
+        self.assertFalse(store.update_plan_artifact("user-b","plan-1","quality_review","review-1",
+                                                    {}, "approved",12,client=self.client))
 
 
 if __name__ == "__main__":
