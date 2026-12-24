@@ -130,7 +130,7 @@ async def enforce_security_boundaries(request: Request, call_next):
         # The per-process limiter is a safety net, not a substitute for a
         # shared Redis/API-gateway limiter in a multi-worker deployment.
         identity = (user["id"] if user else request.client.host if request.client else "unknown")
-        if path == "/api/v1/platform/auth/login":
+        if path in {"/api/v1/platform/auth/login", "/api/v1/platform/auth/refresh"}:
             limit = 10
             bucket_scope = path
         elif path == "/api/v1/platform/auth/register":
