@@ -146,6 +146,30 @@ def delete_plan_artifacts(user_id: str, plan_id: str, artifact_type: str, *, cli
     _client(client).table("hifield_plan_artifacts").delete().eq(
         "user_id", user_id).eq("plan_id", plan_id).eq("artifact_type", artifact_type).execute()
 
+def list_plan_artifact_rows(user_id: str, plan_id: str, artifact_type: str, *, client=None):
+    """Return owner-scoped artifact envelopes for workflows with versioned records."""
+    return _rows(_client(client).table("hifield_plan_artifacts")
+                 .select("id,payload,status,created_at,updated_at")
+                 .eq("user_id", user_id).eq("plan_id", plan_id)
+                 .eq("artifact_type", artifact_type).order("created_at").execute())
+
+
+def get_plan_artifact(user_id: str, plan_id: str, artifact_type: str,
+                      artifact_id: str, *, client=None):
+    return _one(_client(client).table("hifield_plan_artifacts")
+                .select("id,payload,status,created_at,updated_at")
+                .eq("user_id", user_id).eq("plan_id", plan_id)
+                .eq("artifact_type", artifact_type).eq("id", artifact_id)
+                .limit(1).execute())
+
+
+def delete_plan_artifact(user_id: str, plan_id: str, artifact_type: str,
+                         artifact_id: str, *, client=None):
+    response = _client(client).table("hifield_plan_artifacts").delete().eq(
+        "user_id", user_id).eq("plan_id", plan_id).eq(
+        "artifact_type", artifact_type).eq("id", artifact_id).select("id").execute()
+    return bool(_rows(response))
+
 def save_plan_artifact(user_id: str, plan_id: str, artifact_type: str, artifact_id: str,
                        payload: dict, status: str, now: float, *, client=None):
     row = _one(_client(client).table("hifield_plan_artifacts").insert({
