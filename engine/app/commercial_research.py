@@ -167,7 +167,7 @@ def settle_reservation(reservation_id: str, user=Depends(current_user)):
         if not row:
             raise HTTPException(404, "Reservation not found.")
         if row["status"] == "reserved":
-            c.execute("UPDATE credit_reservations SET status='captured',updated_at=? WHERE id=?", (now,reservation_id))
+            c.execute("UPDATE credit_reservations SET status='captured',updated_at=? WHERE id=? AND user_id=?", (now,reservation_id,user["id"]))
             c.execute("INSERT OR IGNORE INTO credit_ledger VALUES(?,?,?,?,?,?,?,?)",
                       (uuid.uuid4().hex,user["id"],0,"capture",reservation_id,
                        "capture:"+reservation_id,"Reserved credits captured after work completion",now))
@@ -186,8 +186,8 @@ def release_reservation(reservation_id: str, user=Depends(current_user)):
             _wallet(c,user["id"])
             c.execute("UPDATE credit_wallets SET balance=balance+?,updated_at=? WHERE user_id=?",
                       (row["amount"],now,user["id"]))
-            c.execute("UPDATE credit_reservations SET status='released',updated_at=? WHERE id=?",
-                      (now,reservation_id))
+            c.execute("UPDATE credit_reservations SET status='released',updated_at=? WHERE id=? AND user_id=?",
+                      (now,reservation_id,user["id"]))
             c.execute("INSERT OR IGNORE INTO credit_ledger VALUES(?,?,?,?,?,?,?,?)",
                       (uuid.uuid4().hex,user["id"],row["amount"],"release",reservation_id,
                        "release:"+reservation_id,"Unused reservation returned to wallet",now))
