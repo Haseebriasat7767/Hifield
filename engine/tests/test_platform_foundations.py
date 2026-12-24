@@ -1,10 +1,11 @@
 import unittest
 import sqlite3
 import tempfile
+import types
 from pathlib import Path
 from unittest.mock import patch
 from app import platform_services, main as main_app
-from app.platform_services import _hash_password, _verify_password, choose_route, estimate_cost, storage_upload_intent
+from app.platform_services import _hash_password, _verify_password, choose_route, estimate_cost, storage_upload_intent, StorageUploadComplete, complete_storage_upload, list_storage_assets
 from fastapi import HTTPException
 from app.provider_gateway import candidates, retryable_status
 class PlatformFoundationTests(unittest.TestCase):
@@ -93,6 +94,44 @@ class PlatformFoundationTests(unittest.TestCase):
                 self.assertIn("session.created", actions)
                 self.assertIn("session.revoked", actions)
                 self.assertIn("sessions.revoked_all", actions)
+
+    def test_upload_asset_registry_is_account_scoped_and_waits_for_scan(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "platform.sqlite3"
+            fake_client = types.SimpleNamespace(
+                generate_presigned_url=lambda *args, **kwargs: "https://storage.example/upload",
+                head_object=lambda **kwargs: {
+                    "ContentLength": 2048,
+                    "ContentType": "image/png",
+                    "ServerSideEncryption": "AES256",
+                },
+            )
+            fake_boto3 = types.SimpleNamespace(client=lambda *args, **kwargs: fake_client)
+            with patch.object(platform_services, "DB", database), patch.dict(
+                "os.environ", {"HIFIELD_S3_BUCKET": "private-bucket", "AWS_REGION": "us-east-1"}
+            ), patch.dict("sys.modules", {"boto3": fake_boto3}):
+                platform_services.init_platform()
+                with platform_services.db() as conn:
+                    conn.executemany(
+                        "INSERT INTO users(id,email,password_hash,created_at,role) VALUES(?,?,?,?,?)",
+                        [
+                            ("tenant-a", "a@example.test", "unused", 1, "user"),
+                            ("tenant-b", "b@example.test", "unused", 1, "user"),
+                        ],
+                    )
+                user_a = {"id": "tenant-a"}
+                user_b = {"id": "tenant-b"}
+                intent = storage_upload_intent(
+                    {"filename": "frame.png", "content_type": "image/png", "size_bytes": 2048},
+                    user_a,
+                )
+                self.assertEqual(list_storage_assets(user_b)["assets"], [])
+                completed = complete_storage_upload(
+                    StorageUploadComplete(asset_id=intent["asset_id"]), user_a
+                )
+                self.assertEqual(completed["status"], "pending_scan")
+                self.assertFalse(completed["available"])
+                self.assertEqual(list_storage_assets(user_a)["assets"][0]["status"], "pending_scan")
 
     def test_upload_intent_rejects_unsafe_names_types_and_sizes(self):
         import os
