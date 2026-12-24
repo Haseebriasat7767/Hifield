@@ -1879,11 +1879,14 @@ def submit_plan_repair_task(plan_id: str, task_id: str, user=Depends(current_use
     if not task.get("canonical_references"):
         raise HTTPException(409, "Save at least one canonical identity reference before submitting repair generation.")
     job_id, now = uuid.uuid4().hex, time.time()
-    with db() as c:
-        c.execute("INSERT INTO jobs(id,user_id,kind,payload,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
-                  (job_id, user["id"], "orchestrator_repair",
-                   json.dumps({"plan_id": plan_id, "repair_task_id": task_id, "repair_task": task}),
-                   "queued", now, now))
+    job_payload = {"plan_id": plan_id, "repair_task_id": task_id, "repair_task": task}
+    if cloud:
+        from . import supabase_platform_store as store
+        store.enqueue_job(job_id, user["id"], "orchestrator_repair", job_payload, now)
+    else:
+        with db() as c:
+            c.execute("INSERT INTO jobs(id,user_id,kind,payload,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                      (job_id, user["id"], "orchestrator_repair", json.dumps(job_payload), "queued", now, now))
     task.update({"status": "queued", "generation_submitted": True, "queue_job_id": job_id})
     if cloud:
         if not _update_plan_artifact(user["id"], plan_id, "repair_task", task_id, task, "queued", now):
@@ -1968,12 +1971,20 @@ def approve_plan_repair_task(plan_id: str, task_id: str, data: RepairApproval, u
     has_flags = bool(evaluation.get("flagged_identity_checks") or evaluation.get("flagged_neighbor_boundaries"))
     if (evaluation.get("status") != "screened" or has_flags) and not data.acknowledge_flags:
         raise HTTPException(409, "Review flagged or uncertain checks and explicitly acknowledge them before approval.")
-    with db() as c:
-        source = c.execute("SELECT result,status FROM jobs WHERE id=? AND user_id=? AND kind='orchestrator_shot'",
-                           (task["source_job_id"], user["id"])).fetchone()
-    if not source or source["status"] != "succeeded":
+    if cloud:
+        from . import supabase_platform_store as store
+        source = next((item for item in store.list_jobs(user["id"], "orchestrator_shot")
+                       if item.get("id") == task["source_job_id"]), None)
+        result = (source or {}).get("result") or {}
+        source_status = (source or {}).get("status")
+    else:
+        with db() as c:
+            source = c.execute("SELECT result,status FROM jobs WHERE id=? AND user_id=? AND kind='orchestrator_shot'",
+                               (task["source_job_id"], user["id"])).fetchone()
+        result = json.loads(source["result"] or "{}") if source else {}
+        source_status = source["status"] if source else None
+    if not source or source_status != "succeeded":
         raise HTTPException(409, "The original shot job is no longer available.")
-    result = json.loads(source["result"] or "{}")
     if result.get("video_url") != task.get("source_video_url"):
         raise HTTPException(409, "The source shot changed after this repair was prepared. Prepare a new repair task.")
     replacement = task.get("replacement_video_url")
@@ -1982,10 +1993,13 @@ def approve_plan_repair_task(plan_id: str, task_id: str, data: RepairApproval, u
     task.update({"original_video_url": result["video_url"], "replacement_approved": True,
                  "status": "approved_replacement", "approval_note": data.note, "approved_at": time.time()})
     result.update({"video_url": replacement, "original_video_url": task["source_video_url"], "repair_task_id": task_id})
-    with db() as c:
-        c.execute("UPDATE jobs SET result=?,updated_at=? WHERE id=? AND user_id=?",
-                  (json.dumps(result), time.time(), task["source_job_id"], user["id"]))
-        if not cloud:
+    if cloud:
+        if not store.update_job_result(task["source_job_id"], user["id"], result, time.time()):
+            raise HTTPException(409, "The original shot job changed during repair approval; reload and retry.")
+    else:
+        with db() as c:
+            c.execute("UPDATE jobs SET result=?,updated_at=? WHERE id=? AND user_id=?",
+                      (json.dumps(result), time.time(), task["source_job_id"], user["id"]))
             c.execute("UPDATE plan_repair_tasks SET task_json=?,status=? WHERE id=? AND user_id=?",
                       (json.dumps(task)[:100000], task["status"], task_id, user["id"]))
             c.execute("UPDATE plan_quality_reviews SET status='superseded_by_repair',updated_at=? WHERE user_id=? AND plan_id=?",
