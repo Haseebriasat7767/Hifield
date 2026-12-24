@@ -3121,6 +3121,33 @@ def verify_visual_lip_sync(plan_id: str, shot_id: str, data: VisualLipSyncReques
     return report
 
 
+@router.get("/pipeline/plans/{plan_id}/shots/{shot_id}/visual-lip-sync")
+def get_visual_lip_sync_report(plan_id: str, shot_id: str, dialogue_asset_id: str,
+                               user=Depends(current_user)):
+    if not _account_plan_jobs(plan_id, user["id"]):
+        raise HTTPException(404, "Production plan not found for this account.")
+    if _supabase_platform_data_enabled():
+        rows = _list_plan_records(user["id"], plan_id, "visual_lip_sync_report")
+        row = next((item for item in reversed(rows)
+                    if item["payload"].get("shot_id") == shot_id and
+                    item["payload"].get("dialogue_asset_id") == dialogue_asset_id), None)
+        report = dict(row["payload"]) if row else None
+    else:
+        with db() as conn:
+            row = conn.execute("SELECT report_json FROM plan_visual_lip_sync_reports WHERE user_id=? AND plan_id=? AND shot_id=? AND dialogue_asset_id=? ORDER BY created_at DESC LIMIT 1",
+                               (user["id"], plan_id, shot_id, dialogue_asset_id)).fetchone()
+        report = json.loads(row["report_json"]) if row else None
+    if not row:
+        raise HTTPException(404, "No visual lip-sync report exists for this shot and dialogue.")
+    try:
+        _, _, _, _, current_manifest = _current_lip_sync_sources(
+            plan_id, shot_id, dialogue_asset_id, user["id"])
+        report["stale"] = current_manifest != report.get("source_manifest")
+    except HTTPException:
+        report["stale"] = True
+    return report
+
+
 def _current_lip_sync_sources(plan_id: str, shot_id: str, dialogue_asset_id: str, user_id: str):
     jobs = _account_plan_jobs(plan_id, user_id)
     shot_job = next((row for row in jobs if (row.get("payload") or {}).get("plan_id") == plan_id
