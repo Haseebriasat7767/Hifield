@@ -3,7 +3,7 @@ import sqlite3
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
-from app import platform_services
+from app import platform_services, main as main_app
 from app.platform_services import _hash_password, _verify_password, choose_route, estimate_cost, storage_upload_intent
 from fastapi import HTTPException
 from app.provider_gateway import candidates, retryable_status
@@ -123,9 +123,9 @@ class PlatformFoundationTests(unittest.TestCase):
         async def run_case(result):
             fake = FakeRedis(result)
             with patch.dict("os.environ", {"HIFIELD_REDIS_URL": "redis://test"}), patch.object(
-                platform_services, "_RATE_REDIS", fake
-            ), patch.object(platform_services, "_RATE_REDIS_ERROR", None):
-                exceeded = await platform_services._distributed_rate_limit_exceeded(
+                main_app, "_RATE_REDIS", fake
+            ), patch.object(main_app, "_RATE_REDIS_ERROR", None):
+                exceeded = await main_app._distributed_rate_limit_exceeded(
                     "tenant-a", "auth/login", 10
                 )
             self.assertEqual(len(fake.calls), 1)
