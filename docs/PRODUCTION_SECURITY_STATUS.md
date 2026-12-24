@@ -9,6 +9,8 @@ Last reviewed: 2026-12-24
 - Project records created through the project API are assigned to the authenticated account. Legacy rows with a null owner are not silently reassigned.
 - Render status, retry and output access are scoped to the render-job owner.
 - Static media access now fails closed: render files require a matching render-job owner; project-generated JSON artifacts require a matching project owner; unindexed root-level media and unknown media namespaces return 404.
+- Worker claim/complete/fail endpoints require the dedicated worker secret, use constant-time comparison, and now bind completion/failure to an unexpired per-claim lease token. Expired leases are reclaimed only for API-worker job kinds.
+- Billing webhook ingress verifies an HMAC signature and persistently deduplicates provider event IDs/payload hashes; provider settlement processing is intentionally not enabled.
 - Per-process request throttling and baseline browser security headers are enabled.
 
 ## Not production-complete — launch blockers
