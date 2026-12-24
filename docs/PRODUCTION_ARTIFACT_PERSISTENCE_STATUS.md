@@ -36,7 +36,7 @@ The generic API worker queue explicitly excludes orchestrator shot and repair jo
 
 This phase migrates workflow records and queue state; it does not silently migrate pre-existing SQLite databases or activate production services.
 
-- Generated character GLB outputs are retained locally for current compatibility tooling and copied to the private Supabase bucket when cloud mode is enabled. The response records the private object reference and upload status.
+- Generated character GLB outputs are retained locally for current compatibility tooling. In cloud mode, the backend attempts a private Supabase Storage copy and records the object reference plus upload status; a missing bucket/credential or failed upload remains visible as a non-stored status.
 - Some provider-generated shot/repair outputs and the worker's local provider adapter state still depend on the worker's media filesystem. A persistent, shared media path and end-to-end object-reference handoff for all generated video outputs must be verified before multi-instance production.
 - User-uploaded media remains fail-closed until the HTTPS malware scanner is configured and returns the required clean verdict, format validation and SHA-256 evidence.
 - Existing SQLite users, plans, audio assets, cuts, repair tasks, character records and job rows are not automatically copied into Supabase. Export, reconciliation, backfill and rollback must be completed before switching an environment that contains production data.
