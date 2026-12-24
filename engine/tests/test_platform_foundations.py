@@ -218,6 +218,28 @@ class PlatformFoundationTests(unittest.TestCase):
                 self.assertFalse(completed["available"])
                 self.assertEqual(list_storage_assets(user_a)["assets"][0]["status"], "pending_scan")
 
+    def test_upload_signature_validation_rejects_mime_spoofing(self):
+        cases = [
+            ("image/png", b"\\x89PNG\\r\\n\\x1a\\nrest", True),
+            ("image/png", b"<html>not an image", False),
+            ("image/jpeg", b"\\xff\\xd8\\xffrest", True),
+            ("image/webp", b"RIFF1234WEBPrest", True),
+            ("video/mp4", b"0000ftypisom", True),
+            ("video/webm", b"\\x1a\\x45\\xdf\\xa3rest", True),
+            ("model/gltf-binary", b"glTFrest", True),
+            ("audio/ogg", b"OggSrest", True),
+            ("application/json", b' {"ok":true}', True),
+            ("application/json", b"<script>", False),
+            ("application/octet-stream", b"arbitrary bytes", False),
+            ("image/png", b"", False),
+        ]
+        for content_type, prefix, expected in cases:
+            with self.subTest(content_type=content_type, prefix=prefix):
+                self.assertEqual(
+                    platform_services.upload_signature_matches(content_type, prefix),
+                    expected,
+                )
+
     def test_upload_intent_rejects_unsafe_names_types_and_sizes(self):
         import os
         cases = [
