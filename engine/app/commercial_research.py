@@ -235,6 +235,7 @@ def security_posture(user=Depends(current_user)):
             "signed_access_tokens": "HMAC; 24-hour expiry; no refresh, revocation or device sessions",
             "api_authentication": "middleware protects /api/v1 except documented public and internal callback routes",
             "project_tenant_isolation": "project routes are owner-checked; legacy unowned projects fail closed",
+            "tenant_isolation_all_legacy_routes": "partial; project and selected generation resources are owner-checked, but every legacy route and asset still requires endpoint-by-endpoint verification",
             "render_tenant_isolation": "render status, retry and output are owner-scoped",
             "static_media_authorization": "render and allowlisted project artifact paths are owner-checked; all other media paths fail closed",
             "generation_asset_ownership": "incomplete; image/video provider jobs and root-level media need durable owner-linked asset records",
