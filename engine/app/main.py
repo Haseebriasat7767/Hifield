@@ -132,6 +132,12 @@ async def enforce_security_boundaries(request: Request, call_next):
                         pass
             elif len(parts) >= 4 and parts[1] in allowed_project_media:
                 authorized = project_owned_by(parts[2], user["id"])
+            elif len(parts) >= 5 and parts[1] == "characters":
+                safe_user = "".join(ch for ch in str(user["id"]) if ch.isalnum() or ch in "-_")[:80] or "user"
+                authorized = parts[2] == safe_user and all(
+                    part and part not in {".", ".."} and all(ch.isalnum() or ch in "-_." for ch in part)
+                    for part in parts[2:]
+                )
             if not authorized:
                 from starlette.responses import JSONResponse
                 return JSONResponse(status_code=404, content={"detail": "Media not found."})
