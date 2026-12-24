@@ -203,6 +203,43 @@ def _replace_plan_records(user_id: str, plan_id: str, artifact_type: str,
 
 _CHARACTER_RECORD_SCOPE = "__character_reconstruction__"
 
+def _audio_asset_rows(user_id: str, plan_id: str, kinds: set[str] | None = None) -> list[dict]:
+    rows = _list_plan_records(user_id, plan_id, "audio_asset")
+    result = []
+    for row in rows:
+        payload = dict(row.get("payload") or {})
+        kind = payload.get("kind")
+        if kinds is None or kind in kinds:
+            result.append({"id": row["id"], "kind": kind, "asset_json": json.dumps(payload),
+                           "created_at": row.get("created_at", 0), "payload": payload})
+    return result
+
+
+def _get_audio_asset(user_id: str, plan_id: str, asset_id: str, kinds: set[str] | None = None):
+    for row in _audio_asset_rows(user_id, plan_id, kinds):
+        if row["id"] == asset_id:
+            return row
+    return None
+
+
+def _acting_rows(user_id: str, plan_id: str) -> list[dict]:
+    return [{"id": row["id"], "acting_json": json.dumps(row.get("payload") or {}),
+             "created_at": row.get("created_at", 0), "payload": row.get("payload") or {}}
+            for row in _list_plan_records(user_id, plan_id, "dialogue_acting")]
+
+
+def _animation_row(user_id: str, plan_id: str, animation_id: str):
+    row = _get_plan_record(user_id, plan_id, "dialogue_animation", animation_id)
+    if not row:
+        return None
+    return {"id": row["id"], "animation_json": json.dumps(row.get("payload") or {}),
+            "payload": row.get("payload") or {}}
+
+
+def _latest_record_row(user_id: str, plan_id: str, artifact_type: str):
+    rows = _list_plan_records(user_id, plan_id, artifact_type)
+    return rows[-1] if rows else None
+
 
 def _issue_refresh_token(user_id: str, family_id: str | None = None) -> tuple[str, str]:
     family_id = family_id or uuid.uuid4().hex
