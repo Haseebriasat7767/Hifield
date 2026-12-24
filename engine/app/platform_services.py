@@ -1037,6 +1037,59 @@ def list_storage_assets(user=Depends(current_user)):
         ).fetchall()
     return {"assets":[dict(row) for row in rows]}
 
+def cleanup_abandoned_storage_assets(user: dict, now: float | None = None) -> dict:
+    """Delete only this account's expired, never-activated uploads from private object storage."""
+    current = float(time.time() if now is None else now)
+    policies = {
+        "pending_upload": 24 * 60 * 60,
+        "rejected": 7 * 24 * 60 * 60,
+    }
+    bucket = os.getenv("HIFIELD_S3_BUCKET", "").strip()
+    if not bucket:
+        raise HTTPException(503, "Cloud storage is not configured.")
+    try:
+        import boto3
+        client = boto3.client("s3", region_name=os.getenv("AWS_REGION"))
+    except ImportError as exc:
+        raise HTTPException(503, "Install boto3 to enable cloud storage cleanup.") from exc
+    deleted = []
+    failed = 0
+    for status, age_seconds in policies.items():
+        cutoff = current - age_seconds
+        with db() as conn:
+            rows = conn.execute(
+                "SELECT id,object_key,created_at FROM storage_assets "
+                "WHERE user_id=? AND status=? AND created_at<=? ORDER BY created_at LIMIT 500",
+                (user["id"], status, cutoff),
+            ).fetchall()
+        for row in rows:
+            try:
+                client.delete_object(Bucket=bucket, Key=row["object_key"])
+                with db() as conn:
+                    cursor = conn.execute(
+                        "DELETE FROM storage_assets WHERE id=? AND user_id=? AND status=? AND created_at=?",
+                        (row["id"], user["id"], status, row["created_at"]),
+                    )
+                if cursor.rowcount:
+                    deleted.append(row["id"])
+                    _audit_event(user["id"], "storage.abandoned_asset_deleted", "asset", row["id"],
+                                 {"previous_status": status})
+            except Exception:
+                failed += 1
+    return {
+        "deleted_count": len(deleted),
+        "failed_count": failed,
+        "deleted_asset_ids": deleted,
+        "retention_seconds": policies,
+        "protected_states": ["pending_scan", "available", "quarantined"],
+        "note": "Only expired pending uploads and rejected objects owned by the caller are eligible. Scanning and active assets are never removed by this routine.",
+    }
+
+
+@router.post("/storage/cleanup")
+def cleanup_storage_assets(user=Depends(current_user)):
+    return cleanup_abandoned_storage_assets(user)
+
 
 @router.get("/research/model-development")
 def model_development_roadmap(user=Depends(current_user)):
