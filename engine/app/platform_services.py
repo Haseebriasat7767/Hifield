@@ -196,6 +196,8 @@ class Register(BaseModel):
 class Login(BaseModel):
     email:str=Field(min_length=5,max_length=254)
     password:str=Field(min_length=1,max_length=256)
+class RefreshRequest(BaseModel):
+    refresh_token: str = Field(min_length=32, max_length=256)
 class StorageUploadComplete(BaseModel):
     asset_id: str = Field(min_length=1, max_length=64)
 
@@ -515,13 +517,70 @@ def register(data:Register):
     try:
         with db() as c:c.execute("INSERT INTO users VALUES(?,?,?,?,?)",(uid,email,hashed,time.time(),"user"))
     except sqlite3.IntegrityError:raise HTTPException(409,"An account with this email already exists.")
-    return {"user":{"id":uid,"email":email,"role":"user"},"access_token":_token(uid),"token_type":"bearer","expires_in":86400}
+    refresh_token,family_id=_issue_refresh_token(uid)
+    access_token=_token(uid,"user",family_id)
+    return {"user":{"id":uid,"email":email,"role":"user"},"access_token":access_token,"refresh_token":refresh_token,"token_type":"bearer","expires_in":86400,"refresh_expires_in":30*86400}
 
 @router.post("/auth/login")
 def login(data:Login):
     with db() as c:row=c.execute("SELECT * FROM users WHERE email=?",(data.email.strip().lower(),)).fetchone()
     if not row or not _verify_password(data.password,row["password_hash"]):raise HTTPException(401,"Email or password is incorrect.")
-    return {"user":{"id":row["id"],"email":row["email"],"role":row["role"]},"access_token":_token(row["id"],row["role"]),"token_type":"bearer","expires_in":86400}
+    refresh_token,family_id=_issue_refresh_token(row["id"])
+    access_token=_token(row["id"],row["role"],family_id)
+    return {"user":{"id":row["id"],"email":row["email"],"role":row["role"]},"access_token":access_token,"refresh_token":refresh_token,"token_type":"bearer","expires_in":86400,"refresh_expires_in":30*86400}
+
+@router.post("/auth/refresh")
+def refresh_access_token(data:RefreshRequest):
+    token_hash=hashlib.sha256(data.refresh_token.encode()).hexdigest()
+    now=int(time.time())
+    invalid=False
+    rotated_token=None
+    family_id=None
+    user_id=None
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        row=c.execute(
+            "SELECT id,user_id,family_id,expires_at,used_at,revoked_at FROM auth_refresh_tokens WHERE token_hash=?",
+            (token_hash,),
+        ).fetchone()
+        if not row:
+            invalid=True
+        elif row["revoked_at"] is not None or row["used_at"] is not None or row["expires_at"] < now:
+            invalid=True
+            if row["used_at"] is not None:
+                c.execute("UPDATE auth_refresh_tokens SET revoked_at=? WHERE family_id=? AND revoked_at IS NULL",
+                          (now,row["family_id"]))
+                c.execute("UPDATE auth_sessions SET revoked_at=? WHERE family_id=? AND revoked_at IS NULL",
+                          (now,row["family_id"]))
+                c.execute(
+                    "INSERT INTO security_audit_events(id,actor_user_id,action,resource_type,resource_id,created_at,metadata_json) VALUES(?,?,?,?,?,?,?)",
+                    (uuid.uuid4().hex,row["user_id"],"refresh_token.replay_detected","auth_refresh_family",row["family_id"],now,"{}"),
+                )
+        else:
+            user_id=row["user_id"]
+            family_id=row["family_id"]
+            rotated_token=secrets.token_urlsafe(48)
+            new_id=uuid.uuid4().hex
+            c.execute("UPDATE auth_refresh_tokens SET used_at=?,replaced_by_id=? WHERE id=? AND used_at IS NULL AND revoked_at IS NULL",
+                      (now,new_id,row["id"]))
+            c.execute(
+                "INSERT INTO auth_refresh_tokens(id,user_id,family_id,token_hash,created_at,expires_at,used_at,revoked_at,replaced_by_id) VALUES(?,?,?,?,?,?,NULL,NULL,NULL)",
+                (new_id,user_id,family_id,hashlib.sha256(rotated_token.encode()).hexdigest(),now,now+30*86400),
+            )
+            c.execute(
+                "INSERT INTO security_audit_events(id,actor_user_id,action,resource_type,resource_id,created_at,metadata_json) VALUES(?,?,?,?,?,?,?)",
+                (uuid.uuid4().hex,user_id,"refresh_token.rotated","auth_refresh_family",family_id,now,"{}"),
+            )
+    if invalid or not user_id or not family_id or not rotated_token:
+        raise HTTPException(401,"Refresh token is invalid, expired, revoked or already used.")
+    with db() as c:
+        user=c.execute("SELECT role FROM users WHERE id=?",(user_id,)).fetchone()
+    if not user:
+        raise HTTPException(401,"Account no longer exists.")
+    access_token=_token(user_id,user["role"],family_id)
+    return {"access_token":access_token,"refresh_token":rotated_token,"token_type":"bearer",
+            "expires_in":86400,"refresh_expires_in":30*86400}
+
 
 @router.get("/auth/me")
 def me(user=Depends(current_user)):
