@@ -158,6 +158,23 @@ def _supabase_platform_data_enabled() -> bool:
 
 
 
+def _save_plan_artifact(user_id: str, plan_id: str, artifact_type: str, artifact_id: str,
+                       payload: dict, status: str, now: float) -> None:
+    from . import supabase_platform_store as store
+    store.save_plan_artifact(user_id, plan_id, artifact_type, artifact_id, payload, status, now)
+
+
+def _latest_plan_artifact(user_id: str, plan_id: str, artifact_type: str):
+    from . import supabase_platform_store as store
+    return store.latest_plan_artifact(user_id, plan_id, artifact_type)
+
+
+def _update_plan_artifact(user_id: str, plan_id: str, artifact_type: str, artifact_id: str,
+                          payload: dict, status: str, now: float) -> bool:
+    from . import supabase_platform_store as store
+    return store.update_plan_artifact(user_id, plan_id, artifact_type, artifact_id, payload, status, now)
+
+
 def _issue_refresh_token(user_id: str, family_id: str | None = None) -> tuple[str, str]:
     family_id = family_id or uuid.uuid4().hex
     raw = secrets.token_urlsafe(48)
