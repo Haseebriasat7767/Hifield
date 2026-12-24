@@ -1070,7 +1070,7 @@ def cleanup_abandoned_storage_assets(user: dict, now: float | None = None) -> di
             if status == "deleting":
                 rows = conn.execute(
                     "SELECT id,object_key,created_at,cleanup_previous_status FROM storage_assets "
-                    "WHERE user_id=? AND status='deleting' AND uploaded_at<=? ORDER BY uploaded_at LIMIT 500",
+                    "WHERE user_id=? AND status='deleting' AND COALESCE(uploaded_at,created_at)<=? ORDER BY COALESCE(uploaded_at,created_at) LIMIT 500",
                     (user["id"], cutoff),
                 ).fetchall()
             else:
