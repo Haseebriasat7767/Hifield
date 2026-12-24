@@ -1062,11 +1062,11 @@ def claim_job(x_hifield_worker_secret: str | None = Header(default=None)):
         c.execute(
             "UPDATE jobs SET status='queued', lease_until=NULL, lease_token=NULL, updated_at=? "
             "WHERE status='running' AND lease_until IS NOT NULL AND lease_until<? "
-            "AND kind!='orchestrator_shot'",
+            "AND kind NOT IN ('orchestrator_shot','orchestrator_repair')",
             (now, now),
         )
         row = c.execute(
-            "SELECT * FROM jobs WHERE status='queued' AND kind!='orchestrator_shot' "
+            "SELECT * FROM jobs WHERE status='queued' AND kind NOT IN ('orchestrator_shot','orchestrator_repair') "
             "ORDER BY created_at LIMIT 1"
         ).fetchone()
         if row is None:
@@ -1075,7 +1075,7 @@ def claim_job(x_hifield_worker_secret: str | None = Header(default=None)):
         lease_until = now + 300
         cur = c.execute(
             "UPDATE jobs SET status='running', attempts=attempts+1, lease_until=?, "
-            "lease_token=?, updated_at=? WHERE id=? AND status='queued' AND kind!='orchestrator_shot'",
+            "lease_token=?, updated_at=? WHERE id=? AND status='queued' AND kind NOT IN ('orchestrator_shot','orchestrator_repair')",
             (lease_until, lease_token, now, row["id"]),
         )
         if not cur.rowcount:
@@ -1101,7 +1101,7 @@ def complete_job(job_id: str, data: JobComplete,
         cur = c.execute(
             "UPDATE jobs SET status='succeeded', result=?, lease_until=NULL, lease_token=NULL, "
             "updated_at=? WHERE id=? AND status='running' AND lease_token=? AND lease_until>=? "
-            "AND kind!='orchestrator_shot'",
+            "AND kind NOT IN ('orchestrator_shot','orchestrator_repair')",
             (json.dumps(data.result)[:50000], now, job_id, data.lease_token, now),
         )
         if not cur.rowcount:
@@ -1123,7 +1123,7 @@ def fail_job(job_id: str, data: JobFailure,
     with db() as c:
         row = c.execute(
             "SELECT attempts FROM jobs WHERE id=? AND status='running' AND lease_token=? "
-            "AND lease_until>=? AND kind!='orchestrator_shot'",
+            "AND lease_until>=? AND kind NOT IN ('orchestrator_shot','orchestrator_repair')",
             (job_id, data.lease_token, now),
         ).fetchone()
         if row is None:
