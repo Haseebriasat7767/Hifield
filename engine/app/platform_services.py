@@ -56,6 +56,8 @@ def init_platform():
         c.executescript("""
         CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,created_at REAL NOT NULL,role TEXT NOT NULL DEFAULT 'user');
         CREATE TABLE IF NOT EXISTS security_audit_events(id TEXT PRIMARY KEY,actor_user_id TEXT,action TEXT NOT NULL,resource_type TEXT NOT NULL,resource_id TEXT,created_at REAL NOT NULL,metadata_json TEXT NOT NULL DEFAULT '{}');
+        CREATE TABLE IF NOT EXISTS storage_assets(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,object_key TEXT NOT NULL UNIQUE,filename TEXT NOT NULL,content_type TEXT NOT NULL,size_bytes INTEGER NOT NULL,status TEXT NOT NULL,created_at REAL NOT NULL,uploaded_at REAL,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);
+        CREATE INDEX IF NOT EXISTS idx_storage_assets_owner ON storage_assets(user_id,created_at);
         CREATE INDEX IF NOT EXISTS idx_security_audit_actor_time ON security_audit_events(actor_user_id,created_at);
         CREATE TABLE IF NOT EXISTS auth_sessions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,created_at REAL NOT NULL,expires_at REAL NOT NULL,revoked_at REAL,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);
         CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id,expires_at);
@@ -171,6 +173,10 @@ class Register(BaseModel):
 class Login(BaseModel):
     email:str=Field(min_length=5,max_length=254)
     password:str=Field(min_length=1,max_length=256)
+class StorageUploadComplete(BaseModel):
+    asset_id: str = Field(min_length=1, max_length=64)
+
+
 class UsageRecord(BaseModel):
     task:str=Field(min_length=1,max_length=80)
     provider:str=Field(min_length=1,max_length=80)
@@ -799,12 +805,70 @@ def storage_upload_intent(data:dict,user=Depends(current_user)):
         params={"Bucket":bucket,"Key":key,"ContentType":content_type,
                 "ContentLength":size_bytes,"ServerSideEncryption":"AES256"}
         url=client.generate_presigned_url("put_object",Params=params,ExpiresIn=600)
-        _audit_event(user["id"],"storage.upload_intent_created","object",key,
+        asset_id=uuid.uuid4().hex
+        with db() as c:
+            c.execute(
+                "INSERT INTO storage_assets(id,user_id,object_key,filename,content_type,size_bytes,status,created_at,uploaded_at) "
+                "VALUES(?,?,?,?,?,?,?, ?,NULL)",
+                (asset_id,user["id"],key,name,content_type,size_bytes,"pending_upload",time.time()),
+            )
+        _audit_event(user["id"],"storage.upload_intent_created","asset",asset_id,
                      {"size_bytes":size_bytes,"content_type":content_type})
-        return {"upload_url":url,"object_key":key,"method":"PUT","expires_in":600,
+        return {"asset_id":asset_id,"upload_url":url,"object_key":key,"method":"PUT","expires_in":600,
                 "size_bytes":size_bytes,"content_type":content_type,"storage":"s3"}
     except ImportError:raise HTTPException(503,"Install boto3 to enable S3 storage.")
     except Exception:raise HTTPException(502,"Could not create a cloud storage upload URL.")
+
+@router.post("/storage/complete")
+def complete_storage_upload(data:StorageUploadComplete,user=Depends(current_user)):
+    with db() as c:
+        row=c.execute(
+            "SELECT object_key,content_type,size_bytes,status FROM storage_assets WHERE id=? AND user_id=?",
+            (data.asset_id,user["id"]),
+        ).fetchone()
+    if not row:
+        raise HTTPException(404,"Upload asset not found.")
+    if row["status"] == "pending_scan":
+        return {"asset_id":data.asset_id,"status":"pending_scan","available":False}
+    if row["status"] != "pending_upload":
+        raise HTTPException(409,"Upload is not awaiting completion.")
+    try:
+        import boto3
+        client=boto3.client("s3",region_name=os.getenv("AWS_REGION"))
+        head=client.head_object(Bucket=os.getenv("HIFIELD_S3_BUCKET",""),Key=row["object_key"])
+    except ImportError:
+        raise HTTPException(503,"Install boto3 to enable S3 storage.")
+    except Exception:
+        raise HTTPException(409,"Uploaded object is not available for verification.")
+    valid = (
+        int(head.get("ContentLength",-1)) == int(row["size_bytes"]) and
+        str(head.get("ContentType","")).lower() == str(row["content_type"]).lower() and
+        head.get("ServerSideEncryption") == "AES256"
+    )
+    now=time.time()
+    with db() as c:
+        c.execute(
+            "UPDATE storage_assets SET status=?,uploaded_at=? WHERE id=? AND user_id=? AND status='pending_upload'",
+            ("pending_scan" if valid else "rejected",now,data.asset_id,user["id"]),
+        )
+    _audit_event(user["id"],"storage.upload_verified" if valid else "storage.upload_rejected",
+                 "asset",data.asset_id,{"size_bytes":int(row["size_bytes"])})
+    if not valid:
+        raise HTTPException(422,"Uploaded object does not match the signed size, type and encryption contract.")
+    return {"asset_id":data.asset_id,"status":"pending_scan","available":False,
+            "note":"The asset remains unavailable until malware scanning and file-signature validation approve it."}
+
+
+@router.get("/storage/assets")
+def list_storage_assets(user=Depends(current_user)):
+    with db() as c:
+        rows=c.execute(
+            "SELECT id,filename,content_type,size_bytes,status,created_at,uploaded_at "
+            "FROM storage_assets WHERE user_id=? ORDER BY created_at DESC LIMIT 200",
+            (user["id"],),
+        ).fetchall()
+    return {"assets":[dict(row) for row in rows]}
+
 
 @router.get("/research/model-development")
 def model_development_roadmap(user=Depends(current_user)):
