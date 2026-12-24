@@ -126,6 +126,11 @@ class PlatformFoundationTests(unittest.TestCase):
                     user_a,
                 )
                 self.assertEqual(list_storage_assets(user_b)["assets"], [])
+                with self.assertRaises(HTTPException) as denied:
+                    complete_storage_upload(
+                        StorageUploadComplete(asset_id=intent["asset_id"]), user_b
+                    )
+                self.assertEqual(denied.exception.status_code, 404)
                 completed = complete_storage_upload(
                     StorageUploadComplete(asset_id=intent["asset_id"]), user_a
                 )
