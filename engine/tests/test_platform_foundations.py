@@ -4,7 +4,8 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 from app import platform_services
-from app.platform_services import _hash_password, _verify_password, choose_route, estimate_cost
+from app.platform_services import _hash_password, _verify_password, choose_route, estimate_cost, storage_upload_intent
+from fastapi import HTTPException
 from app.provider_gateway import candidates, retryable_status
 class PlatformFoundationTests(unittest.TestCase):
     def test_password_hash_is_salted_and_verifiable(self):
@@ -47,6 +48,23 @@ class PlatformFoundationTests(unittest.TestCase):
             with sqlite3.connect(database) as conn:
                 columns = {row[1] for row in conn.execute("PRAGMA table_info(plan_audio_visual_sync)")}
             self.assertTrue({"status", "approved_by", "approval_note"}.issubset(columns))
+
+    def test_upload_intent_rejects_unsafe_names_types_and_sizes(self):
+        import os
+        cases = [
+            {"filename": "../private.png", "content_type": "image/png", "size_bytes": 1024},
+            {"filename": "bad\\\\name.png", "content_type": "image/png", "size_bytes": 1024},
+            {"filename": "payload.svg", "content_type": "image/svg+xml", "size_bytes": 1024},
+            {"filename": "large.mp4", "content_type": "video/mp4", "size_bytes": 50 * 1024 * 1024 + 1},
+            {"filename": "empty.mp4", "content_type": "video/mp4", "size_bytes": 0},
+            {"filename": "bool.png", "content_type": "image/png", "size_bytes": True},
+        ]
+        with patch.dict(os.environ, {"HIFIELD_S3_BUCKET": "private-test-bucket"}):
+            for payload in cases:
+                with self.subTest(payload=payload):
+                    with self.assertRaises(HTTPException) as caught:
+                        storage_upload_intent(payload, {"id": "tenant-a"})
+                    self.assertEqual(caught.exception.status_code, 422)
 
     def test_retry_policy_is_limited_to_transient_statuses(self):
         self.assertTrue(retryable_status(429))
