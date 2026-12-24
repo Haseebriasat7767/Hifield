@@ -102,7 +102,7 @@ def get_worker_job(job_id: str):
 
 
 def _resolve_output_reference(result: dict, user_id: str | None) -> dict:
-    if result.get("output_url", "").startswith("supabase-object://"):
+    if str(result.get("output_url") or "").startswith("supabase-object://"):
         from .media_storage import resolve_private_media_reference
         result["output_url"] = resolve_private_media_reference(result["output_url"], user_id)
     return result
