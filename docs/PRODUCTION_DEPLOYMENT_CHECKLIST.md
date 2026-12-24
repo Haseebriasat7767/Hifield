@@ -41,7 +41,7 @@ This checklist is an operational gate, not a declaration that production deploym
 - [ ] Add MFA, verified email, secure account recovery, per-device metadata and user-facing device/session management.
 - [ ] Implement verified email, MFA and secure account recovery before broad public access.
 - [ ] Complete endpoint-by-endpoint tenant authorization review and automated account-A/account-B denial tests.
-- [ ] Add tamper-evident audit logs, security alerting, incident response and on-call ownership.
+- [ ] Forward append-only local security audit events to a centralized immutable/tamper-evident log sink; add security alerting, incident response and on-call ownership.
 - [ ] Run dependency, secret, container and infrastructure scanning.
 - [ ] Obtain an independent penetration test and remediate all high/critical findings.
 
