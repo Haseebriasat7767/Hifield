@@ -146,6 +146,15 @@ def _supabase_auth_enabled() -> bool:
         raise HTTPException(503, "Supabase authentication requires SUPABASE_URL and a backend-only SUPABASE_SERVICE_ROLE_KEY.")
     return backend == "supabase"
 
+def _supabase_platform_data_enabled() -> bool:
+    backend = settings.platform_data_backend
+    if backend not in {"sqlite", "supabase"}:
+        raise HTTPException(503, "HIFIELD_PLATFORM_DATA_BACKEND must be sqlite or supabase.")
+    if backend == "supabase" and not (settings.supabase_url and settings.supabase_service_role_key):
+        raise HTTPException(503, "Supabase platform data requires SUPABASE_URL and a backend-only SUPABASE_SERVICE_ROLE_KEY.")
+    return backend == "supabase"
+
+
 
 def _issue_refresh_token(user_id: str, family_id: str | None = None) -> tuple[str, str]:
     family_id = family_id or uuid.uuid4().hex
@@ -551,9 +560,18 @@ def record_usage_event(user_id, task, provider, model, units, unit_type, metadat
         estimated, _ = estimate_cost(provider, model, float(units), unit_type)
         cost = float(cost_usd) if cost_usd is not None else estimated
         credits = round(cost * 1000, 4) if cost else float(units)
-        with db() as c:
-            c.execute("INSERT INTO usage VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                (uuid.uuid4().hex,user_id,project_id,task,provider,model,float(units),unit_type,cost,credits,time.time(),json.dumps(metadata or {})[:8000]))
+        if _supabase_platform_data_enabled():
+            from . import supabase_platform_store as store
+            store.record_usage({
+                "id": uuid.uuid4().hex, "user_id": user_id, "project_id": project_id,
+                "task": task, "provider": provider, "model": model, "units": float(units),
+                "unit_type": unit_type, "cost_usd": cost, "credits": credits,
+                "created_at": time.time(), "metadata": metadata or {},
+            })
+        else:
+            with db() as c:
+                c.execute("INSERT INTO usage VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (uuid.uuid4().hex,user_id,project_id,task,provider,model,float(units),unit_type,cost,credits,time.time(),json.dumps(metadata or {})[:8000]))
     except Exception:
         return False
     return True
@@ -863,11 +881,21 @@ def record_usage(data:UsageRecord,user=Depends(current_user)):
     cost=data.cost_usd if data.cost_usd is not None else estimated
     credits=round(cost*1000,4) if cost else data.units
     uid=uuid.uuid4().hex
-    with db() as c:c.execute("INSERT INTO usage VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",(uid,user["id"],data.project_id,data.task,data.provider,data.model,data.units,data.unit_type,cost,credits,time.time(),json.dumps(data.metadata)[:8000]))
+    if _supabase_platform_data_enabled():
+        from . import supabase_platform_store as store
+        store.record_usage({"id":uid,"user_id":user["id"],"project_id":data.project_id,
+            "task":data.task,"provider":data.provider,"model":data.model,"units":data.units,
+            "unit_type":data.unit_type,"cost_usd":cost,"credits":credits,
+            "created_at":time.time(),"metadata":data.metadata})
+    else:
+        with db() as c:c.execute("INSERT INTO usage VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",(uid,user["id"],data.project_id,data.task,data.provider,data.model,data.units,data.unit_type,cost,credits,time.time(),json.dumps(data.metadata)[:8000]))
     return {"id":uid,"cost_usd":cost,"credits":credits,"estimated":data.cost_usd is None and rate>0,"rate_per_unit":rate}
 
 @router.get("/usage")
 def usage_summary(user=Depends(current_user)):
+    if _supabase_platform_data_enabled():
+        from . import supabase_platform_store as store
+        return store.usage_summary(user["id"])
     with db() as c:
         rows=c.execute("SELECT task,provider,model,unit_type,SUM(units) units,SUM(cost_usd) cost_usd,SUM(credits) credits,COUNT(*) events FROM usage WHERE user_id=? GROUP BY task,provider,model,unit_type ORDER BY cost_usd DESC",(user["id"],)).fetchall()
         total=c.execute("SELECT COALESCE(SUM(cost_usd),0) cost,COALESCE(SUM(credits),0) credits,COUNT(*) events FROM usage WHERE user_id=?",(user["id"],)).fetchone()
@@ -876,24 +904,39 @@ def usage_summary(user=Depends(current_user)):
 @router.post("/jobs",status_code=202)
 def enqueue_job(data:JobCreate,user=Depends(current_user)):
     jid=uuid.uuid4().hex;now=time.time()
+    if _supabase_platform_data_enabled():
+        from . import supabase_platform_store as store
+        store.enqueue_job(jid,user["id"],data.kind,data.payload,now)
+        return {"job_id":jid,"status":"queued","queue":"supabase-postgres","message":"A worker can claim this job using the authenticated worker endpoint."}
     with db() as c:c.execute("INSERT INTO jobs(id,user_id,kind,payload,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",(jid,user["id"],data.kind,json.dumps(data.payload),"queued",now,now))
     return {"job_id":jid,"status":"queued","queue":"sqlite-persistent","message":"A worker can claim this job using the worker endpoint."}
 
 @router.get("/jobs/{job_id}")
 def job_status(job_id:str,user=Depends(current_user)):
+    if _supabase_platform_data_enabled():
+        from . import supabase_platform_store as store
+        row=store.get_job(job_id,user["id"])
+        if not row:raise HTTPException(404,"Job not found.")
+        return row
     with db() as c:row=c.execute("SELECT * FROM jobs WHERE id=? AND user_id=?",(job_id,user["id"])).fetchone()
     if not row:raise HTTPException(404,"Job not found.")
-    out=dict(row);out["payload"]=json.loads(out["payload"]);out["result"]=json.loads(out["result"]) if out["result"] else None
+    out=dict(row);out.pop("lease_token",None)
+    out["payload"]=json.loads(out["payload"]);out["result"]=json.loads(out["result"]) if out["result"] else None
     return out
 
 @router.get("/workers/queue")
 def worker_queue_status(user=Depends(current_user)):
-    with db() as c:
-        rows = c.execute(
-            "SELECT kind,status,COUNT(*) AS count FROM jobs WHERE user_id=? GROUP BY kind,status ORDER BY kind,status",
-            (user["id"],),
-        ).fetchall()
-    return {"jobs": [dict(row) for row in rows], "worker_kind": "orchestrator_shot", "note": "Queue counts are scoped to the authenticated account. Shot jobs are executed by the dedicated local Hifield worker."}
+    if _supabase_platform_data_enabled():
+        from . import supabase_platform_store as store
+        rows=store.queue_summary(user["id"])
+    else:
+        with db() as c:
+            rows = c.execute(
+                "SELECT kind,status,COUNT(*) AS count FROM jobs WHERE user_id=? GROUP BY kind,status ORDER BY kind,status",
+                (user["id"],),
+            ).fetchall()
+        rows=[dict(row) for row in rows]
+    return {"jobs": rows, "worker_kind": "orchestrator_shot", "note": "Queue counts are scoped to the authenticated account. Shot jobs are executed by the dedicated local Hifield worker."}
 
 def _require_worker_secret(supplied: str | None) -> None:
     if not WORKER_SECRET or not hmac.compare_digest(supplied or "", WORKER_SECRET):
@@ -904,6 +947,9 @@ def _require_worker_secret(supplied: str | None) -> None:
 def claim_job(x_hifield_worker_secret: str | None = Header(default=None)):
     _require_worker_secret(x_hifield_worker_secret)
     now = time.time()
+    if _supabase_platform_data_enabled():
+        from . import supabase_platform_store as store
+        return {"job": store.claim_job(now, 300)}
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
         # Only reclaim jobs handled by this API worker; never reset the local
@@ -941,6 +987,11 @@ def complete_job(job_id: str, data: JobComplete,
                  x_hifield_worker_secret: str | None = Header(default=None)):
     _require_worker_secret(x_hifield_worker_secret)
     now = time.time()
+    if _supabase_platform_data_enabled():
+        from . import supabase_platform_store as store
+        if not store.complete_job(job_id, data.lease_token, now, data.result):
+            raise HTTPException(409, "Job lease is invalid, expired, or no longer active.")
+        return {"job_id": job_id, "status": "succeeded"}
     with db() as c:
         cur = c.execute(
             "UPDATE jobs SET status='succeeded', result=?, lease_until=NULL, lease_token=NULL, "
@@ -958,6 +1009,12 @@ def fail_job(job_id: str, data: JobFailure,
              x_hifield_worker_secret: str | None = Header(default=None)):
     _require_worker_secret(x_hifield_worker_secret)
     now = time.time()
+    if _supabase_platform_data_enabled():
+        from . import supabase_platform_store as store
+        status = store.fail_job(job_id, data.lease_token, now, data.error, data.retry)
+        if status is None:
+            raise HTTPException(409, "Job lease is invalid, expired, or no longer active.")
+        return {"job_id": job_id, "status": status}
     with db() as c:
         row = c.execute(
             "SELECT attempts FROM jobs WHERE id=? AND status='running' AND lease_token=? "
