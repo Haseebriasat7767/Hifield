@@ -861,6 +861,10 @@ def scene_to_shots(data:SceneShotRequest,user=Depends(current_user)):
 @router.post("/pipeline/orchestrate", status_code=202)
 def orchestrate_production(data: OrchestratorRequest, user=Depends(current_user)):
     """Build a canon-aware creative plan and queue one future generation request per shot."""
+    if data.project_id:
+        from .projects import project_owned_by
+        if not project_owned_by(data.project_id, user["id"]):
+            raise HTTPException(404, "Project not found for this account.")
     source = data.model_dump()
     try:
         plan = build_orchestration_plan(source)
@@ -918,7 +922,6 @@ def assemble_pipeline(data:PipelineBuildRequest,user=Depends(current_user)):
             clips.append({"id":str(asset.get("id",uuid.uuid4().hex)),"order":len(clips),"label":str(asset.get("label","Audio")),"kind":"voice","url":url,"track":"A1","start":max(0,float(asset.get("start",0))),"duration":max(.1,min(float(asset.get("duration",cursor)),3600)),"trimIn":0,"trimOut":0,"volume":float(asset.get("volume",100)),"fadeIn":float(asset.get("fade_in",0)),"fadeOut":float(asset.get("fade_out",0))})
     return {"format":"HIFIELD_EDL_V1","title":data.title,"width":data.width,"height":data.height,"fps":data.fps,"clips":clips,"duration_seconds":cursor,"tracks":{"video":1,"audio":len(data.voice_assets)+len(data.music_assets)},"render_endpoint":"/api/v1/render","sync":"voice/music time-aligned on A1 and mixed by FFmpeg renderer"}
 
-@router.post("/storage/upload-intent")
 def upload_signature_matches(content_type: str, prefix: bytes) -> bool:
     """Reject content whose leading bytes do not match its declared media type."""
     if not isinstance(prefix, bytes) or not prefix:
@@ -941,6 +944,7 @@ def upload_signature_matches(content_type: str, prefix: bytes) -> bool:
     return bool(validator and validator(prefix))
 
 
+@router.post("/storage/upload-intent")
 def storage_upload_intent(data:dict,user=Depends(current_user)):
     """Issue a short-lived, account-scoped upload URL with a signed size/type contract."""
     bucket=os.getenv("HIFIELD_S3_BUCKET","")
