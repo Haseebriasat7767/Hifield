@@ -33,5 +33,9 @@ def resolve_private_media_reference(reference: str, owner_id: str | None) -> str
     parts = key.split("/", 2)
     if len(parts) != 3 or parts[0] != owner_id or parts[1] != RENDER_STORAGE_NAMESPACE:
         raise PermissionError("Private media reference does not belong to this owner.")
-    from .supabase_storage import create_signed_download_url_for_key
+    from .supabase_storage import create_signed_download_url_for_key, object_key
+    try:
+        object_key(parts[0], parts[1], parts[2])
+    except ValueError as exc:
+        raise PermissionError("Private media reference is invalid.") from exc
     return create_signed_download_url_for_key(key, expires_in=300)
