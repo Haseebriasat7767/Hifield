@@ -92,7 +92,7 @@ class PlatformFoundationTests(unittest.TestCase):
                         "SELECT action FROM security_audit_events ORDER BY created_at"
                     )]
                 self.assertIn("session.created", actions)
-                self.assertIn("session.revoked", actions)
+                self.assertIn("session.family_revoked", actions)
                 self.assertIn("sessions.revoked_all", actions)
 
     def test_refresh_tokens_rotate_and_replay_revokes_the_family(self):
