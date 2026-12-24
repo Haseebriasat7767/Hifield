@@ -138,6 +138,7 @@ class SupabasePlatformStoreTests(unittest.TestCase):
         store.delete_plan_artifacts("user-a","plan-1","identity_reference",client=self.client)
         self.assertEqual(store.list_plan_artifacts("user-a","plan-1","identity_reference",client=self.client), [])
         self.assertEqual(len(self.client.tables["hifield_plan_artifacts"]), 1)
+        self.assertEqual(self.client.calls[-1][0], "hifield_replace_plan_artifacts")
 
     def test_plan_artifact_lifecycle_is_owner_scoped(self):
         store.save_plan_artifact("user-a","plan-1","quality_review","review-1",
