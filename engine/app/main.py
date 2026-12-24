@@ -495,10 +495,10 @@ def upload_project_asset(
     user = request_context.state.hifield_user
     allowed_types = {"character", "world", "scene", "shot", "storyboard", "image", "video", "audio", "document", "render", "other"}
     allowed_mime = {
-        "video/mp4", "video/quicktime", "video/webm",
+        "video/mp4", "video/webm",
         "image/jpeg", "image/png", "image/webp",
-        "audio/mpeg", "audio/wav", "audio/mp4", "audio/ogg",
-        "application/pdf", "application/json",
+        "audio/mpeg", "audio/wav", "audio/x-wav", "audio/mp4", "audio/ogg",
+        "application/json",
     }
     if asset_type not in allowed_types:
         raise HTTPException(status_code=422, detail="Unsupported project asset type.")
