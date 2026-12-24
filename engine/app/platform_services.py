@@ -3046,6 +3046,7 @@ def list_plan_audio_assets(plan_id: str, user=Depends(current_user)):
 
 
 def _audio_visual_sync_manifest(jobs, audio_rows, acting_rows):
+    audio_rows = [row for row in audio_rows if row.get("kind") in {"dialogue", "music", "sfx", "ambience"}]
     source = {
         "shots": [{"id": row.get("id"), "status": row.get("status"), "payload": row.get("payload"), "result": row.get("result")} for row in jobs],
         "audio": [{"id": row["id"], "kind": row["kind"], "asset_json": row["asset_json"], "created_at": row["created_at"]} for row in audio_rows],
@@ -3065,7 +3066,8 @@ def _build_account_audio_visual_sync(plan_id, user_id, tolerance):
             audio_rows = c.execute("SELECT id,kind,asset_json,created_at FROM plan_audio_assets WHERE user_id=? AND plan_id=? ORDER BY created_at", (user_id, plan_id)).fetchall()
             acting_rows = c.execute("SELECT id,acting_json,created_at FROM plan_dialogue_acting WHERE user_id=? AND plan_id=? ORDER BY created_at", (user_id, plan_id)).fetchall()
     assets = [{**row["payload"], "id": row["id"], "kind": row["kind"]} if _supabase_platform_data_enabled()
-              else {**json.loads(row["asset_json"]), "id": row["id"], "kind": row["kind"]} for row in audio_rows]
+              else {**json.loads(row["asset_json"]), "id": row["id"], "kind": row["kind"]} for row in audio_rows
+              if row["kind"] in {"dialogue", "music", "sfx", "ambience"}]
     acting = [row["payload"] for row in acting_rows] if _supabase_platform_data_enabled() else [json.loads(row["acting_json"]) for row in acting_rows]
     try: report = build_audio_visual_sync_report(plan_id, jobs, assets, acting, tolerance)
     except ValueError as exc: raise HTTPException(422, str(exc)) from exc
