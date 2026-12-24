@@ -255,3 +255,15 @@ def update_plan_artifact(user_id: str, plan_id: str, artifact_type: str, artifac
     }).eq("id", artifact_id).eq("user_id", user_id).eq("plan_id", plan_id).eq(
         "artifact_type", artifact_type).select("id").execute()
     return bool(_rows(response))
+
+
+def approve_dialogue_candidate(user_id: str, plan_id: str, candidate_id: str,
+                               candidate_payload: dict, old_id: str | None,
+                               old_payload: dict | None, now: float, *, client=None) -> bool:
+    response = _client(client).rpc("hifield_approve_dialogue_candidate", {
+        "p_user_id": user_id, "p_plan_id": plan_id,
+        "p_candidate_id": candidate_id, "p_candidate_payload": candidate_payload,
+        "p_old_id": old_id, "p_old_payload": old_payload, "p_now": now,
+    }).execute()
+    data = getattr(response, "data", None)
+    return data is True or data == [True]
