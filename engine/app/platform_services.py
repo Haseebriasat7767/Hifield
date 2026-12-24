@@ -528,6 +528,34 @@ def revoke_all_sessions(user=Depends(current_user)):
         )
     return {"status":"all_sessions_revoked","reauthentication_required":True}
 
+
+@router.get("/auth/sessions")
+def list_auth_sessions(user=Depends(current_user)):
+    with db() as c:
+        rows=c.execute(
+            "SELECT id,created_at,expires_at FROM auth_sessions "
+            "WHERE user_id=? AND revoked_at IS NULL AND expires_at>=? ORDER BY created_at DESC",
+            (user["id"],time.time()),
+        ).fetchall()
+    return {"sessions":[{**dict(row),"current":row["id"]==user["_session_id"]} for row in rows]}
+
+
+@router.delete("/auth/sessions/{session_id}")
+def revoke_auth_session(session_id: str,user=Depends(current_user)):
+    now=time.time()
+    with db() as c:
+        cur=c.execute(
+            "UPDATE auth_sessions SET revoked_at=? WHERE id=? AND user_id=? AND revoked_at IS NULL",
+            (now,session_id,user["id"]),
+        )
+        if not cur.rowcount:
+            raise HTTPException(404,"Session not found.")
+        c.execute(
+            "INSERT INTO security_audit_events(id,actor_user_id,action,resource_type,resource_id,created_at,metadata_json) VALUES(?,?,?,?,?,?,?)",
+            (uuid.uuid4().hex,user["id"],"session.revoked","auth_session",session_id,now,"{}"),
+        )
+    return {"session_id":session_id,"status":"revoked"}
+
 @router.get("/providers/routes")
 def provider_routes(user=Depends(current_user)):
     return {"routes":describe_routes(),"secrets_exposed":False,"routing_config_env":"HIFIELD_MODEL_ROUTES"}
