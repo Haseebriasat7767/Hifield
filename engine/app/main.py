@@ -467,6 +467,11 @@ def remove_project_record(project_id: str, request_context: Request):
 @app.post("/api/v1/projects/{project_id}/assets", status_code=201)
 def create_project_asset(project_id: str, request: ProjectAssetCreate, request_context: Request):
     user = request_context.state.hifield_user
+    if request.media_url.startswith("supabase-object://"):
+        key_parts = request.media_url[len("supabase-object://"):].split("/", 2)
+        if (len(key_parts) != 3 or key_parts[1] != project_id or
+                not account_media_url_owned(request.media_url, user["id"])):
+            raise HTTPException(status_code=404, detail="Project asset not found.")
     try:
         if settings.project_backend == "supabase":
             return supabase_database.add_asset(project_id, request.model_dump(), user["id"])
