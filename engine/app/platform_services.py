@@ -143,15 +143,15 @@ def _supabase_auth_enabled() -> bool:
     backend = settings.auth_backend
     if backend not in {"sqlite", "supabase"}:
         raise HTTPException(503, "HIFIELD_AUTH_BACKEND must be sqlite or supabase.")
-    if backend == "supabase" and not (settings.supabase_url and settings.supabase_service_role_key):
+    if backend == "supabase" and not (getattr(settings, "supabase_url", "") and getattr(settings, "supabase_service_role_key", "")):
         raise HTTPException(503, "Supabase authentication requires SUPABASE_URL and a backend-only SUPABASE_SERVICE_ROLE_KEY.")
     return backend == "supabase"
 
 def _supabase_platform_data_enabled() -> bool:
-    backend = settings.platform_data_backend
+    backend = getattr(settings, "platform_data_backend", "sqlite")
     if backend not in {"sqlite", "supabase"}:
         raise HTTPException(503, "HIFIELD_PLATFORM_DATA_BACKEND must be sqlite or supabase.")
-    if backend == "supabase" and settings.auth_backend != "supabase":
+    if backend == "supabase" and getattr(settings, "auth_backend", "sqlite") != "supabase":
         raise HTTPException(503, "Supabase platform data requires HIFIELD_AUTH_BACKEND=supabase for durable account ownership.")
     if backend == "supabase" and not (settings.supabase_url and settings.supabase_service_role_key):
         raise HTTPException(503, "Supabase platform data requires SUPABASE_URL and a backend-only SUPABASE_SERVICE_ROLE_KEY.")
