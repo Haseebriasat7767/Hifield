@@ -36,3 +36,16 @@ Repository update: authenticated audit-history API and tenant-isolation regressi
 ## Launch policy
 
 Do not expose Hifield as a public multi-tenant production service until every blocker above has an implementation, automated tests (including account A versus account B denial), and operational evidence. The security posture endpoint must remain conservative; a successful unit-test suite alone is not a penetration test or deployment approval.
+
+
+## Storage scanning and retention automation
+
+The dedicated Hifield worker periodically scans pending uploads and enforces retention (default interval: 15 minutes; configurable with `HIFIELD_STORAGE_MAINTENANCE_INTERVAL`). The worker loop fails closed: when scanner configuration or service access is missing, uploads remain unavailable and are retried later.
+
+Configure `HIFIELD_MALWARE_SCAN_URL` (HTTPS only) and `HIFIELD_MALWARE_SCAN_TOKEN`. The trusted scanner receives the private bucket/key, asset ID, MIME type and declared size. A clean result is accepted only when the scanner also returns `format_valid: true`, a parser identifier, and a 64-character SHA-256 digest. An infected result moves the asset to `quarantined`; unavailable or malformed scanner responses do not activate it. The scanner service must independently fetch the private object, enforce actual byte limits, run format-specific parsers and malware detection, and return the digest of the bytes it inspected. Deployments must restrict scanner network access and secret exposure.
+
+Retention defaults: pending upload 24 hours; rejected 7 days; unscanned pending asset 14 days; quarantined asset 30 days. Available assets are never removed by this cleanup routine. Cleanup first atomically claims an eligible registry row as `deleting`, then deletes its exact private S3 key, and finally removes the owner-scoped registry row; failures restore the previous state for retry. A worker-authenticated maintenance endpoint is also available for externally scheduled operations.
+
+## Remaining deployment / assurance work
+
+The repository now includes the worker scheduling hook and fail-closed scanner contract, but an actual scanner service, private S3 policy, credentials, network isolation, lifecycle policy verification, and production monitoring must be configured in the deployment. The scanner integration cannot be considered operational until a real service is configured and its parser/malware behavior is independently tested. Full API endpoint penetration testing and independent security review remain required.
