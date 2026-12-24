@@ -10,6 +10,8 @@ class ProductionPreflightTests(unittest.TestCase):
             "HIFIELD_WORKER_SECRET": "w" * 48,
             "HIFIELD_AUTH_BACKEND": "supabase",
             "HIFIELD_PLATFORM_DATA_BACKEND": "supabase",
+            "HIFIELD_PROJECTS_BACKEND": "supabase",
+            "HIFIELD_RENDER_QUEUE_BACKEND": "supabase",
             "HIFIELD_MEDIA_STORAGE_BACKEND": "supabase",
             "SUPABASE_URL": "https://project-ref.supabase.co",
             "SUPABASE_SERVICE_ROLE_KEY": "server-only-secret",
@@ -60,6 +62,16 @@ class ProductionPreflightTests(unittest.TestCase):
         env["HIFIELD_AUTH_BACKEND"] = "supabase"
         report = evaluate_environment(env)
         self.assertNotIn("shared_supabase_account_identity", [
+            item["name"] for item in report["checks"] if item["status"] == "blocked"
+        ])
+
+    def test_sqlite_projects_or_render_queue_block_cloud_staging(self):
+        report = evaluate_environment(dict(self.env, HIFIELD_PROJECTS_BACKEND="sqlite"))
+        self.assertIn("persistent_cloud_backends", [
+            item["name"] for item in report["checks"] if item["status"] == "blocked"
+        ])
+        report = evaluate_environment(dict(self.env, HIFIELD_RENDER_QUEUE_BACKEND="sqlite"))
+        self.assertIn("persistent_cloud_backends", [
             item["name"] for item in report["checks"] if item["status"] == "blocked"
         ])
 
