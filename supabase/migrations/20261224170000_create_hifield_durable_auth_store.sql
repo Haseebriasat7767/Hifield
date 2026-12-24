@@ -84,12 +84,12 @@ begin
      or token_row.used_at is not null
      or token_row.expires_at < p_now then
     if token_row.used_at is not null then
-      update public.hifield_auth_refresh_tokens
+      update public.hifield_auth_refresh_tokens as refresh_row
         set revoked_at = p_now
-        where family_id = token_row.family_id and revoked_at is null;
-      update public.hifield_auth_sessions
+        where refresh_row.family_id = token_row.family_id and refresh_row.revoked_at is null;
+      update public.hifield_auth_sessions as session_row
         set revoked_at = p_now
-        where family_id = token_row.family_id and revoked_at is null;
+        where session_row.family_id = token_row.family_id and session_row.revoked_at is null;
       insert into public.hifield_security_audit_events
         (id, actor_user_id, action, resource_type, resource_id, created_at, metadata_json)
       values
