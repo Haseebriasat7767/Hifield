@@ -14,6 +14,30 @@ class PlatformFoundationTests(unittest.TestCase):
         self.assertNotEqual(a,b); self.assertTrue(_verify_password("correct horse battery staple",a)); self.assertFalse(_verify_password("wrong password",a))
     def test_password_minimum_length(self):
         with self.assertRaises(ValueError): _hash_password("short")
+    def test_cloud_platform_data_requires_supabase_auth_and_server_credentials(self):
+        from types import SimpleNamespace
+        with patch.object(platform_services, "settings", SimpleNamespace(
+            platform_data_backend="supabase", auth_backend="sqlite",
+            supabase_url="https://project-ref.supabase.co",
+            supabase_service_role_key="server-only",
+        )):
+            with self.assertRaises(HTTPException) as blocked:
+                platform_services._supabase_platform_data_enabled()
+            self.assertEqual(blocked.exception.status_code, 503)
+        with patch.object(platform_services, "settings", SimpleNamespace(
+            platform_data_backend="supabase", auth_backend="supabase",
+            supabase_url="", supabase_service_role_key="",
+        )):
+            with self.assertRaises(HTTPException) as blocked:
+                platform_services._supabase_platform_data_enabled()
+            self.assertEqual(blocked.exception.status_code, 503)
+        with patch.object(platform_services, "settings", SimpleNamespace(
+            platform_data_backend="supabase", auth_backend="supabase",
+            supabase_url="https://project-ref.supabase.co",
+            supabase_service_role_key="server-only",
+        )):
+            self.assertTrue(platform_services._supabase_platform_data_enabled())
+
     def test_pricing_defaults_to_zero_without_rate(self):
         cost,rate=estimate_cost("test","missing-model",12,"tokens"); self.assertEqual((cost,rate),(0,0))
     def test_route_shape_is_provider_independent(self):
