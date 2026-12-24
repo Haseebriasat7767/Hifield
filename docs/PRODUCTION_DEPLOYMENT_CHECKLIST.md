@@ -38,7 +38,8 @@ This checklist is an operational gate, not a declaration that production deploym
 
 - [x] Implement persisted access-session revocation, active-session listing and revoke-all controls in the API.
 - [x] Implement hashed refresh-token rotation with replay detection and refresh-family revocation.
-- [ ] Add MFA, verified email, secure account recovery, per-device metadata and user-facing device/session management.
+- [ ] Add MFA, verified email, secure account recovery and per-device metadata.
+- [x] Expose tenant-scoped user-facing security audit history; centralized immutable forwarding and alerting remain separate requirements.
 - [ ] Implement verified email, MFA and secure account recovery before broad public access.
 - [ ] Complete endpoint-by-endpoint tenant authorization review and automated account-A/account-B denial tests.
 - [ ] Forward append-only local security audit events to a centralized immutable/tamper-evident log sink; add security alerting, incident response and on-call ownership.
