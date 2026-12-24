@@ -228,7 +228,11 @@ def _worker_loop() -> None:
             time.sleep(max(0.2, settings.render_poll_interval))
             continue
         payload = item["payload"]
-        _run_render(item["job_id"], payload["edl"], payload["title"], payload["width"], payload["height"], payload["fps"])
+        try:
+            _run_render(item["job_id"], payload["edl"], payload["title"], payload["width"], payload["height"], payload["fps"])
+        except Exception:
+            # A stale cloud lease must not terminate the long-lived worker loop.
+            time.sleep(1)
 
 
 _WORKER_THREAD = None
