@@ -13,6 +13,8 @@ def _media_root(user_id: str) -> Path:
     return root
 
 def _save_audio(data: bytes, suffix: str, provider: str, model: str, prompt: str, user_id: str, task: str) -> dict:
+    if not user_id:
+        raise AudioGenerationError("Authenticated account ownership is required for audio output.")
     if not data or len(data) < 128:
         raise AudioGenerationError("Audio provider returned an empty or invalid response.")
     if suffix == ".mp3" and not (data.startswith(b"ID3") or data[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2")):
@@ -37,6 +39,8 @@ def _save_audio(data: bytes, suffix: str, provider: str, model: str, prompt: str
 
 def generate_music(prompt: str, duration_seconds: int, user_id: str) -> dict:
     """Generate an instrumental music cue with Stability Stable Audio 3.0."""
+    if not user_id:
+        raise AudioGenerationError("Authenticated account ownership is required for audio output.")
     key = os.getenv("HIFIELD_STABILITY_API_KEY", "")
     if not key:
         raise AudioGenerationError("Set HIFIELD_STABILITY_API_KEY to enable original music generation.")
@@ -83,6 +87,8 @@ def generate_music(prompt: str, duration_seconds: int, user_id: str) -> dict:
 
 def generate_sound_effect(prompt: str, duration_seconds: float, loop: bool, user_id: str) -> dict:
     """Generate a sound effect with ElevenLabs Sound Effects v3."""
+    if not user_id:
+        raise AudioGenerationError("Authenticated account ownership is required for audio output.")
     key = os.getenv("HIFIELD_ELEVENLABS_API_KEY", "")
     if not key:
         raise AudioGenerationError("Set HIFIELD_ELEVENLABS_API_KEY to enable sound-effect generation.")
