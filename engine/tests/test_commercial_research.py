@@ -99,6 +99,17 @@ class CommercialResearchTests(unittest.TestCase):
                     operation(reservation["id"], {"id": "tenant-b"})
                 self.assertEqual(denied.exception.status_code, 404)
 
+    def test_reservation_state_mutations_include_owner_predicate(self):
+        source = Path(billing.__file__).read_text()
+        self.assertIn(
+            "UPDATE credit_reservations SET status='captured',updated_at=? WHERE id=? AND user_id=?",
+            source,
+        )
+        self.assertIn(
+            "UPDATE credit_reservations SET status='released',updated_at=? WHERE id=? AND user_id=?",
+            source,
+        )
+
     def test_security_posture_blocks_public_launch(self):
         posture = billing.security_posture({"id": "user"})
         self.assertFalse(posture["public_launch_allowed"])
