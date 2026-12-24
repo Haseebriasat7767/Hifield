@@ -44,6 +44,8 @@ def init_platform():
     with db() as c:
         c.executescript("""
         CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,created_at REAL NOT NULL,role TEXT NOT NULL DEFAULT 'user');
+        CREATE TABLE IF NOT EXISTS auth_sessions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,created_at REAL NOT NULL,expires_at REAL NOT NULL,revoked_at REAL,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);
+        CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id,expires_at);
         CREATE TABLE IF NOT EXISTS usage(id TEXT PRIMARY KEY,user_id TEXT,project_id TEXT,task TEXT NOT NULL,provider TEXT NOT NULL,model TEXT NOT NULL,units REAL NOT NULL,unit_type TEXT NOT NULL,cost_usd REAL NOT NULL,credits REAL NOT NULL,created_at REAL NOT NULL,metadata TEXT NOT NULL DEFAULT '{}');
         CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,kind TEXT NOT NULL,payload TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,created_at REAL NOT NULL,updated_at REAL NOT NULL,lease_until REAL,result TEXT,error TEXT,lease_token TEXT);
         CREATE INDEX IF NOT EXISTS idx_usage_user ON usage(user_id,created_at);
@@ -112,7 +114,15 @@ def _verify_password(password: str, encoded: str) -> bool:
 
 def _token(user_id: str, role: str="user") -> str:
     if len(TOKEN_SECRET)<32: raise HTTPException(503,"Set HIFIELD_AUTH_SECRET to a random secret of at least 32 characters.")
-    payload=json.dumps({"sub":user_id,"role":role,"exp":int(time.time())+86400},separators=(",",":")).encode()
+    now = int(time.time())
+    expires_at = now + 86400
+    session_id = secrets.token_urlsafe(32)
+    with db() as c:
+        c.execute(
+            "INSERT INTO auth_sessions(id,user_id,created_at,expires_at,revoked_at) VALUES(?,?,?,?,NULL)",
+            (session_id,user_id,now,expires_at),
+        )
+    payload=json.dumps({"sub":user_id,"role":role,"sid":session_id,"exp":expires_at},separators=(",",":")).encode()
     body=base64.urlsafe_b64encode(payload).rstrip(b"=").decode()
     sig=hmac.new(TOKEN_SECRET.encode(),body.encode(),hashlib.sha256).hexdigest()
     return body+"."+sig
@@ -124,10 +134,17 @@ def current_user(authorization: str|None=Header(default=None)):
         expected=hmac.new(TOKEN_SECRET.encode(),body.encode(),hashlib.sha256).hexdigest()
         if len(TOKEN_SECRET)<32 or not hmac.compare_digest(sig,expected): raise ValueError()
         payload=json.loads(base64.urlsafe_b64decode(body+"="*((4-len(body)%4)%4)))
-        if payload["exp"]<time.time(): raise ValueError()
-        with db() as c: row=c.execute("SELECT id,email,role FROM users WHERE id=?",(payload["sub"],)).fetchone()
-        if not row: raise ValueError()
-        return dict(row)
+        if payload["exp"]<time.time() or not payload.get("sid"): raise ValueError()
+        with db() as c:
+            row=c.execute("SELECT id,email,role FROM users WHERE id=?",(payload["sub"],)).fetchone()
+            session=c.execute(
+                "SELECT id FROM auth_sessions WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>=?",
+                (payload["sid"],payload["sub"],time.time()),
+            ).fetchone()
+        if not row or not session: raise ValueError()
+        user=dict(row)
+        user["_session_id"]=payload["sid"]
+        return user
     except Exception: raise HTTPException(401,"Invalid or expired access token.")
 
 class Register(BaseModel):
@@ -460,7 +477,29 @@ def login(data:Login):
     return {"user":{"id":row["id"],"email":row["email"],"role":row["role"]},"access_token":_token(row["id"],row["role"]),"token_type":"bearer","expires_in":86400}
 
 @router.get("/auth/me")
-def me(user=Depends(current_user)):return user
+def me(user=Depends(current_user)):
+    return {key:value for key,value in user.items() if not key.startswith("_")}
+
+
+@router.post("/auth/logout")
+def logout(user=Depends(current_user)):
+    with db() as c:
+        c.execute(
+            "UPDATE auth_sessions SET revoked_at=? WHERE id=? AND user_id=? AND revoked_at IS NULL",
+            (time.time(),user["_session_id"],user["id"]),
+        )
+    return {"status":"logged_out"}
+
+
+@router.post("/auth/sessions/revoke-all")
+def revoke_all_sessions(user=Depends(current_user)):
+    now=time.time()
+    with db() as c:
+        c.execute(
+            "UPDATE auth_sessions SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL",
+            (now,user["id"]),
+        )
+    return {"status":"all_sessions_revoked","reauthentication_required":True}
 
 @router.get("/providers/routes")
 def provider_routes(user=Depends(current_user)):
