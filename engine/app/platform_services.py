@@ -3482,11 +3482,15 @@ def create_actor_animation_export(plan_id: str, data: ActorAnimationExportReques
     except ActorAnimationError as exc:
         raise HTTPException(422, str(exc)) from exc
     package["plan_id"] = plan_id
-    with db() as c:
-        c.execute(
-            "INSERT INTO plan_actor_animation_exports(id,user_id,plan_id,package_json,created_at) VALUES(?,?,?,?,?)",
-            (uuid.uuid4().hex, user["id"], plan_id, json.dumps(package), time.time()),
-        )
+    export_id = uuid.uuid4().hex
+    if _supabase_platform_data_enabled():
+        _save_plan_record(user["id"], plan_id, "actor_animation_export", export_id, package, "complete")
+    else:
+        with db() as c:
+            c.execute(
+                "INSERT INTO plan_actor_animation_exports(id,user_id,plan_id,package_json,created_at) VALUES(?,?,?,?,?)",
+                (export_id, user["id"], plan_id, json.dumps(package), time.time()),
+            )
     return package
 
 
@@ -3494,14 +3498,19 @@ def create_actor_animation_export(plan_id: str, data: ActorAnimationExportReques
 def get_actor_animation_export(plan_id: str, user=Depends(current_user)):
     if not _account_plan_jobs(plan_id, user["id"]):
         raise HTTPException(404, "Production plan not found for this account.")
-    with db() as c:
-        row = c.execute(
-            "SELECT package_json FROM plan_actor_animation_exports WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
-            (user["id"], plan_id),
-        ).fetchone()
+    if _supabase_platform_data_enabled():
+        row = _latest_record_row(user["id"], plan_id, "actor_animation_export")
+        package = row.get("payload") if row else None
+    else:
+        with db() as c:
+            row = c.execute(
+                "SELECT package_json FROM plan_actor_animation_exports WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                (user["id"], plan_id),
+            ).fetchone()
+        package = json.loads(row["package_json"]) if row else None
     if not row:
         raise HTTPException(404, "No actor animation export exists for this plan.")
-    return json.loads(row["package_json"])
+    return package
 
 
 @router.get("/pipeline/plans/{plan_id}/release-readiness")
