@@ -143,3 +143,31 @@ def list_plan_artifacts(user_id: str, plan_id: str, artifact_type: str, *, clien
 def delete_plan_artifacts(user_id: str, plan_id: str, artifact_type: str, *, client=None):
     _client(client).table("hifield_plan_artifacts").delete().eq(
         "user_id", user_id).eq("plan_id", plan_id).eq("artifact_type", artifact_type).execute()
+
+def save_plan_artifact(user_id: str, plan_id: str, artifact_type: str, artifact_id: str,
+                       payload: dict, status: str, now: float, *, client=None):
+    row = _one(_client(client).table("hifield_plan_artifacts").insert({
+        "id": artifact_id, "user_id": user_id, "plan_id": plan_id,
+        "artifact_type": artifact_type, "payload": payload, "status": status,
+        "created_at": now, "updated_at": now,
+    }).select("*").execute())
+    if not row:
+        raise SupabasePlatformStoreError("Production artifact insert did not return a record.")
+    return row
+
+
+def latest_plan_artifact(user_id: str, plan_id: str, artifact_type: str, *, client=None):
+    return _one(_client(client).table("hifield_plan_artifacts")
+                .select("id,payload,status,created_at,updated_at")
+                .eq("user_id", user_id).eq("plan_id", plan_id)
+                .eq("artifact_type", artifact_type)
+                .order("created_at", desc=True).limit(1).execute())
+
+
+def update_plan_artifact(user_id: str, plan_id: str, artifact_type: str, artifact_id: str,
+                         payload: dict, status: str, now: float, *, client=None):
+    response = _client(client).table("hifield_plan_artifacts").update({
+        "payload": payload, "status": status, "updated_at": now,
+    }).eq("id", artifact_id).eq("user_id", user_id).eq("plan_id", plan_id).eq(
+        "artifact_type", artifact_type).execute()
+    return bool(_rows(response))
