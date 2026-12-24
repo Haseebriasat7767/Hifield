@@ -31,6 +31,22 @@ def evaluate_environment(env: Mapping[str, str]) -> dict:
         "Authentication and worker secrets are distinct." if auth and worker and auth != worker
         else "Authentication and worker secrets must be distinct.")
 
+    auth_backend = env.get("HIFIELD_AUTH_BACKEND", "sqlite").strip().lower()
+    add("auth_backend", auth_backend in {"sqlite", "supabase"},
+        "Authentication backend is a supported value." if auth_backend in {"sqlite", "supabase"}
+        else "Set HIFIELD_AUTH_BACKEND to sqlite or supabase.")
+    if auth_backend == "supabase":
+        supabase_url = env.get("SUPABASE_URL", "").strip()
+        supabase_key = env.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+        parsed_supabase = urlsplit(supabase_url) if supabase_url else None
+        supabase_url_ok = bool(parsed_supabase and parsed_supabase.scheme == "https"
+                               and parsed_supabase.hostname and parsed_supabase.hostname.endswith(".supabase.co")
+                               and not parsed_supabase.username and not parsed_supabase.password)
+        add("supabase_auth_credentials", supabase_url_ok and bool(supabase_key),
+            "HTTPS Supabase project URL and backend-only service key are present; verify the key in the secret manager."
+            if supabase_url_ok and supabase_key
+            else "Set SUPABASE_URL to the project HTTPS endpoint and SUPABASE_SERVICE_ROLE_KEY in the backend secret manager.")
+
     bucket = env.get("HIFIELD_S3_BUCKET", "").strip()
     region = env.get("AWS_REGION", "").strip()
     add("private_object_storage_config", bool(bucket and region),
