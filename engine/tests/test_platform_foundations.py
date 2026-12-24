@@ -300,6 +300,70 @@ class PlatformFoundationTests(unittest.TestCase):
                 orchestrate_production(request, {"id": "tenant-a"})
         self.assertEqual(denied.exception.status_code, 404)
 
+    def test_clean_scanner_verdict_requires_parser_and_sha256(self):
+        import io
+        import json
+        from unittest.mock import patch
+        response = io.BytesIO(json.dumps({"verdict": "clean"}).encode())
+        with patch.dict("os.environ", {
+            "HIFIELD_MALWARE_SCAN_URL": "https://scanner.example.test/scan",
+            "HIFIELD_MALWARE_SCAN_TOKEN": "test-token",
+            "HIFIELD_S3_BUCKET": "private-bucket",
+        }), patch("urllib.request.urlopen", return_value=response):
+            with self.assertRaises(HTTPException) as denied:
+                platform_services._scan_storage_asset({
+                    "id": "asset-a", "object_key": "users/a/a.png",
+                    "content_type": "image/png", "size_bytes": 10,
+                })
+        self.assertEqual(denied.exception.status_code, 503)
+
+    def test_clean_scanner_verdict_accepts_parser_validated_digest(self):
+        import io
+        import json
+        from unittest.mock import patch
+        response = io.BytesIO(json.dumps({
+            "verdict": "clean", "format_valid": True,
+            "parser": "png-decoder", "scanned_sha256": "a" * 64,
+        }).encode())
+        with patch.dict("os.environ", {
+            "HIFIELD_MALWARE_SCAN_URL": "https://scanner.example.test/scan",
+            "HIFIELD_MALWARE_SCAN_TOKEN": "test-token",
+            "HIFIELD_S3_BUCKET": "private-bucket",
+        }), patch("urllib.request.urlopen", return_value=response):
+            verdict = platform_services._scan_storage_asset({
+                "id": "asset-a", "object_key": "users/a/a.png",
+                "content_type": "image/png", "size_bytes": 10,
+            })
+        self.assertEqual(verdict, "clean")
+
+    def test_storage_retention_includes_stale_scan_and_quarantine_states(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "platform.sqlite3"
+            deleted_objects = []
+            fake_client = types.SimpleNamespace(
+                delete_object=lambda **kwargs: deleted_objects.append(kwargs["Key"])
+            )
+            fake_boto3 = types.SimpleNamespace(client=lambda *args, **kwargs: fake_client)
+            now = 3_000_000
+            with patch.object(platform_services, "DB", database), patch.dict(
+                "os.environ", {"HIFIELD_S3_BUCKET": "private-bucket", "AWS_REGION": "us-east-1"}
+            ), patch.dict("sys.modules", {"boto3": fake_boto3}):
+                platform_services.init_platform()
+                with platform_services.db() as conn:
+                    conn.execute(
+                        "INSERT INTO users(id,email,password_hash,created_at,role) VALUES(?,?,?,?,?)",
+                        ("tenant-a", "a@example.test", "unused", 1, "user"),
+                    )
+                    conn.executemany(
+                        "INSERT INTO storage_assets(id,user_id,object_key,filename,content_type,size_bytes,status,created_at,uploaded_at) "
+                        "VALUES(?,?,?,?,?,?,?,?,?)",
+                        [("stale-scan", "tenant-a", "users/a/stale.png", "stale.png", "image/png", 10, "pending_scan", now-15*86400, now-15*86400),
+                         ("old-quarantine", "tenant-a", "users/a/bad.png", "bad.png", "image/png", 10, "quarantined", now-31*86400, now-31*86400)],
+                    )
+                result = platform_services.cleanup_abandoned_storage_assets({"id": "tenant-a"}, now)
+                self.assertEqual(result["deleted_count"], 2)
+                self.assertEqual(set(deleted_objects), {"users/a/stale.png", "users/a/bad.png"})
+
     def test_upload_intent_route_is_bound_to_upload_intent_handler(self):
         route = next(
             item for item in platform_services.router.routes
