@@ -2349,7 +2349,7 @@ def run_plan_final_cut_review(plan_id: str, user=Depends(current_user)):
         raise HTTPException(409, "All planned shots must succeed before final-cut analysis.")
     if _supabase_platform_data_enabled():
         director_row = _latest_plan_artifact(user["id"], plan_id, "director_review")
-        audio_rows = []
+        audio_rows = _audio_asset_rows(user["id"], plan_id, {"dialogue"})
         director_report = dict(director_row["payload"]) if director_row else None
     else:
         with db() as c:
@@ -2367,13 +2367,20 @@ def run_plan_final_cut_review(plan_id: str, user=Depends(current_user)):
     if director_report.get("source_manifest") != _quality_source_manifest(jobs):
         raise HTTPException(409, "The source footage changed after director review. Run a fresh director review.")
     try:
-        report = build_final_cut_report(
-            director_report, [json.loads(row["asset_json"]) for row in audio_rows]
-        )
+        dialogue_assets = ([row["payload"] for row in audio_rows] if _supabase_platform_data_enabled()
+                           else [json.loads(row["asset_json"]) for row in audio_rows])
+        report = build_final_cut_report(director_report, dialogue_assets)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     report["plan_id"] = plan_id
     report["source_manifest"] = _quality_source_manifest(jobs)
+    report["review_id"] = uuid.uuid4().hex
+    if _supabase_platform_data_enabled():
+        _save_plan_record(user["id"], plan_id, "final_cut_review", report["review_id"], report, "complete")
+    else:
+        with db() as c:
+            c.execute("INSERT INTO plan_final_cut_reviews(id,user_id,plan_id,report_json,source_manifest,created_at) VALUES(?,?,?,?,?,?)",
+                      (report["review_id"], user["id"], plan_id, json.dumps(report), report["source_manifest"], time.time()))
     return report
 
 
