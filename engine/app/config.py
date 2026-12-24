@@ -37,6 +37,8 @@ class Settings:
     project_backend: str = os.getenv("HIFIELD_PROJECTS_BACKEND", "sqlite").strip().lower()
     render_poll_interval: float = float(os.getenv("HIFIELD_RENDER_POLL_INTERVAL", "1.0"))
     render_max_attempts: int = int(os.getenv("HIFIELD_RENDER_MAX_ATTEMPTS", "3"))
+    render_backend: str = os.getenv("HIFIELD_RENDER_QUEUE_BACKEND", "sqlite").strip().lower()
+    render_lease_seconds: int = max(3601, int(os.getenv("HIFIELD_RENDER_LEASE_SECONDS", "3900")))
     request_timeout: int = int(os.getenv("HIFIELD_REQUEST_TIMEOUT", "120"))
     max_output_tokens: int = int(os.getenv("HIFIELD_MAX_OUTPUT_TOKENS", "6000"))
     tracking_model: str = os.getenv("HIFIELD_TRACKING_MODEL", "yolo11n.pt")
