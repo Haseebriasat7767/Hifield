@@ -1990,7 +1990,7 @@ def run_plan_director_review(plan_id: str, user=Depends(current_user)):
     if _supabase_platform_data_enabled():
         quality_row = _latest_plan_artifact(user["id"], plan_id, "quality_review")
         continuity_row = _latest_plan_artifact(user["id"], plan_id, "continuity_review")
-        audio_rows = []
+        audio_rows = _audio_asset_rows(user["id"], plan_id)
     else:
         with db() as c:
             quality_row = c.execute("SELECT report_json FROM plan_quality_reviews WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1", (user["id"], plan_id)).fetchone()
@@ -2001,7 +2001,8 @@ def run_plan_director_review(plan_id: str, user=Depends(current_user)):
             plan_id, jobs,
             (dict(quality_row["payload"]) if _supabase_platform_data_enabled() and quality_row else json.loads(quality_row["report_json"]) if quality_row else None),
             (dict(continuity_row["payload"]) if _supabase_platform_data_enabled() and continuity_row else json.loads(continuity_row["report_json"]) if continuity_row else None),
-            [json.loads(row["asset_json"]) for row in audio_rows],
+            ([row["payload"] for row in audio_rows] if _supabase_platform_data_enabled()
+             else [json.loads(row["asset_json"]) for row in audio_rows]),
         )
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -3243,27 +3244,35 @@ def approve_audio_visual_sync_review(plan_id: str, data: AudioVisualSyncApproval
 @router.post("/pipeline/plans/{plan_id}/audio-visual-sync/correction-plan")
 def create_audio_visual_correction_plan(plan_id: str, user=Depends(current_user)):
     """Create reviewable timing fixes from the latest current sync report; never applies edits."""
-    with db() as c:
-        row = c.execute(
-            "SELECT id,report_json,source_manifest,status FROM plan_audio_visual_sync "
-            "WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
-            (user["id"], plan_id),
-        ).fetchone()
+    if _supabase_platform_data_enabled():
+        row = _latest_record_row(user["id"], plan_id, "audio_visual_sync")
+        report = dict((row or {}).get("payload", {}).get("report") or {})
+        source_manifest = (row or {}).get("payload", {}).get("source_manifest")
+        review_status = row.get("status") if row else None
+    else:
+        with db() as c:
+            row = c.execute(
+                "SELECT id,report_json,source_manifest,status FROM plan_audio_visual_sync "
+                "WHERE user_id=? AND plan_id=? ORDER BY created_at DESC LIMIT 1",
+                (user["id"], plan_id),
+            ).fetchone()
+        report = json.loads(row["report_json"]) if row else None
+        source_manifest = row["source_manifest"] if row else None
+        review_status = row["status"] if row else None
     if not row:
         raise HTTPException(404, "Run an audio-visual synchronization review first.")
     _, current_manifest = _build_account_audio_visual_sync(
-        plan_id, user["id"], json.loads(row["report_json"]).get("tolerance_seconds", 0.12)
+        plan_id, user["id"], report.get("tolerance_seconds", 0.12)
     )
-    if current_manifest != row["source_manifest"]:
+    if current_manifest != source_manifest:
         raise HTTPException(409, "The synchronization report is stale. Run a fresh review before planning corrections.")
-    report = json.loads(row["report_json"])
     report["review_id"] = row["id"]
     try:
         plan = build_sync_correction_plan(report)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    plan["source_manifest"] = row["source_manifest"]
-    plan["source_review_status"] = row["status"]
+    plan["source_manifest"] = source_manifest
+    plan["source_review_status"] = review_status
     return plan
 
 
