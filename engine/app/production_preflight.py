@@ -54,6 +54,21 @@ def evaluate_environment(env: Mapping[str, str]) -> dict:
     if platform_backend == "supabase" and auth_backend != "supabase":
         add("shared_supabase_account_identity", False,
             "Supabase platform data requires HIFIELD_AUTH_BACKEND=supabase so project/job ownership uses durable account IDs.")
+    if platform_backend == "supabase":
+        add("production_artifact_persistence", auth_backend == "supabase",
+            "Production workflow artifacts use the owner-scoped Supabase repository."
+            if auth_backend == "supabase"
+            else "Production artifacts require the shared Supabase account identity backend.")
+        migration_verified = env.get("HIFIELD_SQLITE_MIGRATION_VERIFIED", "").strip().lower() == "true"
+        add("sqlite_migration_verified", migration_verified,
+            "The operator attests that legacy SQLite data was migrated and reconciled."
+            if migration_verified
+            else "Set HIFIELD_SQLITE_MIGRATION_VERIFIED=true only after completing and reconciling the SQLite export/backfill/rollback plan.")
+        worker_deployed = env.get("HIFIELD_ORCHESTRATOR_WORKER_DEPLOYED", "").strip().lower() == "true"
+        add("orchestrator_worker_deployed", worker_deployed,
+            "The dedicated Supabase orchestrator worker deployment is attested."
+            if worker_deployed
+            else "Deploy and verify the dedicated orchestrator worker, then set HIFIELD_ORCHESTRATOR_WORKER_DEPLOYED=true.")
 
     projects_backend = env.get("HIFIELD_PROJECTS_BACKEND", "sqlite").strip().lower()
     render_backend = env.get("HIFIELD_RENDER_QUEUE_BACKEND", "sqlite").strip().lower()
