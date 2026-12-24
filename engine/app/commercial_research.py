@@ -239,7 +239,7 @@ def security_posture(user=Depends(current_user)):
             "render_tenant_isolation": "render status, retry and output are owner-scoped",
             "static_media_authorization": "render, project artifacts and account character-media namespaces are owner-checked; unknown/root media paths fail closed",
             "generation_asset_ownership": "partial; authenticated image/audio outputs use account namespaces, video jobs are owner-checked, and S3 uploads have an owner-scoped pending-scan registry; provider tasks, legacy assets and downloads still need coverage",
-            "platform_resource_authorization": "requires endpoint-by-endpoint ownership verification and cross-account negative tests",
+            "platform_resource_authorization": "plan records, usage, jobs, research experiments/evaluations and billing reservations use account-scoped predicates; cross-tenant tests cover research and reservation actions; remaining provider/analysis resources still require a complete endpoint audit",
             "rate_limiting": "shared atomic Redis sliding-window limiter when HIFIELD_REDIS_URL is configured (fails closed on outage); process-local fallback otherwise; 50 MB declared-body cap enabled; proxy streaming limits required",
             "security_response_headers": "baseline headers enabled",
             "mfa_and_account_recovery": "not_implemented; refresh rotation and session revocation are implemented",
