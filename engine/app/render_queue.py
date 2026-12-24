@@ -1,7 +1,7 @@
 """Durable render queue with SQLite-local and optional Supabase/PostgreSQL backends.
 
 The cloud backend uses atomic PostgreSQL claims and lease-token fencing. Render
-media itself remains local until a shared object-storage worker is deployed.
+inputs remain local; completed outputs can be placed in private shared storage.
 """
 import json
 import sqlite3
