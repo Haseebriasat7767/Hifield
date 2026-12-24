@@ -71,9 +71,12 @@ class CharacterMediaTenantIsolationTests(unittest.TestCase):
 
     def test_private_supabase_render_input_requires_matching_owner_and_owned_project(self):
         reference = "supabase-object://alice/project-a/assets/clip.mp4"
-        with patch("app.projects.project_owned_by", return_value=True):
+        clean_asset = [{"media_url": reference, "metadata": {"scan_status": "available"}}]
+        with patch("app.projects.project_owned_by", return_value=True), patch("app.projects.list_assets", return_value=clean_asset):
             self.assertTrue(account_media_url_owned(reference, "alice"))
-        with patch("app.projects.project_owned_by", return_value=False):
+        with patch("app.projects.project_owned_by", return_value=False), patch("app.projects.list_assets", return_value=clean_asset):
+            self.assertFalse(account_media_url_owned(reference, "alice"))
+        with patch("app.projects.project_owned_by", return_value=True), patch("app.projects.list_assets", return_value=[{"media_url": reference, "metadata": {"scan_status": "pending_scan"}}]):
             self.assertFalse(account_media_url_owned(reference, "alice"))
         self.assertFalse(account_media_url_owned(reference, "bob"))
         self.assertFalse(account_media_url_owned(
