@@ -1480,12 +1480,17 @@ def save_plan_identity_references(plan_id: str, data: PlanIdentityReferenceBatch
         profiles.append({"profile_id": uuid.uuid4().hex, "entity_type": item.entity_type,
             "name": item.name, "reference_image_url": item.reference_image_url,
             "description": item.description, "visual_attributes": item.visual_attributes, "status": "active"})
-    with db() as c:
-        c.execute("DELETE FROM plan_identity_refs WHERE user_id=? AND plan_id=?", (user["id"], plan_id))
-        for profile in profiles:
-            c.execute("INSERT INTO plan_identity_refs(id,user_id,plan_id,profile_json,created_at) VALUES(?,?,?,?,?)",
-                      (profile["profile_id"], user["id"], plan_id, json.dumps(profile), time.time()))
-        c.execute("DELETE FROM plan_continuity_reviews WHERE user_id=? AND plan_id=?", (user["id"], plan_id))
+    if _supabase_platform_data_enabled():
+        from . import supabase_platform_store as store
+        store.replace_plan_artifacts(user["id"], plan_id, "identity_reference", profiles, time.time())
+        store.delete_plan_artifacts(user["id"], plan_id, "continuity_review")
+    else:
+        with db() as c:
+            c.execute("DELETE FROM plan_identity_refs WHERE user_id=? AND plan_id=?", (user["id"], plan_id))
+            for profile in profiles:
+                c.execute("INSERT INTO plan_identity_refs(id,user_id,plan_id,profile_json,created_at) VALUES(?,?,?,?,?)",
+                          (profile["profile_id"], user["id"], plan_id, json.dumps(profile), time.time()))
+            c.execute("DELETE FROM plan_continuity_reviews WHERE user_id=? AND plan_id=?", (user["id"], plan_id))
     return {"plan_id": plan_id, "references_saved": len(profiles), "references": profiles,
             "note": "Changing canonical references resets previous continuity approval."}
 
@@ -1494,10 +1499,15 @@ def save_plan_identity_references(plan_id: str, data: PlanIdentityReferenceBatch
 def list_plan_identity_references(plan_id: str, user=Depends(current_user)):
     if not _account_plan_jobs(plan_id, user["id"]):
         raise HTTPException(404, "Production plan not found for this account.")
-    with db() as c:
-        rows = c.execute("SELECT profile_json FROM plan_identity_refs WHERE user_id=? AND plan_id=? ORDER BY created_at",
-                         (user["id"], plan_id)).fetchall()
-    return {"plan_id": plan_id, "references": [json.loads(row["profile_json"]) for row in rows]}
+    if _supabase_platform_data_enabled():
+        from . import supabase_platform_store as store
+        profiles = store.list_plan_artifacts(user["id"], plan_id, "identity_reference")
+    else:
+        with db() as c:
+            rows = c.execute("SELECT profile_json FROM plan_identity_refs WHERE user_id=? AND plan_id=? ORDER BY created_at",
+                             (user["id"], plan_id)).fetchall()
+        profiles = [json.loads(row["profile_json"]) for row in rows]
+    return {"plan_id": plan_id, "references": profiles}
 
 
 @router.post("/pipeline/plans/{plan_id}/continuity-review", status_code=201)
