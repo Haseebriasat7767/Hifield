@@ -334,6 +334,18 @@ def account_media_reference_allowed(url: str, user_id: str) -> bool:
 def account_media_url_owned(url: str, user_id: str) -> bool:
     """Prove a local media URL belongs to the requesting account before reuse."""
     value = str(url or "")
+    if value.startswith("supabase-object://"):
+        key = value[len("supabase-object://"):]
+        parts = key.split("/", 2)
+        if len(parts) != 3 or parts[0] != str(user_id):
+            return False
+        try:
+            from .supabase_storage import object_key
+            object_key(parts[0], parts[1], parts[2])
+        except (ImportError, ValueError):
+            return False
+        from .projects import project_owned_by
+        return bool(project_owned_by(parts[1], user_id))
     try:
         parsed = urlsplit(value)
     except ValueError:
