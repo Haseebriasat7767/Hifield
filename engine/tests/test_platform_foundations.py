@@ -185,6 +185,11 @@ class PlatformFoundationTests(unittest.TestCase):
                     "ContentType": "image/png",
                     "ServerSideEncryption": "AES256",
                 },
+                get_object=lambda **kwargs: {
+                    "Body": types.SimpleNamespace(
+                        read=lambda size: b"\x89PNG\r\n\x1a\n" + b"x" * 4088
+                    )
+                },
             )
             fake_boto3 = types.SimpleNamespace(client=lambda *args, **kwargs: fake_client)
             with patch.object(platform_services, "DB", database), patch.dict(
@@ -220,12 +225,12 @@ class PlatformFoundationTests(unittest.TestCase):
 
     def test_upload_signature_validation_rejects_mime_spoofing(self):
         cases = [
-            ("image/png", b"\\x89PNG\\r\\n\\x1a\\nrest", True),
+            ("image/png", b"\x89PNG\r\n\x1a\nrest", True),
             ("image/png", b"<html>not an image", False),
-            ("image/jpeg", b"\\xff\\xd8\\xffrest", True),
+            ("image/jpeg", b"\xff\xd8\xffrest", True),
             ("image/webp", b"RIFF1234WEBPrest", True),
             ("video/mp4", b"0000ftypisom", True),
-            ("video/webm", b"\\x1a\\x45\\xdf\\xa3rest", True),
+            ("video/webm", b"\x1a\x45\xdf\xa3rest", True),
             ("model/gltf-binary", b"glTFrest", True),
             ("audio/ogg", b"OggSrest", True),
             ("application/json", b' {"ok":true}', True),
@@ -244,7 +249,7 @@ class PlatformFoundationTests(unittest.TestCase):
         import os
         cases = [
             {"filename": "../private.png", "content_type": "image/png", "size_bytes": 1024},
-            {"filename": "bad\\\\name.png", "content_type": "image/png", "size_bytes": 1024},
+            {"filename": "bad\\name.png", "content_type": "image/png", "size_bytes": 1024},
             {"filename": "payload.svg", "content_type": "image/svg+xml", "size_bytes": 1024},
             {"filename": "large.mp4", "content_type": "video/mp4", "size_bytes": 50 * 1024 * 1024 + 1},
             {"filename": "empty.mp4", "content_type": "video/mp4", "size_bytes": 0},
