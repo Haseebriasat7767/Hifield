@@ -877,9 +877,10 @@ def solve_project_camera_path(project_id: str, request: dict):
 
 
 @app.post("/api/v1/projects/{project_id}/character-creator/generate", status_code=201)
-def generate_character_concept(project_id: str, request: CharacterConceptRequest):
+def generate_character_concept(project_id: str, request: CharacterConceptRequest, request_context: Request):
     """Generate a character turnaround concept and register it as a project identity profile."""
     try:
+        user = request_context.state.hifield_user
         from .projects import get_project
         get_project(project_id)
         visual_style = request.visual_style
