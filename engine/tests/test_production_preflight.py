@@ -10,6 +10,8 @@ class ProductionPreflightTests(unittest.TestCase):
             "HIFIELD_WORKER_SECRET": "w" * 48,
             "HIFIELD_AUTH_BACKEND": "supabase",
             "HIFIELD_PLATFORM_DATA_BACKEND": "supabase",
+            "HIFIELD_SQLITE_MIGRATION_VERIFIED": "true",
+            "HIFIELD_ORCHESTRATOR_WORKER_DEPLOYED": "true",
             "HIFIELD_PROJECTS_BACKEND": "supabase",
             "HIFIELD_RENDER_QUEUE_BACKEND": "supabase",
             "HIFIELD_MEDIA_STORAGE_BACKEND": "supabase",
@@ -64,6 +66,14 @@ class ProductionPreflightTests(unittest.TestCase):
         self.assertNotIn("shared_supabase_account_identity", [
             item["name"] for item in report["checks"] if item["status"] == "blocked"
         ])
+
+    def test_cloud_profile_requires_sqlite_migration_and_worker_attestation(self):
+        env = dict(self.env, HIFIELD_SQLITE_MIGRATION_VERIFIED="false",
+                   HIFIELD_ORCHESTRATOR_WORKER_DEPLOYED="false")
+        report = evaluate_environment(env)
+        blocked = {item["name"] for item in report["checks"] if item["status"] == "blocked"}
+        self.assertIn("sqlite_migration_verified", blocked)
+        self.assertIn("orchestrator_worker_deployed", blocked)
 
     def test_sqlite_projects_or_render_queue_block_cloud_staging(self):
         report = evaluate_environment(dict(self.env, HIFIELD_PROJECTS_BACKEND="sqlite"))
