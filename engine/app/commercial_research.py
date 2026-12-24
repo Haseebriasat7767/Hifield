@@ -238,9 +238,9 @@ def security_posture(user=Depends(current_user)):
             "tenant_isolation_all_legacy_routes": "partial; project and selected generation resources are owner-checked, but every legacy route and asset still requires endpoint-by-endpoint verification",
             "render_tenant_isolation": "render status, retry and output are owner-scoped",
             "static_media_authorization": "render and allowlisted project artifact paths are owner-checked; all other media paths fail closed",
-            "generation_asset_ownership": "incomplete; image/video provider jobs and root-level media need durable owner-linked asset records",
+            "generation_asset_ownership": "partial; authenticated image outputs use account namespaces and video jobs are owner-checked, but all provider tasks, legacy assets and uploads need a durable owner-linked registry",
             "platform_resource_authorization": "requires endpoint-by-endpoint ownership verification and cross-account negative tests",
-            "rate_limiting": "per-process in-memory safety limiter only; shared production limiter required",
+            "rate_limiting": "per-process limits; login/register throttles and 50 MB declared-body cap enabled; shared and streaming limits required",
             "security_response_headers": "baseline headers enabled",
             "mfa_and_account_recovery": "not_implemented",
             "secret_management": "deployment_required",
@@ -250,11 +250,13 @@ def security_posture(user=Depends(current_user)):
             "backup_restore_and_monitoring": "deployment_required",
             "external_security_assessment": "not_completed"
         },
+        "remote_reference_policy": "HTTPS reconstruction references restricted to explicitly configured hosts; provider redirect behavior requires verification",
+        "request_size_policy": "50 MB declared Content-Length cap; proxy-level streamed-body cap required",
         "public_launch_allowed": False,
         "blockers": [
             "complete and test ownership for every generation job, provider task, uploaded/generated asset, and project-linked platform resource",
             "add refresh-token rotation, revocation, MFA, verified account recovery, and account/session management",
-            "replace process-local throttling with shared limits; add body-size limits and abuse monitoring",
+            "replace process-local throttling with shared limits; enforce streamed-body limits and abuse monitoring",
             "deploy private object storage, malware scanning, managed secrets, TLS, and authenticated distributed workers",
             "deploy durable queueing, audit logs, monitoring, backups, and verified restore procedures",
             "complete dependency/secret/container scanning, external penetration testing, and incident-response procedures"
