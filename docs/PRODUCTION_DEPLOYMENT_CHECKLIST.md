@@ -28,6 +28,7 @@ This checklist is an operational gate, not a declaration that production deploym
 - [ ] Use per-object ownership metadata, encryption at rest, short-lived signed downloads and lifecycle retention.
 - [ ] Keep object storage private; the upload-intent endpoint issues 10-minute account-prefixed PUT URLs with a signed 1–50 MiB size, allowlisted MIME type, restricted filename and AES-256 server-side encryption request.
 - [ ] Enforce bucket policy to require private access and encryption; verify the deployed bucket policy matches the upload contract.
+- [ ] Integrate malware scanning and file-signature validation for `pending_scan` assets; only transition assets to usable state after a clean scan, and quarantine/delete rejected objects.
 - [ ] Enable malware/content scanning and actual file-signature validation for user uploads before processing or provider submission.
 - [ ] Deploy a durable distributed queue with authenticated worker identities, leases and retry/dead-letter handling.
 - [ ] Configure automated encrypted backups and perform a documented restore drill.
