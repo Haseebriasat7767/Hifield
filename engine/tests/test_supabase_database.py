@@ -59,3 +59,30 @@ def test_asset_insert_requires_owned_project():
     with pytest.raises(FileNotFoundError):
         repository.add_asset("p1", {"asset_type": "image", "name": "secret"}, "bob", client=client)
     assert client.rows.get("project_assets", []) == []
+
+
+def test_continuity_update_and_delete_are_owner_scoped():
+    client = FakeClient({
+        "projects": [{"project_id": "p1", "owner_id": "alice"}],
+        "continuity_facts": [{"project_id": "p1", "fact_id": "f1", "owner_id": "alice", "name": "Hero"}],
+    })
+    updated = repository.update_continuity_fact("p1", "f1", "alice", {"name": "Lead"}, client=client)
+    assert updated["name"] == "Lead"
+    with pytest.raises(FileNotFoundError):
+        repository.update_continuity_fact("p1", "f1", "bob", {"name": "Intruder"}, client=client)
+    assert repository.delete_continuity_fact("p1", "f1", "alice", client=client)["deleted"] is True
+    with pytest.raises(FileNotFoundError):
+        repository.delete_continuity_fact("p1", "f1", "alice", client=client)
+
+
+def test_continuity_context_reads_only_canonical_facts_for_owner():
+    client = FakeClient({
+        "projects": [{"project_id": "p1", "owner_id": "alice"}],
+        "continuity_facts": [
+            {"project_id": "p1", "owner_id": "alice", "fact_id": "a", "status": "canon", "name": "A"},
+            {"project_id": "p1", "owner_id": "alice", "fact_id": "b", "status": "proposed", "name": "B"},
+            {"project_id": "p1", "owner_id": "bob", "fact_id": "c", "status": "canon", "name": "C"},
+        ],
+    })
+    result = repository.continuity_context("p1", "alice", client=client)
+    assert [fact["name"] for fact in result["canonical_facts"]] == ["A"]
