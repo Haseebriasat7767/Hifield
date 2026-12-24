@@ -39,7 +39,10 @@ def generate_speech(text: str, voice: str, instructions: str, user_id: str | Non
                 audio_bytes = response.read()
             if not audio_bytes or not (audio_bytes.startswith(b"ID3") or audio_bytes[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2")):
                 raise AudioProviderError("Speech provider returned an empty or unrecognized MP3 response.")
-            root = Path(__file__).resolve().parent.parent / settings.media_dir / "audio"
+            if not user_id:
+                raise AudioProviderError("Authenticated account ownership is required for speech output.")
+            safe_user = "".join(ch for ch in str(user_id) if ch.isalnum() or ch in "-_")[:80] or "user"
+            root = Path(__file__).resolve().parent.parent / settings.media_dir / "characters" / safe_user / "audio"
             root.mkdir(parents=True, exist_ok=True)
             filename = f"{uuid.uuid4().hex}.mp3"
             audio_path = root / filename
@@ -57,7 +60,7 @@ def generate_speech(text: str, voice: str, instructions: str, user_id: str | Non
                 except (OSError, ValueError, subprocess.SubprocessError):
                     duration_seconds = None
             record_usage_event(user_id, "speech_generation", candidate["provider"], model, len(text), "characters", {"voice": voice})
-            return {"id": filename[:-4], "url": f"/media/audio/{filename}", "voice": voice, "provider": candidate["provider"], "model": model, "format": "mp3", "characters": len(text), "text": text, "duration_seconds": duration_seconds, "route_attempts": index + 1}
+            return {"id": filename[:-4], "url": f"/media/characters/{safe_user}/audio/{filename}", "voice": voice, "provider": candidate["provider"], "model": model, "format": "mp3", "characters": len(text), "text": text, "duration_seconds": duration_seconds, "route_attempts": index + 1}
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:1200]
             last_error = AudioProviderError(f"Speech provider {candidate['provider']}/{model} returned HTTP {exc.code}: {detail}")
