@@ -638,17 +638,34 @@ def assemble_pipeline(data:PipelineBuildRequest,user=Depends(current_user)):
 
 @router.post("/storage/upload-intent")
 def storage_upload_intent(data:dict,user=Depends(current_user)):
+    """Issue a short-lived, account-scoped upload URL with a signed size/type contract."""
     bucket=os.getenv("HIFIELD_S3_BUCKET","")
     if not bucket:raise HTTPException(503,"Cloud storage is not configured. Set HIFIELD_S3_BUCKET and AWS credentials.")
-    name=str(data.get("filename","asset.bin"))[:180]
-    if "/" in name or "\\\\" in name or name in (".",".."):raise HTTPException(422,"Invalid filename.")
-    content_type=str(data.get("content_type","application/octet-stream"))[:120]
+    name=str(data.get("filename","asset.bin"))
+    if (len(name)>128 or name in (".","..") or
+        not __import__("re").fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}",name)):
+        raise HTTPException(422,"Filename must use only letters, numbers, dot, underscore or hyphen.")
+    content_type=str(data.get("content_type","application/octet-stream")).lower()
+    allowed_types={
+        "application/octet-stream","application/json","model/gltf-binary",
+        "image/jpeg","image/png","image/webp",
+        "audio/mpeg","audio/mp4","audio/wav","audio/x-wav","audio/ogg",
+        "video/mp4","video/webm",
+    }
+    if content_type not in allowed_types:
+        raise HTTPException(422,"Unsupported upload content type.")
+    size_bytes=data.get("size_bytes")
+    if isinstance(size_bytes,bool) or not isinstance(size_bytes,int) or not 1<=size_bytes<=50*1024*1024:
+        raise HTTPException(422,"size_bytes must be an integer between 1 and 52428800.")
     try:
         import boto3
         client=boto3.client("s3",region_name=os.getenv("AWS_REGION"))
         key=f"users/{user['id']}/{uuid.uuid4().hex}/{name}"
-        url=client.generate_presigned_url("put_object",Params={"Bucket":bucket,"Key":key,"ContentType":content_type},ExpiresIn=600)
-        return {"upload_url":url,"object_key":key,"method":"PUT","expires_in":600,"storage":"s3"}
+        params={"Bucket":bucket,"Key":key,"ContentType":content_type,
+                "ContentLength":size_bytes,"ServerSideEncryption":"AES256"}
+        url=client.generate_presigned_url("put_object",Params=params,ExpiresIn=600)
+        return {"upload_url":url,"object_key":key,"method":"PUT","expires_in":600,
+                "size_bytes":size_bytes,"content_type":content_type,"storage":"s3"}
     except ImportError:raise HTTPException(503,"Install boto3 to enable S3 storage.")
     except Exception:raise HTTPException(502,"Could not create a cloud storage upload URL.")
 
