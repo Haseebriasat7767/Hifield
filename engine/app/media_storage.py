@@ -39,3 +39,19 @@ def resolve_private_media_reference(reference: str, owner_id: str | None) -> str
     except ValueError as exc:
         raise PermissionError("Private media reference is invalid.") from exc
     return create_signed_download_url_for_key(key, expires_in=300)
+
+
+def download_render_input(reference: str, owner_id: str | None, destination: Path) -> Path:
+    """Resolve an authorized private object reference into worker-local staging."""
+    if not owner_id or not isinstance(reference, str) or not reference.startswith(OBJECT_MARKER):
+        raise PermissionError("An authenticated owner and private object reference are required.")
+    key = reference[len(OBJECT_MARKER):]
+    parts = key.split("/", 2)
+    if len(parts) != 3 or parts[0] != owner_id:
+        raise PermissionError("Private media input does not belong to this owner.")
+    from .supabase_storage import download_object_to_file, object_key
+    try:
+        object_key(parts[0], parts[1], parts[2])
+    except ValueError as exc:
+        raise PermissionError("Private media input reference is invalid.") from exc
+    return download_object_to_file(key, destination)
