@@ -44,6 +44,8 @@ class PlatformFoundationTests(unittest.TestCase):
             self.assertIn("plan_repair_tasks", names)
             self.assertIn("plan_dialogue_animations", names)
             self.assertIn("plan_dialogue_acting", names)
+            self.assertIn("auth_sessions", names)
+            self.assertIn("security_audit_events", names)
             self.assertIn("plan_audio_visual_sync", names)
             with sqlite3.connect(database) as conn:
                 columns = {row[1] for row in conn.execute("PRAGMA table_info(plan_audio_visual_sync)")}
@@ -77,6 +79,14 @@ class PlatformFoundationTests(unittest.TestCase):
                 )
                 with self.assertRaises(HTTPException):
                     platform_services.current_user("Bearer " + token_b)
+
+                with sqlite3.connect(database) as conn:
+                    actions = [row[0] for row in conn.execute(
+                        "SELECT action FROM security_audit_events ORDER BY created_at"
+                    )]
+                self.assertIn("session.created", actions)
+                self.assertIn("session.revoked", actions)
+                self.assertIn("sessions.revoked_all", actions)
 
     def test_upload_intent_rejects_unsafe_names_types_and_sizes(self):
         import os
