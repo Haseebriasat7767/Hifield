@@ -112,7 +112,7 @@ async def enforce_security_boundaries(request: Request, call_next):
         except ValueError:
             from starlette.responses import JSONResponse
             return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length."})
-        max_body_bytes = 2 * 1024 * 1024 * 1024 if path.endswith("/assets/upload") else 50 * 1024 * 1024
+        max_body_bytes = 2 * 1024 * 1024 * 1024 + 1024 * 1024 if path.endswith("/assets/upload") else 50 * 1024 * 1024
         if int(content_length) > max_body_bytes:
             from starlette.responses import JSONResponse
             return JSONResponse(status_code=413, content={"detail": "Request body exceeds the configured upload limit."})
