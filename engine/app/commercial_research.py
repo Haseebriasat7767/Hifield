@@ -227,27 +227,38 @@ async def billing_webhook(provider: str, request: Request,
 
 @router.get("/security/posture")
 def security_posture(user=Depends(current_user)):
-    return {"status": "pre_production", "checks": {
-        "password_hashing": "scrypt",
-        "signed_access_tokens": "HMAC with configured secret; 24-hour lifetime",
-        "account_scoped_platform_jobs": "implemented for platform job endpoints",
-        "tenant_isolation_all_legacy_routes": "partial; project and render jobs check ownership, remaining media and platform-resource audit required",
-        "api_authentication": "required on API routes except registration, login, public plan catalog and signed/internal callbacks",
-        "rate_limiting": "per-process in-memory limits; shared distributed limiter required",
-        "security_response_headers": "baseline headers enabled",
-        "mfa_and_recovery": "not_implemented",
-        "managed_secret_storage": "deployment_required",
-        "distributed_queue": "not_implemented",
-        "object_storage_access_controls": "deployment_required",
-        "audit_log_for_admin_actions": "not_implemented",
-        "backup_restore_drills": "deployment_required",
-        "observability_and_alerting": "deployment_required"
-    }, "public_launch_allowed": False,
-    "blockers": ["complete tenant ownership for every media object and project-linked platform resource",
-                 "replace per-process rate limits with a shared gateway/Redis limiter; add MFA, recovery and token rotation/revocation",
-                 "deploy managed secrets, private object storage and malware scanning",
-                 "use a distributed queue, monitoring, backups and tested recovery",
-                 "complete external penetration test and incident-response runbook"]}
+    """Conservative, evidence-based launch gate; never equates authentication with authorization."""
+    return {
+        "status": "pre_production",
+        "checks": {
+            "password_hashing": "scrypt",
+            "signed_access_tokens": "HMAC; 24-hour expiry; no refresh, revocation or device sessions",
+            "api_authentication": "middleware protects /api/v1 except documented public and internal callback routes",
+            "project_tenant_isolation": "project routes are owner-checked; legacy unowned projects fail closed",
+            "render_tenant_isolation": "render status, retry and output are owner-scoped",
+            "static_media_authorization": "render and allowlisted project artifact paths are owner-checked; all other media paths fail closed",
+            "generation_asset_ownership": "incomplete; image/video provider jobs and root-level media need durable owner-linked asset records",
+            "platform_resource_authorization": "requires endpoint-by-endpoint ownership verification and cross-account negative tests",
+            "rate_limiting": "per-process in-memory safety limiter only; shared production limiter required",
+            "security_response_headers": "baseline headers enabled",
+            "mfa_and_account_recovery": "not_implemented",
+            "secret_management": "deployment_required",
+            "private_object_storage_and_scanning": "deployment_required",
+            "distributed_queue_and_worker_identity": "deployment_required",
+            "audit_logging": "not_implemented",
+            "backup_restore_and_monitoring": "deployment_required",
+            "external_security_assessment": "not_completed"
+        },
+        "public_launch_allowed": False,
+        "blockers": [
+            "complete and test ownership for every generation job, provider task, uploaded/generated asset, and project-linked platform resource",
+            "add refresh-token rotation, revocation, MFA, verified account recovery, and account/session management",
+            "replace process-local throttling with shared limits; add body-size limits and abuse monitoring",
+            "deploy private object storage, malware scanning, managed secrets, TLS, and authenticated distributed workers",
+            "deploy durable queueing, audit logs, monitoring, backups, and verified restore procedures",
+            "complete dependency/secret/container scanning, external penetration testing, and incident-response procedures"
+        ]
+    }
 
 
 @router.get("/research/models")
