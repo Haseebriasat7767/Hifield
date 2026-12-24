@@ -222,7 +222,12 @@ def current_user(authorization: str|None=Header(default=None)):
         user["_session_id"]=payload["sid"]
         user["_refresh_family_id"]=session["family_id"]
         return user
-    except Exception: raise HTTPException(401,"Invalid or expired access token.")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        if _supabase_auth_enabled():
+            raise HTTPException(503,"Durable authentication storage is temporarily unavailable.") from exc
+        raise HTTPException(401,"Invalid or expired access token.")
 
 class Register(BaseModel):
     email:str=Field(min_length=5,max_length=254)
