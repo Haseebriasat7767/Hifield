@@ -544,13 +544,40 @@ def upload_project_asset(
             raise HTTPException(status_code=422, detail="Uploaded asset is empty.")
         from .supabase_storage import upload_file, delete_object
         uploaded = upload_file(user["id"], project_id, object_filename, temp_path, content_type)
+        from .supabase_storage import create_signed_download_url
+        import urllib.request
+        signed_url = create_signed_download_url(user["id"], project_id, object_filename, expires_in=300)
+        scan_payload = json.dumps({
+            "asset_id": uuid.uuid4().hex, "storage_provider": "supabase",
+            "bucket": uploaded["bucket"], "object_key": uploaded["key"],
+            "signed_download_url": signed_url, "content_type": content_type,
+            "size_bytes": total,
+        }).encode("utf-8")
+        scan_request = urllib.request.Request(
+            scanner_url, data=scan_payload, method="POST",
+            headers={"Authorization": "Bearer " + scanner_token, "Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(scan_request, timeout=45) as scan_response:
+                scan_result = json.loads(scan_response.read(16384).decode("utf-8"))
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail="Malware scanner unavailable; uploaded asset was not activated.") from exc
+        verdict = str(scan_result.get("verdict", "")).lower()
+        digest = str(scan_result.get("scanned_sha256", "")).lower()
+        parser = str(scan_result.get("parser", "")).strip()
+        valid_scan = (verdict == "clean" and scan_result.get("format_valid") is True and
+                      len(digest) == 64 and all(ch in "0123456789abcdef" for ch in digest) and bool(parser))
+        if not valid_scan:
+            status_code = 422 if verdict == "infected" else 503
+            raise HTTPException(status_code=status_code, detail="Asset failed malware, parser or integrity validation; it was not activated.")
         payload = {
             "asset_type": asset_type,
             "name": asset_name,
             "media_url": "supabase-object://" + uploaded["key"],
             "metadata": {"storage": "supabase", "bucket": uploaded["bucket"],
                          "object_key": uploaded["key"], "content_type": content_type,
-                         "size_bytes": total, "original_filename": original_name[:240]},
+                         "size_bytes": total, "original_filename": original_name[:240],
+                         "scan_status": "available", "scanned_sha256": digest, "scanner_parser": parser},
         }
         if settings.project_backend == "supabase":
             return supabase_database.add_asset(project_id, payload, user["id"])
