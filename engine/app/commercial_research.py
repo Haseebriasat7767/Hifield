@@ -232,7 +232,7 @@ def security_posture(user=Depends(current_user)):
         "status": "pre_production",
         "checks": {
             "password_hashing": "scrypt",
-            "signed_access_tokens": "HMAC; 24-hour expiry; persisted per-session revocation and active-session management; refresh rotation and device metadata not implemented",
+            "signed_access_tokens": "HMAC; 24-hour expiry; persisted session revocation; hashed 30-day refresh tokens rotate on use and replay revokes the family; device metadata not implemented",
             "api_authentication": "middleware protects /api/v1 except documented public and internal callback routes",
             "project_tenant_isolation": "project routes are owner-checked; legacy unowned projects fail closed",
             "tenant_isolation_all_legacy_routes": "partial; project and selected generation resources are owner-checked, but every legacy route and asset still requires endpoint-by-endpoint verification",
@@ -242,7 +242,7 @@ def security_posture(user=Depends(current_user)):
             "platform_resource_authorization": "requires endpoint-by-endpoint ownership verification and cross-account negative tests",
             "rate_limiting": "shared atomic Redis sliding-window limiter when HIFIELD_REDIS_URL is configured (fails closed on outage); process-local fallback otherwise; 50 MB declared-body cap enabled; proxy streaming limits required",
             "security_response_headers": "baseline headers enabled",
-            "mfa_and_account_recovery": "not_implemented",
+            "mfa_and_account_recovery": "not_implemented; refresh rotation and session revocation are implemented",
             "secret_management": "deployment_required",
             "private_object_storage_and_scanning": "upload intents and owner registry implemented; bucket policy, malware scanning and file-signature validation not completed",
             "distributed_queue_and_worker_identity": "deployment_required",
@@ -255,7 +255,7 @@ def security_posture(user=Depends(current_user)):
         "public_launch_allowed": False,
         "blockers": [
             "complete and test ownership for every generation job, provider task, uploaded/generated asset, and project-linked platform resource",
-            "add refresh-token rotation, MFA, verified email/account recovery and device metadata; session revocation/listing is implemented",
+            "add MFA, verified email/account recovery and device metadata; refresh rotation and session revocation/listing are implemented",
             "configure shared Redis throttling in production; enforce streamed-body limits and abuse monitoring",
             "enforce private object-storage bucket policy, integrate malware/signature scanning, managed secrets, TLS, and authenticated distributed workers",
             "deploy durable queueing, tamper-evident centralized audit logs, monitoring, backups, and verified restore procedures",
