@@ -19,6 +19,7 @@ class Settings:
     supabase_service_role_key: str = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
     supabase_storage_bucket: str = os.getenv("HIFIELD_SUPABASE_STORAGE_BUCKET", "hifield-assets")
     auth_backend: str = os.getenv("HIFIELD_AUTH_BACKEND", "sqlite").strip().lower()
+    platform_data_backend: str = os.getenv("HIFIELD_PLATFORM_DATA_BACKEND", "sqlite").strip().lower()
     media_storage_backend: str = os.getenv("HIFIELD_MEDIA_STORAGE_BACKEND", "local").strip().lower()
     meshy_api_key: str = os.getenv("HIFIELD_MESHY_API_KEY", "")
     meshy_model: str = os.getenv("HIFIELD_MESHY_MODEL", "meshy-7.5")
