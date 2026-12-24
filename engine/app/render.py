@@ -9,7 +9,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from .render_queue import initialize_queue, create_job, get_job, update_job, claim_next_job, retry_job
+from .render_queue import initialize_queue, create_job, get_job, get_worker_job, update_job, claim_next_job, retry_job
 from urllib.parse import urlsplit
 
 from .config import settings
@@ -49,7 +49,7 @@ def _write_job(job: dict) -> None:
 
 
 def _read_job(job_id: str) -> dict:
-    return get_job(job_id)
+    return get_worker_job(job_id)
 
 
 def build_video_grade_filter(clip: dict) -> str:
