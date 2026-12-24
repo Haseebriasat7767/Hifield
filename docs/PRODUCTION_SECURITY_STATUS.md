@@ -12,6 +12,7 @@ Last reviewed: 2026-12-24
 - Worker claim/complete/fail endpoints require the dedicated worker secret, use constant-time comparison, and now bind completion/failure to an unexpired per-claim lease token. Expired leases are reclaimed only for API-worker job kinds.
 - Billing webhook ingress verifies an HMAC signature and persistently deduplicates provider event IDs/payload hashes; provider settlement processing is intentionally not enabled.
 - Generated image API outputs are written beneath the authenticated account's private character-media namespace; image usage is attributed to that account.
+- Generated speech, music and sound-effect files are also written beneath the authenticated account's character-media namespace; the speech API now passes the authenticated owner into the generator.
 - Character reconstruction references must be owned local media or HTTPS URLs on explicitly configured trusted hosts; stored briefs are revalidated before provider submission.
 - Reused local media in film assembly, render inputs, plan identity references, music assets and approved shot repairs is checked against the requesting account's character, video, render or project ownership record; character references are rechecked before 3D provider fetches.
 - S3 upload intents are account-prefixed and short-lived, with a restricted filename/MIME contract, signed 1–50 MiB content length and an AES-256 server-side encryption request; bucket policy enforcement and content scanning remain deployment requirements.
