@@ -18,6 +18,8 @@ class AudioProviderError(RuntimeError):
 
 def generate_speech(text: str, voice: str, instructions: str, user_id: str | None = None) -> dict:
     """Create an MP3 voice performance using the ordered speech route."""
+    if not user_id:
+        raise AudioProviderError("Authenticated account ownership is required for speech output.")
     if not settings.api_key:
         raise EngineConfigurationError("Speech generation needs HIFIELD_API_KEY in engine/.env.")
     try:
@@ -39,8 +41,6 @@ def generate_speech(text: str, voice: str, instructions: str, user_id: str | Non
                 audio_bytes = response.read()
             if not audio_bytes or not (audio_bytes.startswith(b"ID3") or audio_bytes[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2")):
                 raise AudioProviderError("Speech provider returned an empty or unrecognized MP3 response.")
-            if not user_id:
-                raise AudioProviderError("Authenticated account ownership is required for speech output.")
             safe_user = "".join(ch for ch in str(user_id) if ch.isalnum() or ch in "-_")[:80] or "user"
             root = Path(__file__).resolve().parent.parent / settings.media_dir / "characters" / safe_user / "audio"
             root.mkdir(parents=True, exist_ok=True)
