@@ -35,6 +35,14 @@ class AudioGenerationValidationTests(unittest.TestCase):
                  (result["id"] + ".mp3")).is_file()
             )
 
+    def test_ownerless_audio_generation_is_rejected(self):
+        with self.assertRaisesRegex(AudioGenerationError, "Authenticated account ownership"):
+            generate_music("A score", 30, "")
+        with self.assertRaisesRegex(AudioGenerationError, "Authenticated account ownership"):
+            generate_sound_effect("A sound", 5, False, "")
+        with self.assertRaisesRegex(AudioGenerationError, "Authenticated account ownership"):
+            _save_audio(b"ID3" + b"x" * 256, ".mp3", "provider", "model", "prompt", "", "music")
+
     def test_music_requires_provider_key(self):
         with patch.dict(os.environ, {"HIFIELD_STABILITY_API_KEY": ""}):
             with self.assertRaisesRegex(AudioGenerationError, "HIFIELD_STABILITY_API_KEY"):
