@@ -919,6 +919,28 @@ def assemble_pipeline(data:PipelineBuildRequest,user=Depends(current_user)):
     return {"format":"HIFIELD_EDL_V1","title":data.title,"width":data.width,"height":data.height,"fps":data.fps,"clips":clips,"duration_seconds":cursor,"tracks":{"video":1,"audio":len(data.voice_assets)+len(data.music_assets)},"render_endpoint":"/api/v1/render","sync":"voice/music time-aligned on A1 and mixed by FFmpeg renderer"}
 
 @router.post("/storage/upload-intent")
+def upload_signature_matches(content_type: str, prefix: bytes) -> bool:
+    """Reject content whose leading bytes do not match its declared media type."""
+    if not isinstance(prefix, bytes) or not prefix:
+        return False
+    signatures = {
+        "image/png": lambda b: b.startswith(b"\\x89PNG\\r\\n\\x1a\\n"),
+        "image/jpeg": lambda b: b.startswith(b"\\xff\\xd8\\xff"),
+        "image/webp": lambda b: len(b) >= 12 and b[:4] == b"RIFF" and b[8:12] == b"WEBP",
+        "audio/wav": lambda b: len(b) >= 12 and b[:4] == b"RIFF" and b[8:12] == b"WAVE",
+        "audio/x-wav": lambda b: len(b) >= 12 and b[:4] == b"RIFF" and b[8:12] == b"WAVE",
+        "audio/mpeg": lambda b: b.startswith(b"ID3") or (len(b) >= 2 and b[0] == 0xFF and (b[1] & 0xE0) == 0xE0),
+        "audio/mp4": lambda b: len(b) >= 8 and b[4:8] == b"ftyp",
+        "audio/ogg": lambda b: b.startswith(b"OggS"),
+        "video/mp4": lambda b: len(b) >= 8 and b[4:8] == b"ftyp",
+        "video/webm": lambda b: b.startswith(b"\\x1a\\x45\\xdf\\xa3"),
+        "model/gltf-binary": lambda b: b.startswith(b"glTF"),
+        "application/json": lambda b: b.lstrip().startswith((b"{", b"[")),
+    }
+    validator = signatures.get(content_type.lower())
+    return bool(validator and validator(prefix))
+
+
 def storage_upload_intent(data:dict,user=Depends(current_user)):
     """Issue a short-lived, account-scoped upload URL with a signed size/type contract."""
     bucket=os.getenv("HIFIELD_S3_BUCKET","")
@@ -977,6 +999,10 @@ def complete_storage_upload(data:StorageUploadComplete,user=Depends(current_user
         import boto3
         client=boto3.client("s3",region_name=os.getenv("AWS_REGION"))
         head=client.head_object(Bucket=os.getenv("HIFIELD_S3_BUCKET",""),Key=row["object_key"])
+        sample=client.get_object(
+            Bucket=os.getenv("HIFIELD_S3_BUCKET",""),Key=row["object_key"],Range="bytes=0-4095"
+        )
+        prefix=sample["Body"].read(4096)
     except ImportError:
         raise HTTPException(503,"Install boto3 to enable S3 storage.")
     except Exception:
@@ -984,7 +1010,8 @@ def complete_storage_upload(data:StorageUploadComplete,user=Depends(current_user
     valid = (
         int(head.get("ContentLength",-1)) == int(row["size_bytes"]) and
         str(head.get("ContentType","")).lower() == str(row["content_type"]).lower() and
-        head.get("ServerSideEncryption") == "AES256"
+        head.get("ServerSideEncryption") == "AES256" and
+        upload_signature_matches(str(row["content_type"]),prefix)
     )
     now=time.time()
     with db() as c:
