@@ -49,6 +49,35 @@ class PlatformFoundationTests(unittest.TestCase):
                 columns = {row[1] for row in conn.execute("PRAGMA table_info(plan_audio_visual_sync)")}
             self.assertTrue({"status", "approved_by", "approval_note"}.issubset(columns))
 
+    def test_access_sessions_can_be_revoked_individually_and_account_wide(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "platform.sqlite3"
+            with patch.object(platform_services, "DB", database), patch.object(
+                platform_services, "TOKEN_SECRET", "test-secret-that-is-at-least-32-characters"
+            ):
+                platform_services.init_platform()
+                with platform_services.db() as conn:
+                    conn.execute(
+                        "INSERT INTO users(id,email,password_hash,created_at,role) VALUES(?,?,?,?,?)",
+                        ("tenant-a", "a@example.test", "unused", 1, "user"),
+                    )
+                token_a = platform_services._token("tenant-a")
+                token_b = platform_services._token("tenant-a")
+                user_a = platform_services.current_user("Bearer " + token_a)
+                self.assertEqual(user_a["id"], "tenant-a")
+                platform_services.logout(user_a)
+                with self.assertRaises(HTTPException):
+                    platform_services.current_user("Bearer " + token_a)
+                self.assertEqual(
+                    platform_services.current_user("Bearer " + token_b)["id"],
+                    "tenant-a",
+                )
+                platform_services.revoke_all_sessions(
+                    platform_services.current_user("Bearer " + token_b)
+                )
+                with self.assertRaises(HTTPException):
+                    platform_services.current_user("Bearer " + token_b)
+
     def test_upload_intent_rejects_unsafe_names_types_and_sizes(self):
         import os
         cases = [
