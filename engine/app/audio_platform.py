@@ -39,6 +39,7 @@ def _save(plan_id, user_id, kind, generated, data):
     if str(response_asset.get("url", "")).startswith("supabase-object://"):
         from .supabase_storage import create_signed_download_url_for_key
         key = response_asset["url"][len("supabase-object://"):]
+        response_asset["storage_ref"] = response_asset["url"]
         response_asset["url"] = create_signed_download_url_for_key(key, expires_in=300)
     return response_asset
 
