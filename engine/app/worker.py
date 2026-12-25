@@ -292,6 +292,68 @@ def _repair_usage_already_recorded(user_id: str, provider_job_id: str) -> bool:
         return False
 
 
+def _share_repair_inputs(prepared: dict, owner_id: str, project_id: str | None, repair_task_id: str) -> dict:
+    """Move generated repair inputs into private shared storage before provider submission."""
+    if getattr(settings, "media_storage_backend", "local") != "supabase":
+        return prepared
+    from pathlib import Path
+    from urllib.parse import urlsplit
+    from .video_continuity import MEDIA_ROOT
+    from .supabase_storage import upload_file, create_signed_download_url
+
+    project_scope = project_id or "media"
+    repair_folder = Path(prepared["source_segment_url"]).parent.name
+    if not repair_folder or repair_folder in {".", ".."}:
+        raise VideoProviderError("Repair input folder is invalid.")
+
+    def local_media_path(url: str) -> Path:
+        parsed = urlsplit(url)
+        if parsed.scheme:
+            base = urlsplit(settings.public_base_url)
+            if parsed.scheme != "https" or parsed.netloc != base.netloc:
+                raise VideoProviderError("Repair reference URL is outside the configured Hifield origin.")
+            media_path = parsed.path
+        else:
+            media_path = url
+        if not media_path.startswith("/media/"):
+            raise VideoProviderError("Repair references must resolve to Hifield media paths.")
+        relative = media_path[len("/media/"):]
+        path = (Path(MEDIA_ROOT) / relative).resolve()
+        if Path(MEDIA_ROOT).resolve() not in path.parents or not path.is_file():
+            raise VideoProviderError("A repair reference is unavailable on this worker; migrate that source asset to shared storage.")
+        return path
+
+    def upload_reference(url: str, index: int, content_type: str) -> str:
+        path = local_media_path(url)
+        filename = f"ref_{index}_{path.name}"
+        stored = upload_file(owner_id, project_scope,
+                             f"repair_inputs/{repair_folder}/{filename}", path, content_type)
+        return create_signed_download_url(owner_id, project_scope,
+                                           f"repair_inputs/{repair_folder}/{filename}", 300)
+
+    shared = dict(prepared)
+    shared["reference_video_url"] = upload_reference(
+        prepared["source_segment_url"], 0, "video/mp4"
+    )
+    shared["reference_image_urls"] = [
+        upload_reference(url, index + 1, "image/jpeg" if url.lower().split("?")[0].endswith((".jpg", ".jpeg")) else "image/png")
+        for index, url in enumerate(prepared["reference_image_urls"])
+    ]
+    neighbor_urls = []
+    for index, url in enumerate(prepared.get("neighbor_frame_urls") or []):
+        if not url:
+            neighbor_urls.append(None)
+            continue
+        matching = next((candidate for candidate in prepared["reference_image_urls"]
+                         if urlsplit(candidate).path == urlsplit(url).path), None)
+        neighbor_urls.append(
+            shared["reference_image_urls"][prepared["reference_image_urls"].index(matching)]
+            if matching else upload_reference(url, len(neighbor_urls) + 10, "image/jpeg")
+        )
+    shared["neighbor_frame_urls"] = neighbor_urls
+    return shared
+
+
 def execute_repair_job(job: dict) -> dict:
     payload = job["payload"]
     task = payload.get("repair_task") or {}
@@ -314,6 +376,7 @@ def execute_repair_job(job: dict) -> dict:
         task_id, canonical["reference_image_url"], settings.public_base_url,
         neighbor_video_urls=neighbor_video_urls,
     )
+    prepared = _share_repair_inputs(prepared, job["user_id"], payload.get("project_id"), task_id)
     prompt = str(task.get("repair_prompt") or "").strip()
     if not prompt:
         raise ValueError("Repair prompt is empty.")
