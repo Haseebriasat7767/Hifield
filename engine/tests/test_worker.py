@@ -152,5 +152,37 @@ class WorkerQueueTests(unittest.TestCase):
         ])
 
 
+    def test_repair_reuses_existing_private_identity_image(self):
+        from pathlib import Path
+        from types import SimpleNamespace
+        media_root = Path(self.tmp.name) / "media"
+        source = media_root / "repair_inputs" / "repair-private" / "source_segment.mp4"
+        source.parent.mkdir(parents=True)
+        source.write_bytes(b"video")
+        prepared = {
+            "source_segment_url": "/media/repair_inputs/repair-private/source_segment.mp4",
+            "reference_image_urls": [
+                "supabase-object://owner/project-1/assets/identity.png"
+            ],
+            "neighbor_frame_urls": [],
+        }
+        with patch.object(worker, "settings", SimpleNamespace(
+            media_storage_backend="supabase", public_base_url="https://studio.example",
+            supabase_url="https://projectref.supabase.co", supabase_storage_bucket="hifield-assets"
+        )):
+            with patch("app.video_continuity.MEDIA_ROOT", media_root):
+                with patch("app.supabase_storage.upload_file", return_value={
+                    "bucket": "hifield-assets", "key": "owner/project-1/repair_inputs/repair-private/ref_0_source_segment.mp4"
+                }) as upload:
+                    with patch("app.supabase_storage.create_signed_download_url",
+                               return_value="https://projectref.supabase.co/source?token=x"):
+                        with patch("app.supabase_storage.create_signed_download_url_for_key",
+                                   return_value="https://projectref.supabase.co/identity?token=x") as sign:
+                            shared = worker._share_repair_inputs(prepared, "owner", "project-1", "repair-private")
+        self.assertEqual(upload.call_count, 1)
+        sign.assert_called_once_with("owner/project-1/assets/identity.png", 300)
+        self.assertEqual(shared["reference_image_urls"], ["https://projectref.supabase.co/identity?token=x"])
+
+
 if __name__ == "__main__":
     unittest.main()
