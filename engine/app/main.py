@@ -372,7 +372,14 @@ def video_status(request: VideoJobStatusRequest, request_context: Request):
 def create_speech(request: SpeechGenerationRequest, request_context: Request):
     try:
         user = request_context.state.hifield_user
-        return generate_speech(request.text, request.voice, request.instructions, user_id=user["id"])
+        result = generate_speech(request.text, request.voice, request.instructions, user_id=user["id"])
+        if str(result.get("url", "")).startswith("supabase-object://"):
+            from .supabase_storage import create_signed_download_url_for_key
+            result["storage_ref"] = result["url"]
+            result["url"] = create_signed_download_url_for_key(
+                result["storage_object_key"], expires_in=300
+            )
+        return result
     except EngineConfigurationError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except AudioProviderError as exc:
