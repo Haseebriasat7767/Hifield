@@ -518,6 +518,24 @@ def account_media_url_owned(url: str, user_id: str) -> bool:
         parsed = urlsplit(value)
     except ValueError:
         return False
+    if parsed.scheme == "https" and parsed.query and not parsed.fragment and not parsed.username and not parsed.password:
+        try:
+            from .config import settings
+            configured = urlsplit(settings.supabase_url)
+            allowed_hosts = {configured.hostname or ""}
+            if (configured.hostname or "").endswith(".supabase.co"):
+                allowed_hosts.add((configured.hostname or "").replace(".supabase.co", ".storage.supabase.co"))
+            prefix = f"/storage/v1/object/sign/{settings.supabase_storage_bucket}/"
+            if parsed.hostname not in allowed_hosts or not parsed.path.startswith(prefix):
+                return False
+            key = parsed.path[len(prefix):]
+            parts = key.split("/", 2)
+            if len(parts) != 3 or parts[0] != str(user_id) or parts[1] not in {"audio", "render-artifacts"}:
+                return False
+            from .supabase_storage import object_key
+            return object_key(parts[0], parts[1], parts[2]) == key
+        except Exception:
+            return False
     if (parsed.scheme or parsed.netloc or parsed.query or parsed.fragment or
         "%" in parsed.path or "\\" in parsed.path or not parsed.path.startswith("/media/")):
         return False
