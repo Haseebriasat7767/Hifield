@@ -205,9 +205,9 @@ def execute_shot_job(job: dict) -> dict:
         request["image_url"] = shot["image_url"]
     provider_job_id = payload.get("provider_local_job_id")
     if provider_job_id:
-        latest = refresh_video_job(provider_job_id)
+        latest = refresh_video_job(provider_job_id, job["user_id"])
     else:
-        latest = submit_video_job(request)
+        latest = submit_video_job(request, job["user_id"])
         provider_job_id = latest.get("job_id")
         if not provider_job_id:
             raise VideoProviderError("Video adapter did not return a local job ID.")
@@ -330,11 +330,11 @@ def execute_repair_job(job: dict) -> dict:
             "aspect_ratio": str(task.get("aspect_ratio") or "16:9"),
             "reference_video_url": prepared["reference_video_url"],
             "reference_image_urls": prepared["reference_image_urls"],
-        })
+        }, owner_id=job["user_id"])
         provider_job_id = latest.get("job_id")
         if not provider_job_id:
             raise VideoProviderError("Kling Omni adapter did not return a local job ID.")
-        _checkpoint_provider_job(job["id"], provider_job_id)
+        _checkpoint_provider_job(job["id"], provider_job_id, job.get("lease_token"), job.get("user_id"))
     deadline = time.time() + VIDEO_TIMEOUT
     while time.time() < deadline:
         status = str(latest.get("status", "")).lower()
