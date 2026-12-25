@@ -76,7 +76,7 @@ def test_completed_provider_output_download_can_resume_after_worker_restart(monk
     with patch.object(video, "_download_video", return_value="https://signed.example/fresh.mp4") as download:
         with patch.object(video, "_persist_provider_task") as persist:
             result = video.refresh_video_job("job-pending", "owner-1")
-            download.assert_called_once_with(
+    download.assert_called_once_with(
         "https://provider.example/generated.mp4", "job-pending", "owner-1", "project-1", record
     )
     assert result["video_url"] == "https://signed.example/fresh.mp4"
