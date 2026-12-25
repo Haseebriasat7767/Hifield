@@ -175,6 +175,22 @@ def fail_job(job_id: str, lease_token: str, now: float, error: str, retry: bool,
         data = data[0] if data else None
     return data if data in {"queued", "failed"} else None
 
+
+def upsert_provider_task(record: dict, *, client=None):
+    """Persist provider lifecycle metadata using the server-only service role."""
+    row = _one(_client(client).table("hifield_provider_tasks").upsert(
+        record, on_conflict="id"
+    ).select("*").execute())
+    if not row:
+        raise SupabasePlatformStoreError("Provider task persistence returned no record.")
+    return row
+
+
+def get_provider_task(task_id: str, user_id: str, *, client=None):
+    return _one(_client(client).table("hifield_provider_tasks").select("*")
+                .eq("id", task_id).eq("user_id", user_id).limit(1).execute())
+
+
 def replace_plan_artifacts(user_id: str, plan_id: str, artifact_type: str,
                            artifacts: list[dict], now: float, *, client=None):
     """Atomically replace one account's canonical artifact set for a plan."""
