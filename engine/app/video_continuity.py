@@ -2,7 +2,8 @@
 
 This is a low-level similarity supervisor, not semantic identity recognition.
 """
-import json, re, shutil, subprocess, uuid
+import json, re, shutil, subprocess, uuid, tempfile, urllib.request
+from urllib.parse import urlsplit
 from pathlib import Path
 from .config import settings
 from .visual_consistency import _resolve_media, compare_visuals, VisualComparisonError
@@ -16,18 +17,53 @@ MAX_SAMPLES=30
 class VideoContinuityError(ValueError): pass
 
 def _video_path(url):
-    value=url.strip()
-    if not value.startswith("/media/") or "?" in value or "#" in value:
-        raise VideoContinuityError("Only local Hifield /media/ video URLs are accepted.")
-    rel=value[len("/media/"):]
-    if not rel or "\\" in rel or any(x in ("",".","..") for x in rel.split("/")):
-        raise VideoContinuityError("Invalid video media path.")
-    path=(MEDIA_ROOT/rel).resolve()
-    if MEDIA_ROOT not in path.parents or not path.is_file():
-        raise VideoContinuityError("Video file was not found in the local media library.")
-    if path.stat().st_size>MAX_VIDEO_BYTES:
+    value = str(url or "").strip()
+    if value.startswith("/media/"):
+        rel = value[len("/media/"):]
+        if not rel or "\\" in rel or any(x in ("", ".", "..") for x in rel.split("/")):
+            raise VideoContinuityError("Invalid video media path.")
+        path = (MEDIA_ROOT / rel).resolve()
+        if MEDIA_ROOT not in path.parents or not path.is_file():
+            raise VideoContinuityError("Video file was not found in the local media library.")
+    else:
+        # Cross-worker repair may receive a short-lived private Supabase signed URL.
+        # Only the configured project storage host and configured private bucket are allowed.
+        parsed = urlsplit(value)
+        configured = urlsplit(settings.supabase_url)
+        expected_host = (configured.hostname or "").replace(".supabase.co", ".storage.supabase.co")
+        prefix = f"/storage/v1/object/sign/{settings.supabase_storage_bucket}/"
+        if (parsed.scheme != "https" or not parsed.hostname or parsed.hostname != expected_host
+                or parsed.username or parsed.password or not parsed.path.startswith(prefix)
+                or not parsed.query or parsed.fragment):
+            raise VideoContinuityError("Only local media or signed URLs from the configured private Supabase bucket are accepted.")
+        suffix = Path(parsed.path).suffix.lower()
+        if suffix not in (".mp4", ".mov", ".m4v", ".webm", ".mkv"):
+            suffix = ".mp4"
+        target = Path(tempfile.gettempdir()) / f"hifield-private-source-{uuid.uuid4().hex}{suffix}"
+        total = 0
+        try:
+            with urllib.request.urlopen(urllib.request.Request(value, headers={"Accept": "application/octet-stream"}), timeout=120) as response, target.open("wb") as output:
+                while True:
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > MAX_VIDEO_BYTES:
+                        raise VideoContinuityError("Video exceeds the 2 GB scan limit.")
+                    output.write(chunk)
+        except VideoContinuityError:
+            target.unlink(missing_ok=True)
+            raise
+        except Exception as exc:
+            target.unlink(missing_ok=True)
+            raise VideoContinuityError("Could not retrieve the private shared video object.") from exc
+        if total == 0:
+            target.unlink(missing_ok=True)
+            raise VideoContinuityError("Private shared video object was empty.")
+        path = target
+    if path.stat().st_size > MAX_VIDEO_BYTES:
         raise VideoContinuityError("Video exceeds the 2 GB scan limit.")
-    if path.suffix.lower() not in (".mp4",".mov",".m4v",".webm",".mkv"):
+    if path.suffix.lower() not in (".mp4", ".mov", ".m4v", ".webm", ".mkv"):
         raise VideoContinuityError("Unsupported video format.")
     return path
 
