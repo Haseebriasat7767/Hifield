@@ -113,5 +113,40 @@ class WorkerQueueTests(unittest.TestCase):
         self.assertEqual(payload["provider_local_job_id"], "local-video-job")
 
 
+    def test_repair_inputs_are_copied_to_private_shared_storage(self):
+        from pathlib import Path
+        media_root = Path(self.tmp.name) / "media"
+        (media_root / "repair_inputs" / "repair-abc").mkdir(parents=True)
+        (media_root / "repair_inputs" / "repair-abc" / "source_segment.mp4").write_bytes(b"video")
+        (media_root / "repair_inputs" / "repair-abc" / "neighbor_1.jpg").write_bytes(b"frame")
+        (media_root / "repair_inputs" / "repair-abc" / "neighbor_2.jpg").write_bytes(b"frame")
+        (media_root / "identity.png").write_bytes(b"identity")
+        prepared = {
+            "source_segment_url": "/media/repair_inputs/repair-abc/source_segment.mp4",
+            "reference_video_url": "https://studio.example/media/repair_inputs/repair-abc/source_segment.mp4",
+            "reference_image_urls": [
+                "https://studio.example/media/identity.png",
+                "https://studio.example/media/repair_inputs/repair-abc/neighbor_1.jpg",
+                "https://studio.example/media/repair_inputs/repair-abc/neighbor_2.jpg",
+            ],
+            "neighbor_frame_urls": [
+                "/media/repair_inputs/repair-abc/neighbor_1.jpg",
+                "/media/repair_inputs/repair-abc/neighbor_2.jpg",
+            ],
+        }
+        with patch.object(worker, "settings", SimpleNamespace(
+            media_storage_backend="supabase", public_base_url="https://studio.example"
+        )), patch("app.video_continuity.MEDIA_ROOT", media_root), \\
+             patch("app.supabase_storage.upload_file", return_value={"bucket": "hifield-assets", "key": "owner/project/object"}) as upload, \\
+             patch("app.supabase_storage.create_signed_download_url", return_value="https://project.supabase.co/signed/object?token=x"):
+            shared = worker._share_repair_inputs(prepared, "owner", "project", "repair-task")
+        self.assertEqual(upload.call_count, 3)
+        self.assertTrue(shared["reference_video_url"].startswith("https://project.supabase.co/"))
+        self.assertEqual(len(shared["reference_image_urls"]), 3)
+        self.assertEqual(shared["neighbor_frame_urls"], [
+            shared["reference_image_urls"][1], shared["reference_image_urls"][2]
+        ])
+
+
 if __name__ == "__main__":
     unittest.main()
