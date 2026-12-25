@@ -30,9 +30,9 @@ def _video_path(url):
         # Only the configured project storage host and configured private bucket are allowed.
         parsed = urlsplit(value)
         configured = urlsplit(settings.supabase_url)
-        expected_host = (configured.hostname or "").replace(".supabase.co", ".storage.supabase.co")
+        expected_hosts = {(configured.hostname or ""), (configured.hostname or "").replace(".supabase.co", ".storage.supabase.co")}
         prefix = f"/storage/v1/object/sign/{settings.supabase_storage_bucket}/"
-        if (parsed.scheme != "https" or not parsed.hostname or parsed.hostname != expected_host
+        if (parsed.scheme != "https" or not parsed.hostname or parsed.hostname not in expected_hosts
                 or parsed.username or parsed.password or not parsed.path.startswith(prefix)
                 or not parsed.query or parsed.fragment):
             raise VideoContinuityError("Only local media or signed URLs from the configured private Supabase bucket are accepted.")
