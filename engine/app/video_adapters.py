@@ -41,7 +41,14 @@ def submit_kling_omni_repair(data: dict, owner_id: str) -> dict:
     record["created_at"] = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
     output_url = record.pop("provider_output_url", None)
     if record["status"] == "succeeded" and output_url:
-        record["video_url"] = _download_video(output_url, local_id, owner_id, data.get("project_id"), record)
+        record["pending_provider_output_url"] = output_url
     (_jobs_dir() / f"{local_id}.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
     _persist_provider_task(record, owner_id)
+    if record.get("pending_provider_output_url"):
+        record["video_url"] = _download_video(
+            record["pending_provider_output_url"], local_id, owner_id, data.get("project_id"), record
+        )
+        record.pop("pending_provider_output_url", None)
+        (_jobs_dir() / f"{local_id}.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
+        _persist_provider_task(record, owner_id)
     return {k: v for k, v in record.items() if k not in ("request", "status_url")}
