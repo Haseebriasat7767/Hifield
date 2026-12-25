@@ -495,7 +495,7 @@ def account_media_url_owned(url: str, user_id: str) -> bool:
         # These namespaces are generated exclusively by the authenticated
         # account's server-side media pipeline. Their owner prefix is the
         # authorization boundary; no client-supplied project lookup is used.
-        if parts[1] in {"audio", "render-artifacts"}:
+        if parts[1] in {"audio", "images", "render-artifacts"}:
             return True
         from .projects import project_owned_by
         if not project_owned_by(parts[1], user_id):
@@ -531,7 +531,7 @@ def account_media_url_owned(url: str, user_id: str) -> bool:
                 return False
             key = parsed.path[len(prefix):]
             parts = key.split("/", 2)
-            if len(parts) != 3 or parts[0] != str(user_id) or parts[1] not in {"audio", "render-artifacts"}:
+            if len(parts) != 3 or parts[0] != str(user_id) or parts[1] not in {"audio", "images", "render-artifacts"}:
                 return False
             from .supabase_storage import object_key
             return object_key(parts[0], parts[1], parts[2]) == key
