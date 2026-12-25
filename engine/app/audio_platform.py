@@ -35,7 +35,12 @@ def _save(plan_id, user_id, kind, generated, data):
     with db() as conn:
         conn.execute("INSERT INTO plan_audio_assets(id,user_id,plan_id,kind,asset_json,created_at) VALUES(?,?,?,?,?,?)",
                      (asset["id"], user_id, plan_id, kind, json.dumps(asset), time.time()))
-    return asset
+    response_asset = dict(asset)
+    if str(response_asset.get("url", "")).startswith("supabase-object://"):
+        from .supabase_storage import create_signed_download_url_for_key
+        key = response_asset["url"][len("supabase-object://"):]
+        response_asset["url"] = create_signed_download_url_for_key(key, expires_in=300)
+    return response_asset
 
 @router.post("/{plan_id}/generate-music", status_code=201)
 def create_plan_music(plan_id: str, data: AudioGenerateRequest, user=Depends(current_user)):
