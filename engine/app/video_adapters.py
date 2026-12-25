@@ -6,7 +6,9 @@ from .video import VideoProviderError
 import json, uuid
 
 
-def submit_kling_omni_repair(data: dict) -> dict:
+def submit_kling_omni_repair(data: dict, owner_id: str) -> dict:
+    if not owner_id:
+        raise ValueError("An authenticated owner is required for repair provider jobs.")
     if not settings.video_api_key:
         raise EngineConfigurationError("Set HIFIELD_VIDEO_API_KEY to enable Kling Omni shot repair.")
     model = settings.video_repair_model.strip()
@@ -35,6 +37,7 @@ def submit_kling_omni_repair(data: dict) -> dict:
     record["model"] = model
     record["status_url"] = prediction.get("urls", {}).get("get")
     record["request"] = request_data
+    record["owner_id"] = owner_id
     output_url = record.pop("provider_output_url", None)
     if record["status"] == "succeeded" and output_url:
         record["video_url"] = _download_video(output_url, local_id)
