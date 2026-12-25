@@ -136,10 +136,14 @@ class WorkerQueueTests(unittest.TestCase):
         }
         with patch.object(worker, "settings", SimpleNamespace(
             media_storage_backend="supabase", public_base_url="https://studio.example"
-        )), patch("app.video_continuity.MEDIA_ROOT", media_root), \\
-             patch("app.supabase_storage.upload_file", return_value={"bucket": "hifield-assets", "key": "owner/project/object"}) as upload, \\
-             patch("app.supabase_storage.create_signed_download_url", return_value="https://project.supabase.co/signed/object?token=x"):
-            shared = worker._share_repair_inputs(prepared, "owner", "project", "repair-task")
+        )):
+            with patch("app.video_continuity.MEDIA_ROOT", media_root):
+                with patch("app.supabase_storage.upload_file", return_value={
+                    "bucket": "hifield-assets", "key": "owner/project/object"
+                }) as upload:
+                    with patch("app.supabase_storage.create_signed_download_url",
+                               return_value="https://project.supabase.co/signed/object?token=x"):
+                        shared = worker._share_repair_inputs(prepared, "owner", "project", "repair-task")
         self.assertEqual(upload.call_count, 3)
         self.assertTrue(shared["reference_video_url"].startswith("https://project.supabase.co/"))
         self.assertEqual(len(shared["reference_image_urls"]), 3)
