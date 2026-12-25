@@ -216,3 +216,45 @@ def delete_object(owner_id: str, project_id: str, filename: str) -> dict:
 def get_supabase_client():
     """Return the cached server-side Supabase client for database repositories."""
     return _client()
+
+
+
+def download_signed_object_url_to_file(url: str, owner_id: str, destination, max_bytes: int = 2 * 1024 * 1024 * 1024) -> Path:
+    """Download only a short-lived signed URL for this owner's private media namespace."""
+    from urllib.parse import urlsplit
+    from urllib.request import Request, urlopen
+    parsed = urlsplit(str(url or ""))
+    configured = urlsplit(settings.supabase_url)
+    allowed_hosts = {configured.hostname or ""}
+    if (configured.hostname or "").endswith(".supabase.co"):
+        allowed_hosts.add((configured.hostname or "").replace(".supabase.co", ".storage.supabase.co"))
+    prefix = f"/storage/v1/object/sign/{settings.supabase_storage_bucket}/"
+    if (parsed.scheme != "https" or parsed.hostname not in allowed_hosts or parsed.username or
+            parsed.password or parsed.fragment or not parsed.query or not parsed.path.startswith(prefix)):
+        raise PermissionError("Signed media URL is not from the configured private storage bucket.")
+    key = parsed.path[len(prefix):]
+    parts = key.split("/", 2)
+    if len(parts) != 3 or parts[0] != str(owner_id) or parts[1] not in {"audio", "render-artifacts"}:
+        raise PermissionError("Signed media URL does not belong to this account's media namespace.")
+    if object_key(parts[0], parts[1], parts[2]) != key:
+        raise PermissionError("Signed media object key is invalid.")
+    target = Path(destination)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    total = 0
+    try:
+        with urlopen(Request(url, headers={"Accept": "application/octet-stream"}), timeout=120) as response, target.open("wb") as output:
+            while True:
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_bytes:
+                    raise ValueError("Private media input exceeds the 2 GB limit.")
+                output.write(chunk)
+    except Exception:
+        target.unlink(missing_ok=True)
+        raise
+    if total == 0:
+        target.unlink(missing_ok=True)
+        raise RuntimeError("Private media input was empty.")
+    return target
