@@ -299,7 +299,7 @@ def _share_repair_inputs(prepared: dict, owner_id: str, project_id: str | None, 
     from pathlib import Path
     from urllib.parse import urlsplit
     from .video_continuity import MEDIA_ROOT
-    from .supabase_storage import upload_file, create_signed_download_url
+    from .supabase_storage import upload_file, create_signed_download_url, create_signed_download_url_for_key, object_key
 
     project_scope = project_id or "media"
     repair_folder = Path(prepared["source_segment_url"]).parent.name
@@ -324,7 +324,29 @@ def _share_repair_inputs(prepared: dict, owner_id: str, project_id: str | None, 
         return path
 
     def upload_reference(url: str, index: int, content_type: str) -> str:
-        path = local_media_path(url)
+        value = str(url or "").strip()
+        parsed = urlsplit(value)
+        key = None
+        if value.startswith("supabase-object://"):
+            key = value[len("supabase-object://"):]
+        elif parsed.scheme == "https":
+            configured = urlsplit(settings.supabase_url)
+            allowed_hosts = {configured.hostname or ""}
+            if (configured.hostname or "").endswith(".supabase.co"):
+                allowed_hosts.add((configured.hostname or "").replace(".supabase.co", ".storage.supabase.co"))
+            prefix = f"/storage/v1/object/sign/{settings.supabase_storage_bucket}/"
+            if parsed.hostname in allowed_hosts and parsed.path.startswith(prefix) and parsed.query and not parsed.username and not parsed.password:
+                key = parsed.path[len(prefix):]
+        if key:
+            parts = key.split("/", 2)
+            if len(parts) != 3 or parts[0] != str(owner_id) or parts[1] not in {project_scope, "images", "character-library"}:
+                raise VideoProviderError("A private repair reference does not belong to this account/project.")
+            try:
+                object_key(parts[0], parts[1], parts[2])
+            except ValueError as exc:
+                raise VideoProviderError("A private repair reference has an invalid object key.") from exc
+            return create_signed_download_url_for_key(key, 300)
+        path = local_media_path(value)
         filename = f"ref_{index}_{path.name}"
         stored = upload_file(owner_id, project_scope,
                              f"repair_inputs/{repair_folder}/{filename}", path, content_type)
