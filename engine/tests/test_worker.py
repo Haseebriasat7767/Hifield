@@ -88,12 +88,15 @@ class WorkerQueueTests(unittest.TestCase):
                  "reference_image_urls": ["https://media.example/hero.png"],
                  "segment_start_seconds": 1.0, "segment_duration_seconds": 8.0,
                  "neighbor_frame_urls": ["/media/prev.jpg", "/media/next.jpg"]}), \
-             patch.object(worker, "submit_kling_omni_repair", return_value={"job_id": "kling-local", "status": "starting"}), \
+             patch.object(worker, "submit_kling_omni_repair", return_value={"job_id": "kling-local", "status": "starting"}) as submit, \
              patch.object(worker, "refresh_video_job", return_value={
-                 "status": "succeeded", "video_url": "/media/videos/raw.mp4", "model": "kwaivgi/kling-v3-omni-video"}), \
+                 "status": "succeeded", "video_url": "/media/videos/raw.mp4", "model": "kwaivgi/kling-v3-omni-video"}) as refresh, \
              patch.object(worker, "merge_replacement_segment", return_value="/media/repair_merged/final.mp4"), \
              patch.object(worker, "record_usage_event") as meter:
             result = worker.execute_repair_job(job)
+            submit.assert_called_once()
+            self.assertEqual(submit.call_args.kwargs["owner_id"], "u1")
+            refresh.assert_called_once_with("kling-local", "u1")
             meter.assert_called_once()
             self.assertEqual(meter.call_args.args[4], 8.0)
         self.assertEqual(result["replacement_video_url"], "/media/repair_merged/final.mp4")
