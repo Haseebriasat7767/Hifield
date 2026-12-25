@@ -36,7 +36,7 @@ The generic API worker queue explicitly excludes orchestrator shot and repair jo
 
 This phase migrates workflow records and queue state; it does not silently migrate pre-existing SQLite databases or activate production services.
 
-- Generated character GLB outputs are retained locally for current compatibility tooling. In cloud mode, the backend attempts a private Supabase Storage copy and records the object reference plus upload status; a missing bucket/credential or failed upload remains visible as a non-stored status.
+- Generated character GLB outputs retain their local compatibility copy and are uploaded to the private `character-library` namespace in cloud mode. Successful uploads now return a durable object reference and short-lived signed download URL; failed uploads remain explicitly marked unavailable/upload_failed rather than being reported as stored.
 - Provider lifecycle state for Replicate video jobs is now mirrored to the service-role-only `hifield_provider_tasks` table when Supabase auth and platform-data backends are enabled. A worker can rehydrate provider status metadata after its local job JSON is unavailable.
 - When `HIFIELD_MEDIA_STORAGE_BACKEND=supabase`, generated shot videos and raw Kling repair segments are uploaded to the private `hifield-assets` bucket under owner/project namespaces. Responses receive short-lived signed URLs; durable bucket/object references are retained in provider records and shot/repair results.
 - Merged repair outputs are also uploaded to private storage. Repair processing can retrieve bounded signed video URLs only from the configured Supabase project/bucket host; arbitrary external URLs are rejected by this retrieval path.
