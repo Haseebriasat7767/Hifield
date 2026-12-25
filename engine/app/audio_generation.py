@@ -25,6 +25,20 @@ def _save_audio(data: bytes, suffix: str, provider: str, model: str, prompt: str
     safe_user = "".join(ch for ch in str(user_id) if ch.isalnum() or ch in "-_")[:80] or "user"
     path = _media_root(user_id) / name
     path.write_bytes(data)
+    media_url = f"/media/characters/{safe_user}/audio/{name}"
+    storage_bucket = None
+    storage_object_key = None
+    from .config import settings
+    if settings.media_storage_backend == "supabase":
+        try:
+            from .supabase_storage import upload_file
+            stored = upload_file(user_id, "audio", f"generated/{name}", path,
+                                 "audio/mpeg" if suffix == ".mp3" else "audio/wav")
+            storage_bucket = stored["bucket"]
+            storage_object_key = stored["key"]
+            media_url = "supabase-object://" + stored["key"]
+        except Exception as exc:
+            raise AudioGenerationError("Generated audio could not be persisted to private shared storage.") from exc
     duration = None
     ffprobe = shutil.which("ffprobe")
     if ffprobe:
@@ -35,7 +49,9 @@ def _save_audio(data: bytes, suffix: str, provider: str, model: str, prompt: str
             duration = None
     from .platform_services import record_usage_event
     record_usage_event(user_id, task, provider, model, len(prompt), "characters", {"asset_id": name[:-len(suffix)], "duration_seconds": duration})
-    return {"id": name.rsplit(".", 1)[0], "url": f"/media/characters/{safe_user}/audio/{name}", "provider": provider, "model": model, "format": suffix[1:], "duration_seconds": duration, "prompt": prompt}
+    return {"id": name.rsplit(".", 1)[0], "url": media_url, "storage_bucket": storage_bucket,
+            "storage_object_key": storage_object_key, "provider": provider, "model": model,
+            "format": suffix[1:], "duration_seconds": duration, "prompt": prompt}
 
 def generate_music(prompt: str, duration_seconds: int, user_id: str) -> dict:
     """Generate an instrumental music cue with Stability Stable Audio 3.0."""
