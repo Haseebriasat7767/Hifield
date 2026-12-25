@@ -234,7 +234,7 @@ def download_signed_object_url_to_file(url: str, owner_id: str, destination, max
         raise PermissionError("Signed media URL is not from the configured private storage bucket.")
     key = parsed.path[len(prefix):]
     parts = key.split("/", 2)
-    if len(parts) != 3 or parts[0] != str(owner_id) or parts[1] not in {"audio", "render-artifacts"}:
+    if len(parts) != 3 or parts[0] != str(owner_id) or parts[1] not in {"audio", "images", "render-artifacts"}:
         raise PermissionError("Signed media URL does not belong to this account's media namespace.")
     if object_key(parts[0], parts[1], parts[2]) != key:
         raise PermissionError("Signed media object key is invalid.")
