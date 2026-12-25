@@ -217,8 +217,11 @@ def _persist_character_media(user_id: str, media_url: str, asset_name: str,
         from .supabase_storage import upload_file
         uploaded = upload_file(user_id, "character-library", "characters/" + asset_name,
                                 local_path, content_type)
+        uri = "supabase-object://" + uploaded["key"]
+        from .supabase_storage import create_signed_download_url_for_key
+        signed_url = create_signed_download_url_for_key(uploaded["key"], expires_in=300)
         return {"status": "stored", "bucket": uploaded["bucket"], "key": uploaded["key"],
-                "uri": "supabase-object://" + user_id + "/character-library/characters/" + asset_name}
+                "uri": uri, "storage_ref": uri, "url": signed_url}
     except Exception as exc:
         return {"status": "upload_failed", "reason": str(exc)[:300]}
 
