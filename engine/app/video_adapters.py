@@ -1,6 +1,6 @@
 """Model-specific Replicate adapter for Kling Video 3.0 Omni shot repair."""
 from .config import settings
-from .video import _request, _normalise, _download_video, _jobs_dir
+from .video import _request, _normalise, _download_video, _jobs_dir, _persist_provider_task
 from .providers import EngineConfigurationError
 from .video import VideoProviderError
 import json, uuid
@@ -38,8 +38,10 @@ def submit_kling_omni_repair(data: dict, owner_id: str) -> dict:
     record["status_url"] = prediction.get("urls", {}).get("get")
     record["request"] = request_data
     record["owner_id"] = owner_id
+    record["created_at"] = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
     output_url = record.pop("provider_output_url", None)
     if record["status"] == "succeeded" and output_url:
-        record["video_url"] = _download_video(output_url, local_id)
+        record["video_url"] = _download_video(output_url, local_id, owner_id, data.get("project_id"), record)
     (_jobs_dir() / f"{local_id}.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
+    _persist_provider_task(record, owner_id)
     return {k: v for k, v in record.items() if k not in ("request", "status_url")}
