@@ -46,9 +46,28 @@ def generate_image(prompt: str, size: str, quality: str, owner_id: str | None = 
                 media_url_prefix = "/media"
             root.mkdir(parents=True, exist_ok=True)
             filename = f"{uuid.uuid4().hex}.png"
-            (root / filename).write_bytes(image_bytes)
+            local_path = root / filename
+            local_path.write_bytes(image_bytes)
+            media_url = f"{media_url_prefix}/{filename}"
+            storage_bucket = None
+            storage_object_key = None
+            if owner_id and settings.media_storage_backend == "supabase":
+                try:
+                    from .supabase_storage import upload_file, create_signed_download_url_for_key
+                    stored = upload_file(owner_id, "images", f"generated/{filename}", local_path, "image/png")
+                    storage_bucket = stored["bucket"]
+                    storage_object_key = stored["key"]
+                    media_url = "supabase-object://" + stored["key"]
+                    playback_url = create_signed_download_url_for_key(stored["key"], expires_in=300)
+                except Exception as exc:
+                    raise MediaProviderError("Generated image could not be persisted to private shared storage.") from exc
+            else:
+                playback_url = media_url
             record_usage_event(owner_id, "image_generation", candidate["provider"], model, 1, "images", {"size": size, "quality": quality})
-            return {"id": filename[:-4], "url": f"{media_url_prefix}/{filename}", "prompt": prompt, "provider": candidate["provider"], "model": model, "size": size, "quality": quality, "route_attempts": route.index(candidate) + 1}
+            return {"id": filename[:-4], "url": playback_url, "storage_ref": media_url if media_url.startswith("supabase-object://") else None,
+                    "storage_bucket": storage_bucket, "storage_object_key": storage_object_key,
+                    "prompt": prompt, "provider": candidate["provider"], "model": model, "size": size,
+                    "quality": quality, "route_attempts": route.index(candidate) + 1}
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:1200]
             last_error = MediaProviderError(f"Image provider {candidate['provider']}/{model} returned HTTP {exc.code}: {detail}")
