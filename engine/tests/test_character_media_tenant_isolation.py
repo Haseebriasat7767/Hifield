@@ -83,6 +83,16 @@ class CharacterMediaTenantIsolationTests(unittest.TestCase):
             "supabase-object://alice/project-a/../private.mp4", "alice"
         ))
 
+
+    def test_private_character_library_object_is_account_scoped(self):
+        reference = "supabase-object://alice/character-library/characters/rigged.glb"
+        self.assertTrue(account_media_url_owned(reference, "alice"))
+        self.assertFalse(account_media_url_owned(reference, "bob"))
+        self.assertFalse(account_media_url_owned(
+            "supabase-object://alice/character-library/../private.glb", "alice"
+        ))
+
+
     def test_remote_reference_requires_explicit_host_allowlist(self):
         with patch.dict("os.environ", {"HIFIELD_CHARACTER_REFERENCE_HOSTS": "images.example.com"}):
             self.assertTrue(approved_character_reference_url("https://images.example.com/a.png"))
