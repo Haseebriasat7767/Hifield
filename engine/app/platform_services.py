@@ -3067,6 +3067,7 @@ def list_plan_audio_assets(plan_id: str, user=Depends(current_user)):
         if str(asset.get("url", "")).startswith("supabase-object://"):
             from .supabase_storage import create_signed_download_url_for_key
             key = asset["url"][len("supabase-object://"):]
+            asset["storage_ref"] = asset["url"]
             asset["url"] = create_signed_download_url_for_key(key, expires_in=300)
     return {"plan_id": plan_id, "assets": assets}
 
