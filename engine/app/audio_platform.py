@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 import json, time, uuid
-from .platform_services import current_user, db, _account_plan_jobs
+from .platform_services import current_user, db, _account_plan_jobs, _supabase_platform_data_enabled, _save_plan_record
 from .audio_generation import generate_music, generate_sound_effect, AudioGenerationError
 from .audio_director import build_audio_direction
 
@@ -32,9 +32,13 @@ def _save(plan_id, user_id, kind, generated, data):
         "volume": data.volume, "fade_in": getattr(data, "fade_in", 0),
         "fade_out": getattr(data, "fade_out", 0), "kind": kind,
     }
-    with db() as conn:
-        conn.execute("INSERT INTO plan_audio_assets(id,user_id,plan_id,kind,asset_json,created_at) VALUES(?,?,?,?,?,?)",
-                     (asset["id"], user_id, plan_id, kind, json.dumps(asset), time.time()))
+    if _supabase_platform_data_enabled():
+        artifact_type = "music_asset" if kind == "music" else "sfx_asset"
+        _save_plan_record(user_id, plan_id, artifact_type, asset["id"], asset, "active", time.time())
+    else:
+        with db() as conn:
+            conn.execute("INSERT INTO plan_audio_assets(id,user_id,plan_id,kind,asset_json,created_at) VALUES(?,?,?,?,?,?)",
+                         (asset["id"], user_id, plan_id, kind, json.dumps(asset), time.time()))
     response_asset = dict(asset)
     if str(response_asset.get("url", "")).startswith("supabase-object://"):
         from .supabase_storage import create_signed_download_url_for_key
