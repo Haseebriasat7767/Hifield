@@ -61,7 +61,8 @@ def _normalise(prediction: dict, local_id: str, request_data: dict | None = None
         result["provider_output_url"] = output_url
     return result
 
-def _download_video(output_url: str, local_id: str) -> str:
+def _download_video(output_url: str, local_id: str, owner_id: str | None = None,
+                   project_id: str | None = None, record: dict | None = None) -> str:
     if not output_url.startswith("https://"):
         raise VideoProviderError("Provider output must be an HTTPS URL.")
     try:
@@ -70,10 +71,73 @@ def _download_video(output_url: str, local_id: str) -> str:
         if b"ftyp" not in body[:64]:
             raise VideoProviderError("Provider output did not look like an MP4 video.")
         filename = f"{local_id}.mp4"
-        (_jobs_dir() / filename).write_bytes(body)
+        local_path = _jobs_dir() / filename
+        local_path.write_bytes(body)
+        if settings.media_storage_backend == "supabase":
+            if not owner_id:
+                raise VideoProviderError("Shared media storage requires an authenticated media owner.")
+            from .supabase_storage import upload_file, create_signed_download_url
+            project_scope = project_id or "media"
+            stored = upload_file(owner_id, project_scope, f"videos/{filename}", local_path, "video/mp4")
+            if record is not None:
+                record["storage_bucket"] = stored["bucket"]
+                record["storage_object_key"] = stored["key"]
+            return create_signed_download_url(owner_id, project_scope, f"videos/{filename}", 300)
         return f"/media/videos/{filename}"
     except (urllib.error.URLError, TimeoutError) as exc:
         raise VideoProviderError(f"Could not download generated video: {exc}") from exc
+
+
+def _durable_provider_tasks_enabled() -> bool:
+    return (settings.auth_backend == "supabase" and settings.platform_data_backend == "supabase"
+            and bool(settings.supabase_url and settings.supabase_service_role_key))
+
+
+def _persist_provider_task(record: dict, owner_id: str) -> None:
+    if not _durable_provider_tasks_enabled():
+        return
+    from datetime import datetime, timezone
+    from . import supabase_platform_store as store
+    store.upsert_provider_task({
+        "id": record["job_id"], "user_id": owner_id, "provider": "replicate",
+        "provider_job_id": record.get("provider_job_id"), "status": record.get("status", "starting"),
+        "model": record.get("model"), "request_payload": record.get("request") or {},
+        "provider_metadata": {"status_url": record.get("status_url"),
+            "provider_base_url": record.get("provider_base_url") or settings.video_api_base,
+            "error": record.get("error"), "progress": record.get("progress", 0)},
+        "storage_bucket": record.get("storage_bucket"), "storage_object_key": record.get("storage_object_key"),
+        "created_at": record.get("created_at") or datetime.now(timezone.utc).isoformat(),
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+
+def _load_provider_task(job_id: str, user_id: str) -> dict | None:
+    if not _durable_provider_tasks_enabled():
+        return None
+    from . import supabase_platform_store as store
+    row = store.get_provider_task(job_id, user_id)
+    if not row:
+        return None
+    metadata = row.get("provider_metadata") or {}
+    return {"job_id": row["id"], "owner_id": user_id, "provider_job_id": row.get("provider_job_id"),
+        "status": row.get("status"), "model": row.get("model"),
+        "request": row.get("request_payload") or {}, "status_url": metadata.get("status_url"),
+        "provider_base_url": metadata.get("provider_base_url"), "error": metadata.get("error"),
+        "progress": metadata.get("progress", 0), "storage_bucket": row.get("storage_bucket"),
+        "storage_object_key": row.get("storage_object_key"), "created_at": row.get("created_at")}
+
+
+def _resolve_stored_video(record: dict, owner_id: str) -> str | None:
+    key = record.get("storage_object_key")
+    bucket = record.get("storage_bucket")
+    if not key or not bucket:
+        return None
+    parts = key.split("/", 2)
+    if len(parts) != 3 or parts[0] != owner_id:
+        raise FileNotFoundError(record.get("job_id", "video"))
+    from .supabase_storage import create_signed_download_url
+    return create_signed_download_url(owner_id, parts[1], parts[2], 300)
+
 
 def submit_video_job(data: dict, owner_id: str) -> dict:
     if not settings.video_api_key:
@@ -101,10 +165,13 @@ def submit_video_job(data: dict, owner_id: str) -> dict:
             record["request"] = request_data
             record["route_attempts"] = index + 1
             record["owner_id"] = owner_id
+            from datetime import datetime, timezone
+            record["created_at"] = datetime.now(timezone.utc).isoformat()
             output_url = record.pop("provider_output_url", None)
             if record["status"] == "succeeded" and output_url:
-                record["video_url"] = _download_video(output_url, local_id)
+                record["video_url"] = _download_video(output_url, local_id, owner_id, data.get('project_id'), record)
             (_jobs_dir() / f"{local_id}.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
+            _persist_provider_task(record, owner_id)
             return {k: v for k, v in record.items() if k not in ("request", "status_url", "provider_base_url")}
         except VideoProviderHTTPError as exc:
             last_error = exc
@@ -117,9 +184,12 @@ def submit_video_job(data: dict, owner_id: str) -> dict:
 def refresh_video_job(job_id: str, user_id: str) -> dict:
     safe_id = _safe_job_id(job_id)
     path = _jobs_dir() / f"{safe_id}.json"
-    if not path.exists():
-        raise FileNotFoundError(job_id)
-    record = json.loads(path.read_text(encoding="utf-8"))
+    if path.exists():
+        record = json.loads(path.read_text(encoding="utf-8"))
+    else:
+        record = _load_provider_task(safe_id, user_id)
+        if record is None:
+            raise FileNotFoundError(job_id)
     if not user_id or record.get("owner_id") != user_id:
         raise FileNotFoundError(job_id)
     if record.get("status") not in ("succeeded", "failed", "canceled"):
@@ -134,9 +204,13 @@ def refresh_video_job(job_id: str, user_id: str) -> dict:
         updated["request"] = record.get("request", {})
         provider_url = updated.pop("provider_output_url", None)
         if updated["status"] == "succeeded" and provider_url:
-            updated["video_url"] = _download_video(provider_url, safe_id)
+            updated["video_url"] = _download_video(provider_url, safe_id, user_id, record.get("request", {}).get("project_id"), updated)
         record = updated
-        path.write_text(json.dumps(record, indent=2), encoding="utf-8")
+        if path.parent.exists():
+            path.write_text(json.dumps(record, indent=2), encoding="utf-8")
+        _persist_provider_task(record, user_id)
+    if record.get("storage_object_key") and settings.media_storage_backend == "supabase":
+        record["video_url"] = _resolve_stored_video(record, user_id)
     return {k: v for k, v in record.items() if k not in ("request", "status_url", "provider_job_id", "provider_base_url")}
 
 
