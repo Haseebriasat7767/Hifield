@@ -144,7 +144,7 @@ class WorkerQueueTests(unittest.TestCase):
                     with patch("app.supabase_storage.create_signed_download_url",
                                return_value="https://project.supabase.co/signed/object?token=x"):
                         shared = worker._share_repair_inputs(prepared, "owner", "project", "repair-task")
-        self.assertEqual(upload.call_count, 3)
+        self.assertEqual(upload.call_count, 4)
         self.assertTrue(shared["reference_video_url"].startswith("https://project.supabase.co/"))
         self.assertEqual(len(shared["reference_image_urls"]), 3)
         self.assertEqual(shared["neighbor_frame_urls"], [
