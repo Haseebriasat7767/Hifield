@@ -73,10 +73,10 @@ def test_completed_provider_output_download_can_resume_after_worker_restart(monk
         "created_at": "2026-12-26T00:00:00+00:00",
     }
     (tmp_path / "job-pending.json").write_text(json.dumps(record), encoding="utf-8")
-    with patch.object(video, "_download_video", return_value="https://signed.example/fresh.mp4") as download, \\
-         patch.object(video, "_persist_provider_task") as persist:
-        result = video.refresh_video_job("job-pending", "owner-1")
-    download.assert_called_once_with(
+    with patch.object(video, "_download_video", return_value="https://signed.example/fresh.mp4") as download:
+        with patch.object(video, "_persist_provider_task") as persist:
+            result = video.refresh_video_job("job-pending", "owner-1")
+            download.assert_called_once_with(
         "https://provider.example/generated.mp4", "job-pending", "owner-1", "project-1", record
     )
     assert result["video_url"] == "https://signed.example/fresh.mp4"
