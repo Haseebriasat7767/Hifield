@@ -243,7 +243,7 @@ def execute_shot_job(job: dict) -> dict:
             raise ProviderJobFailed(str(latest.get("error") or f"Provider job ended with status {status}."))
         _heartbeat(job["id"], job.get("lease_token"), job.get("user_id"))
         time.sleep(POLL_SECONDS)
-        latest = refresh_video_job(provider_job_id)
+        latest = refresh_video_job(provider_job_id, job["user_id"])
     raise TimeoutError(f"Video job did not finish within {VIDEO_TIMEOUT} seconds; provider job {provider_job_id} may still be running.")
 
 
@@ -322,7 +322,7 @@ def execute_repair_job(job: dict) -> dict:
     duration = max(3, min(10, int(round(prepared["segment_duration_seconds"]))))
     provider_job_id = payload.get("provider_local_job_id")
     if provider_job_id:
-        latest = refresh_video_job(provider_job_id)
+        latest = refresh_video_job(provider_job_id, job["user_id"])
     else:
         latest = submit_kling_omni_repair({
             "prompt": prompt,
@@ -372,9 +372,9 @@ def execute_repair_job(job: dict) -> dict:
             }
         if status in ("failed", "canceled", "cancelled"):
             raise ProviderJobFailed(str(latest.get("error") or "Kling repair generation failed."))
-        _heartbeat(job["id"])
+        _heartbeat(job["id"], job.get("lease_token"), job.get("user_id"))
         time.sleep(POLL_SECONDS)
-        latest = refresh_video_job(provider_job_id)
+        latest = refresh_video_job(provider_job_id, job["user_id"])
     raise TimeoutError(f"Repair job did not finish within {VIDEO_TIMEOUT} seconds; provider job {provider_job_id} may still be running.")
 
 def run_once() -> bool:
