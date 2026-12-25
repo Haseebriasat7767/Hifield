@@ -98,6 +98,14 @@ def evaluate_environment(env: Mapping[str, str]) -> dict:
         if media_backend_ok and storage_url_ok and supabase_key and storage_bucket
         else "Set HIFIELD_MEDIA_STORAGE_BACKEND=supabase, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and HIFIELD_SUPABASE_STORAGE_BUCKET.")
 
+    provider_task_store_ok = (auth_backend == "supabase" and platform_backend == "supabase"
+                              and media_backend == "supabase" and storage_url_ok
+                              and bool(supabase_key and storage_bucket))
+    add("durable_provider_task_and_media_store", provider_task_store_ok,
+        "Provider task metadata and generated video objects use the shared Supabase registry and private bucket."
+        if provider_task_store_ok
+        else "Enable Supabase auth, platform data and private media storage before using cross-worker video recovery.")
+
     scanner_url = env.get("HIFIELD_MALWARE_SCAN_URL", "").strip()
     scanner_token = env.get("HIFIELD_MALWARE_SCAN_TOKEN", "").strip()
     parsed = urlsplit(scanner_url) if scanner_url else None
