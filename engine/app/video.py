@@ -65,14 +65,25 @@ def _download_video(output_url: str, local_id: str, owner_id: str | None = None,
                    project_id: str | None = None, record: dict | None = None) -> str:
     if not output_url.startswith("https://"):
         raise VideoProviderError("Provider output must be an HTTPS URL.")
+    filename = f"{local_id}.mp4"
+    local_path = _jobs_dir() / filename
+    total = 0
+    header = b""
     try:
-        with urllib.request.urlopen(output_url, timeout=settings.request_timeout) as response:
-            body = response.read()
-        if b"ftyp" not in body[:64]:
+        with urllib.request.urlopen(output_url, timeout=settings.request_timeout) as response, local_path.open("wb") as output:
+            while True:
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                if len(header) < 64:
+                    header += chunk[:64 - len(header)]
+                total += len(chunk)
+                if total > 2 * 1024 * 1024 * 1024:
+                    raise VideoProviderError("Generated video exceeds the 2 GB media limit.")
+                output.write(chunk)
+        if b"ftyp" not in header:
+            local_path.unlink(missing_ok=True)
             raise VideoProviderError("Provider output did not look like an MP4 video.")
-        filename = f"{local_id}.mp4"
-        local_path = _jobs_dir() / filename
-        local_path.write_bytes(body)
         if settings.media_storage_backend == "supabase":
             if not owner_id:
                 raise VideoProviderError("Shared media storage requires an authenticated media owner.")
@@ -85,6 +96,7 @@ def _download_video(output_url: str, local_id: str, owner_id: str | None = None,
             return create_signed_download_url(owner_id, project_scope, f"videos/{filename}", 300)
         return f"/media/videos/{filename}"
     except (urllib.error.URLError, TimeoutError) as exc:
+        local_path.unlink(missing_ok=True)
         raise VideoProviderError(f"Could not download generated video: {exc}") from exc
 
 
