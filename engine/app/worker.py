@@ -238,6 +238,8 @@ def execute_shot_job(job: dict) -> dict:
                 "model": latest.get("model"),
                 "duration_seconds": duration,
                 "provider_job_id": provider_job_id,
+                "storage_bucket": latest.get("storage_bucket"),
+                "storage_object_key": latest.get("storage_object_key"),
                 "prompt": prompt,
             }
         if status in ("failed", "canceled", "cancelled"):
@@ -360,11 +362,31 @@ def execute_repair_job(job: dict) -> dict:
                 task["source_video_url"], raw_replacement_url, prepared["segment_start_seconds"],
                 prepared["segment_duration_seconds"],
             )
+            replacement_storage_object_key = None
+            replacement_storage_bucket = None
+            if settings.media_storage_backend == "supabase":
+                from pathlib import Path
+                from .video_continuity import MEDIA_ROOT
+                from .supabase_storage import upload_file, create_signed_download_url
+                merged_name = Path(replacement_url).name
+                merged_path = Path(MEDIA_ROOT) / "repair_merged" / merged_name
+                project_scope = payload.get("project_id") or "media"
+                stored = upload_file(job["user_id"], project_scope,
+                                     f"repair_merged/{merged_name}", merged_path, "video/mp4")
+                replacement_storage_bucket = stored["bucket"]
+                replacement_storage_object_key = stored["key"]
+                replacement_url = create_signed_download_url(
+                    job["user_id"], project_scope, f"repair_merged/{merged_name}", 300
+                )
             return {
                 "repair_task_id": task_id, "plan_id": payload.get("plan_id"),
                 "shot_id": task.get("shot_id"), "status": "replacement_ready_for_review",
                 "source_video_url": task["source_video_url"],
                 "replacement_video_url": replacement_url, "generated_segment_url": raw_replacement_url,
+                "generated_segment_storage_bucket": latest.get("storage_bucket"),
+                "generated_segment_storage_object_key": latest.get("storage_object_key"),
+                "replacement_storage_bucket": replacement_storage_bucket,
+                "replacement_storage_object_key": replacement_storage_object_key,
                 "duration_seconds": duration_seconds, "generated_duration_seconds": generated_duration_seconds,
                 "segment_start_seconds": prepared["segment_start_seconds"],
                 "neighbor_reference_urls": prepared["neighbor_frame_urls"],
