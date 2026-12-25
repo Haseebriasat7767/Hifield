@@ -73,3 +73,40 @@ def test_private_render_input_rejects_other_owner():
             "alice",
             Path("/tmp/should-not-download.mp4"),
         )
+
+
+def test_signed_private_audio_url_is_owner_scoped(monkeypatch):
+    from types import SimpleNamespace
+    from app import platform_services
+    from app.config import settings
+    monkeypatch.setattr("app.config.settings", SimpleNamespace(
+        supabase_url="https://projectref.supabase.co",
+        supabase_storage_bucket="hifield-assets",
+        project_backend="sqlite",
+    ))
+    own = ("https://projectref.supabase.co/storage/v1/object/sign/hifield-assets/"
+           "alice/audio/generated/music.mp3?token=temporary")
+    other = ("https://projectref.supabase.co/storage/v1/object/sign/hifield-assets/"
+             "bob/audio/generated/music.mp3?token=temporary")
+    assert platform_services.account_media_url_owned(own, "alice") is True
+    assert platform_services.account_media_url_owned(own, "bob") is False
+    assert platform_services.account_media_url_owned(other, "alice") is False
+
+
+def test_render_resolves_signed_private_audio_to_worker_staging(monkeypatch, tmp_path):
+    from app import render
+    from types import SimpleNamespace
+    captured = {}
+    def fake_download(url, owner, destination, max_bytes):
+        captured.update(url=url, owner=owner, destination=destination, max_bytes=max_bytes)
+        Path(destination).parent.mkdir(parents=True, exist_ok=True)
+        Path(destination).write_bytes(b"audio")
+        return Path(destination)
+    monkeypatch.setattr("app.supabase_storage.download_signed_object_url_to_file", fake_download)
+    result = render._resolve_source(
+        "https://projectref.supabase.co/storage/v1/object/sign/hifield-assets/alice/audio/a.mp3?token=x",
+        "alice", tmp_path, "audio-0",
+    )
+    assert result.read_bytes() == b"audio"
+    assert captured["owner"] == "alice"
+    assert captured["max_bytes"] == render._MAX_FILE_BYTES
