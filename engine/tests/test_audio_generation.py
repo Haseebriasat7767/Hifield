@@ -40,7 +40,7 @@ class AudioGenerationValidationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, patch.dict(
             os.environ, {"HIFIELD_MEDIA_DIR": folder}
         ), patch("app.platform_services.record_usage_event"), \
-             patch("app.audio_generation.settings", SimpleNamespace(media_storage_backend="supabase")), \
+             patch("app.config.settings", SimpleNamespace(media_storage_backend="supabase")), \
              patch("app.supabase_storage.upload_file", return_value={
                  "bucket": "hifield-assets", "key": "tenant-a/audio/generated/test.mp3"
              }) as upload:
