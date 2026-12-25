@@ -334,7 +334,7 @@ def _share_repair_inputs(prepared: dict, owner_id: str, project_id: str | None, 
             allowed_hosts = {configured.hostname or ""}
             if (configured.hostname or "").endswith(".supabase.co"):
                 allowed_hosts.add((configured.hostname or "").replace(".supabase.co", ".storage.supabase.co"))
-            prefix = f"/storage/v1/object/sign/{getattr(settings, "supabase_storage_bucket", "hifield-assets")}/"
+            prefix = f"/storage/v1/object/sign/{getattr(settings, 'supabase_storage_bucket', 'hifield-assets')}/"
             if parsed.hostname in allowed_hosts and parsed.path.startswith(prefix) and parsed.query and not parsed.username and not parsed.password:
                 key = parsed.path[len(prefix):]
         if key:
