@@ -46,12 +46,18 @@ def _safe_source(value: str, owner_id=None, staging_dir=None, input_name="input"
 
 
 def _resolve_source(value, owner_id, staging_dir, input_name):
-    if isinstance(value, str) and value.startswith("supabase-object://"):
+    if isinstance(value, str) and (value.startswith("supabase-object://") or value.startswith("https://")):
         if not owner_id:
             raise RenderError("Private media inputs require an authenticated render owner.")
-        from .media_storage import download_render_input
         try:
-            candidate = download_render_input(value, owner_id, staging_dir / (input_name + ".bin"))
+            if value.startswith("supabase-object://"):
+                from .media_storage import download_render_input
+                candidate = download_render_input(value, owner_id, staging_dir / (input_name + ".bin"))
+            else:
+                from .supabase_storage import download_signed_object_url_to_file
+                candidate = download_signed_object_url_to_file(
+                    value, owner_id, staging_dir / (input_name + ".bin"), _MAX_FILE_BYTES
+                )
         except Exception as exc:
             raise RenderError("A private render input could not be securely downloaded.") from exc
         if candidate.stat().st_size > _MAX_FILE_BYTES:
