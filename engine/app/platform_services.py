@@ -3041,8 +3041,12 @@ def list_plan_audio_assets(plan_id: str, user=Depends(current_user)):
                 (user["id"], plan_id),
             ).fetchall()
         assets = [{**json.loads(row["asset_json"]), "kind": row["kind"]} for row in rows]
+    for asset in assets:
+        if str(asset.get("url", "")).startswith("supabase-object://"):
+            from .supabase_storage import create_signed_download_url_for_key
+            key = asset["url"][len("supabase-object://"):]
+            asset["url"] = create_signed_download_url_for_key(key, expires_in=300)
     return {"plan_id": plan_id, "assets": assets}
-
 
 
 
