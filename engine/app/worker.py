@@ -200,6 +200,7 @@ def execute_shot_job(job: dict) -> dict:
         "prompt": prompt,
         "duration_seconds": duration,
         "aspect_ratio": aspect_ratio,
+        "project_id": payload.get("project_id"),
     }
     if shot.get("image_url"):
         request["image_url"] = shot["image_url"]
@@ -330,6 +331,7 @@ def execute_repair_job(job: dict) -> dict:
             "aspect_ratio": str(task.get("aspect_ratio") or "16:9"),
             "reference_video_url": prepared["reference_video_url"],
             "reference_image_urls": prepared["reference_image_urls"],
+            "project_id": payload.get("project_id"),
         }, owner_id=job["user_id"])
         provider_job_id = latest.get("job_id")
         if not provider_job_id:
