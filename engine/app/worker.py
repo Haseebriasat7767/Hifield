@@ -364,7 +364,7 @@ def execute_repair_job(job: dict) -> dict:
             )
             replacement_storage_object_key = None
             replacement_storage_bucket = None
-            if settings.media_storage_backend == "supabase":
+            if getattr(settings, "media_storage_backend", "local") == "supabase":
                 from pathlib import Path
                 from .video_continuity import MEDIA_ROOT
                 from .supabase_storage import upload_file, create_signed_download_url
