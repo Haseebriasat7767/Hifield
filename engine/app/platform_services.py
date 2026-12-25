@@ -492,9 +492,13 @@ def account_media_url_owned(url: str, user_id: str) -> bool:
             object_key(parts[0], parts[1], parts[2])
         except (ImportError, ValueError):
             return False
-        from .projects import project_owned_by
-        if not project_owned_by(parts[1], user_id):
-            return False
+        # These namespaces are generated exclusively by the authenticated
+        # account's server-side media pipeline. Their owner prefix is the
+        # authorization boundary; no client-supplied project lookup is used.
+        if parts[1] not in {"audio", "render-artifacts"}:
+            from .projects import project_owned_by
+            if not project_owned_by(parts[1], user_id):
+                return False
         try:
             from .config import settings
             if settings.project_backend == "supabase":
