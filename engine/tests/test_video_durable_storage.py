@@ -55,3 +55,30 @@ def test_provider_task_restore_is_owner_scoped(monkeypatch):
     with patch("app.supabase_platform_store.get_provider_task", return_value=None) as fetch:
         assert video._load_provider_task("job-3", "different-owner") is None
     fetch.assert_called_once_with("job-3", "different-owner")
+
+
+
+def test_completed_provider_output_download_can_resume_after_worker_restart(monkeypatch, tmp_path):
+    import json
+    monkeypatch.setattr(video, "settings", SimpleNamespace(
+        auth_backend="supabase", platform_data_backend="supabase",
+        supabase_url="https://project.supabase.co", supabase_service_role_key="service",
+        media_storage_backend="supabase", video_api_base="https://api.replicate.com",
+    ))
+    monkeypatch.setattr(video, "_jobs_dir", lambda: tmp_path)
+    record = {
+        "job_id": "job-pending", "owner_id": "owner-1", "status": "succeeded",
+        "request": {"project_id": "project-1"},
+        "pending_provider_output_url": "https://provider.example/generated.mp4",
+        "created_at": "2026-12-26T00:00:00+00:00",
+    }
+    (tmp_path / "job-pending.json").write_text(json.dumps(record), encoding="utf-8")
+    with patch.object(video, "_download_video", return_value="https://signed.example/fresh.mp4") as download, \\
+         patch.object(video, "_persist_provider_task") as persist:
+        result = video.refresh_video_job("job-pending", "owner-1")
+    download.assert_called_once_with(
+        "https://provider.example/generated.mp4", "job-pending", "owner-1", "project-1", record
+    )
+    assert result["video_url"] == "https://signed.example/fresh.mp4"
+    assert "pending_provider_output_url" not in json.loads((tmp_path / "job-pending.json").read_text())
+    assert persist.call_count == 1
