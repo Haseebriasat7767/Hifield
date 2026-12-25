@@ -35,6 +35,24 @@ class AudioGenerationValidationTests(unittest.TestCase):
                  (result["id"] + ".mp3")).is_file()
             )
 
+    def test_generated_audio_uses_private_shared_storage_when_enabled(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as folder, patch.dict(
+            os.environ, {"HIFIELD_MEDIA_DIR": folder}
+        ), patch("app.platform_services.record_usage_event"), \
+             patch("app.audio_generation.settings", SimpleNamespace(media_storage_backend="supabase")), \
+             patch("app.supabase_storage.upload_file", return_value={
+                 "bucket": "hifield-assets", "key": "tenant-a/audio/generated/test.mp3"
+             }) as upload:
+            result = _save_audio(
+                b"ID3" + b"x" * 256, ".mp3", "test-provider", "test-model",
+                "test score", "tenant-a", "music_generation",
+            )
+        self.assertEqual(result["url"], "supabase-object://tenant-a/audio/generated/test.mp3")
+        self.assertEqual(result["storage_bucket"], "hifield-assets")
+        self.assertEqual(result["storage_object_key"], "tenant-a/audio/generated/test.mp3")
+        upload.assert_called_once()
+
     def test_ownerless_audio_generation_is_rejected(self):
         with self.assertRaisesRegex(AudioGenerationError, "Authenticated account ownership"):
             generate_music("A score", 30, "")
