@@ -47,6 +47,18 @@ def generate_speech(text: str, voice: str, instructions: str, user_id: str | Non
             filename = f"{uuid.uuid4().hex}.mp3"
             audio_path = root / filename
             audio_path.write_bytes(audio_bytes)
+            media_url = f"/media/characters/{safe_user}/audio/{filename}"
+            storage_bucket = None
+            storage_object_key = None
+            if settings.media_storage_backend == "supabase":
+                try:
+                    from .supabase_storage import upload_file
+                    stored = upload_file(user_id, "audio", f"speech/{filename}", audio_path, "audio/mpeg")
+                    storage_bucket = stored["bucket"]
+                    storage_object_key = stored["key"]
+                    media_url = "supabase-object://" + stored["key"]
+                except Exception as exc:
+                    raise AudioProviderError("Generated speech could not be persisted to private shared storage.") from exc
             duration_seconds = None
             ffprobe = shutil.which("ffprobe")
             if ffprobe:
@@ -60,7 +72,8 @@ def generate_speech(text: str, voice: str, instructions: str, user_id: str | Non
                 except (OSError, ValueError, subprocess.SubprocessError):
                     duration_seconds = None
             record_usage_event(user_id, "speech_generation", candidate["provider"], model, len(text), "characters", {"voice": voice})
-            return {"id": filename[:-4], "url": f"/media/characters/{safe_user}/audio/{filename}", "voice": voice, "provider": candidate["provider"], "model": model, "format": "mp3", "characters": len(text), "text": text, "duration_seconds": duration_seconds, "route_attempts": index + 1}
+            return {"id": filename[:-4], "url": media_url, "storage_bucket": storage_bucket,
+                    "storage_object_key": storage_object_key, "voice": voice, "provider": candidate["provider"], "model": model, "format": "mp3", "characters": len(text), "text": text, "duration_seconds": duration_seconds, "route_attempts": index + 1}
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:1200]
             last_error = AudioProviderError(f"Speech provider {candidate['provider']}/{model} returned HTTP {exc.code}: {detail}")
