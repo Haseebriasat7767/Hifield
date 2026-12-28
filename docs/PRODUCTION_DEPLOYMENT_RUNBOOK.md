@@ -90,13 +90,18 @@ server.
    separate staging target, and rehearse rollback. Confirm rate-limit behavior,
    logs/alerts, provider quotas and storage egress budgets.
 8. Only after all evidence is reviewed, set
-   `HIFIELD_SQLITE_MIGRATION_VERIFIED=true` and
-   `HIFIELD_ORCHESTRATOR_WORKER_DEPLOYED=true`. These flags are attestations,
+   `HIFIELD_SQLITE_MIGRATION_VERIFIED=true`. These flags are attestations,
    not setup switches. Never set them just to make preflight pass.
-9. Run `cd engine && python -m app.production_preflight` in the deployed
-   environment. A passing configuration preflight is necessary but not a
-   substitute for staging acceptance, security review, restore test or release
-   owner approval.
+9. Only after both independent worker services are live and their queues have
+   completed staging jobs, set `HIFIELD_ORCHESTRATOR_WORKER_DEPLOYED=true`
+   and `HIFIELD_RENDER_WORKER_DEPLOYED=true`. Configure
+   `HIFIELD_API_KEY` + `HIFIELD_MODEL` and
+   `HIFIELD_VIDEO_API_KEY` + `HIFIELD_VIDEO_MODEL` before expecting
+   screenplay/video generation to pass release checks.
+10. Run `cd engine && python -m app.production_preflight` using a secured
+    release environment containing the complete required configuration. A
+    passing configuration preflight is necessary but not a substitute for
+    staging acceptance, security review, restore test or release owner approval.
 
 ## Rollback
 
