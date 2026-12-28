@@ -153,6 +153,8 @@ def _resolve_stored_video(record: dict, owner_id: str) -> str | None:
 
 
 def submit_video_job(data: dict, owner_id: str) -> dict:
+    if not getattr(settings, "video_enabled", False):
+        raise EngineConfigurationError("Video inference is disabled. Enable HIFIELD_VIDEO_ENABLED only after approving the provider and its costs.")
     if not settings.video_api_key:
         raise EngineConfigurationError("Video generation is not configured. Set HIFIELD_VIDEO_API_KEY and HIFIELD_VIDEO_MODEL in engine/.env.")
     try:
