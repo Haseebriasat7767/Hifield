@@ -16,11 +16,15 @@ from collections.abc import Callable, Sequence
 def build_commands(env: dict[str, str] | None = None) -> list[tuple[str, list[str]]]:
     values = env if env is not None else os.environ
     commands: list[tuple[str, list[str]]] = []
-    mode = values.get("HIFIELD_ORCHESTRATOR_WORKER_MODE", "disabled").strip().lower()
-    if mode == "embedded":
-        commands.append(("orchestrator-worker", [sys.executable, "-m", "app.worker"]))
-    elif mode not in {"disabled", "off", "0"}:
-        raise ValueError("HIFIELD_ORCHESTRATOR_WORKER_MODE must be disabled or embedded")
+    for setting, process_name, module in (
+        ("HIFIELD_ORCHESTRATOR_WORKER_MODE", "orchestrator-worker", "app.worker"),
+        ("HIFIELD_RENDER_WORKER_MODE", "render-worker", "app.render_worker"),
+    ):
+        mode = values.get(setting, "disabled").strip().lower()
+        if mode == "embedded":
+            commands.append((process_name, [sys.executable, "-m", module]))
+        elif mode not in {"disabled", "off", "0"}:
+            raise ValueError(f"{setting} must be disabled or embedded")
     commands.append(("api", [
         sys.executable, "-m", "uvicorn", "app.main:app",
         "--host", "0.0.0.0", "--port", values.get("PORT", "10000"),
