@@ -115,7 +115,7 @@ def test_apply_uploads_verifies_remote_bytes_and_is_retry_safe(monkeypatch, tmp_
     migration.apply_uploads([item], report)
     assert item["status"] == "uploaded_verified"
     assert report["uploaded_verified"] == 1
-    assert calls == [("alice", "legacy-media", f"legacy/sha256/{item['sha256']}.mp4")]
+    assert calls == [("alice", "render-artifacts", f"legacy/sha256/{item['sha256']}.mp4")]
 
 
 def test_apply_uploads_fails_closed_on_remote_hash_mismatch(monkeypatch, tmp_path):
@@ -154,3 +154,26 @@ def test_apply_uploads_fails_closed_on_remote_hash_mismatch(monkeypatch, tmp_pat
     assert item["status"] == "upload_or_verify_failed"
     assert "SHA-256" in item["error"]
     assert report["uploaded_verified"] == 0
+
+
+def test_inventory_reports_duplicate_content_and_orphan_files(tmp_path):
+    media = tmp_path / "media"
+    media.mkdir()
+    first = media / "one.mp4"
+    second = media / "two.mp4"
+    orphan = media / "not-in-db.png"
+    first.write_bytes(b"same-bytes")
+    second.write_bytes(b"same-bytes")
+    orphan.write_bytes(b"orphan")
+    refs = [
+        {"owner_id": "alice", "media_path": "one.mp4", "source_tables": ["jobs"]},
+        {"owner_id": "alice", "media_path": "two.mp4", "source_tables": ["jobs"]},
+    ]
+    items = migration.inventory(refs, media)
+    duplicates = [item for item in items if item["status"] == "duplicate_content"]
+    assert len(duplicates) == 1
+    assert duplicates[0]["duplicate_of"] == "one.mp4"
+    orphan_items = migration.find_orphan_files(media, refs)
+    assert len(orphan_items) == 1
+    assert orphan_items[0]["status"] == "orphan_file"
+    assert orphan_items[0]["media_path"] == "not-in-db.png"
