@@ -97,13 +97,17 @@ def create_audio_direction(plan_id: str, user=Depends(current_user)):
         except (TypeError, ValueError): cursor += 5
     for cue in direction["cues"]:
         cue["timeline_start_seconds"] = round(offsets.get(str(cue.get("shot_id")), 0) + cue["start_offset_seconds"], 3)
-    saved = {"id": "audio-direction", "kind": "audio_direction", **direction}
-    with db() as conn:
-        conn.execute("DELETE FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='audio_direction'",
-                     (user["id"], plan_id))
-        conn.execute("INSERT INTO plan_audio_assets(id,user_id,plan_id,kind,asset_json,created_at) VALUES(?,?,?,?,?,?)",
-                     ("audio-direction-"+plan_id, user["id"], plan_id, "audio_direction",
-                      json.dumps(saved), time.time()))
+    saved = {"id": uuid.uuid4().hex, "kind": "audio_direction", **direction}
+    now = time.time()
+    if _supabase_platform_data_enabled():
+        _save_plan_record(user["id"], plan_id, "audio_direction", saved["id"], saved, "saved", now)
+    else:
+        with db() as conn:
+            conn.execute("DELETE FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='audio_direction'",
+                         (user["id"], plan_id))
+            conn.execute("INSERT INTO plan_audio_assets(id,user_id,plan_id,kind,asset_json,created_at) VALUES(?,?,?,?,?,?)",
+                         (saved["id"], user["id"], plan_id, "audio_direction",
+                          json.dumps(saved), now))
     return {"plan_id": plan_id, **direction, "cues": direction["cues"],
             "note": "This is an AI-directed cue sheet, not generated audio. Review cues and generate the selected music or effects."}
 
@@ -112,7 +116,13 @@ def create_audio_direction(plan_id: str, user=Depends(current_user)):
 def get_audio_direction(plan_id: str, user=Depends(current_user)):
     if not _account_plan_jobs(plan_id, user["id"]):
         raise HTTPException(404, "Production plan not found for this account.")
-    with db() as conn:
-        row = conn.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='audio_direction' ORDER BY created_at DESC LIMIT 1",
-                           (user["id"], plan_id)).fetchone()
-    return {"plan_id": plan_id, "direction": json.loads(row["asset_json"]) if row else None}
+    if _supabase_platform_data_enabled():
+        records = _list_plan_records(user["id"], plan_id, "audio_direction")
+        row = records[-1] if records else None
+        direction = row.get("payload") if row else None
+    else:
+        with db() as conn:
+            row = conn.execute("SELECT asset_json FROM plan_audio_assets WHERE user_id=? AND plan_id=? AND kind='audio_direction' ORDER BY created_at DESC LIMIT 1",
+                               (user["id"], plan_id)).fetchone()
+        direction = json.loads(row["asset_json"]) if row else None
+    return {"plan_id": plan_id, "direction": direction}
