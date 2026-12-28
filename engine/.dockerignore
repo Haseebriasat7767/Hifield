@@ -1,0 +1,13 @@
+# Never send local databases, generated media, or credentials into the image build context.
+.env
+.env.*
+!.env.example
+generated/
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+tests/
