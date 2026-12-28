@@ -16,7 +16,8 @@ export default function AutonomousFilmCreator({request,studioRequest,projectId})
   const [completed,setCompleted]=useState([]);
   const [error,setError]=useState("");
   const [result,setResult]=useState(null);
-  const [readiness,setReadiness]=useState(null);\n  const [refreshing,setRefreshing]=useState(false);
+  const [readiness,setReadiness]=useState(null);
+  const [refreshing,setRefreshing]=useState(false);
 
   async function createFilm(){
     if(premise.trim().length<10){setError("Describe your film idea in at least 10 characters.");return;}
@@ -47,11 +48,12 @@ export default function AutonomousFilmCreator({request,studioRequest,projectId})
       setCompleted(v=>[...v,stages[3]]);
       setStage(stages[4]);
       const queued=await request("/pipeline/orchestrate",{method:"POST",body:JSON.stringify({
-        title,brief,visual_style:visualStyle,target_runtime_seconds:Number(runtime)*60,scenes,
+        title,project_id:projectId||null,brief,visual_style:visualStyle,target_runtime_seconds:Number(runtime)*60,scenes,
         character_bible:context.character_bible,world_bible:context.world_bible
       })});
       setCompleted(v=>[...v,stages[4]]);
-      setResult({story:context.story_package,characters:context.character_bible,world:context.world_bible,scenes:sceneData,production:queued});\n      try{const report=await request("/pipeline/plans/"+encodeURIComponent(queued.plan_id)+"/readiness");setReadiness(report);}catch{setReadiness(null);}
+      setResult({story:context.story_package,characters:context.character_bible,world:context.world_bible,scenes:sceneData,production:queued});
+      try{const report=await request("/pipeline/plans/"+encodeURIComponent(queued.plan_id)+"/readiness");setReadiness(report);}catch{setReadiness(null);}
       setStage("Pre-production complete. Shot jobs queued.");
     }catch(e){setError(e.message||"Automatic film creation failed.");setStage("Paused — fix the reported issue and retry.");}
     finally{setBusy(false);}
