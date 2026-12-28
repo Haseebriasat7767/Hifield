@@ -127,7 +127,10 @@ Deno.serve(async (req: Request) => {
 
   if (parts.length === 3 && parts[2] === "assets" && req.method === "GET") {
     const q=await client.from("project_assets").select("*").eq("project_id",projectId).eq("owner_id",owner).order("created_at",{ascending:false});
-    return q.error ? json({error:"Could not load project assets"},500,origin) : json({assets:q.data ?? []},200,origin);
+    return q.error ? json({error:"Could not load project assets"},500,origin) : json(q.data ?? [],200,origin);
+  }
+  if (parts.length === 4 && parts[2] === "assets" && parts[3] === "upload" && req.method === "POST") {
+    return json({detail:"Secure uploads are disabled until a trusted malware scanner and private object-upload workflow are configured. No file was stored or activated."},503,origin);
   }
   if (parts.length === 3 && parts[2] === "assets" && req.method === "POST") {
     let b:Record<string,unknown>;
