@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Activity, ArrowUpRight, Boxes, CircleDot, Clock3, Cloud, Code2, GitBranch, Globe2, HardDrive, Plus, Rocket, Server, Settings2, Terminal, X } from "lucide-react";
 import "./HifieldCloud.css";
 
@@ -17,7 +17,8 @@ const starterServices = [
 ];
 
 export default function HifieldCloud() {
-  const [services, setServices] = useState(starterServices);
+  const [services, setServices] = useState(() => { try { return [...JSON.parse(localStorage.getItem("hifield-cloud-drafts") || "[]"), ...starterServices]; } catch { return starterServices; } });
+  useEffect(() => { try { localStorage.setItem("hifield-cloud-drafts", JSON.stringify(services.filter(service => String(service.id).startsWith("draft-")))); } catch {} }, [services]);
   const [filter, setFilter] = useState("all");
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState("");
