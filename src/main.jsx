@@ -255,6 +255,7 @@ function App() {
   const [videoLoading,setVideoLoading]=useState(false);
   const [videoError,setVideoError]=useState("");
   const [videoRefreshing,setVideoRefreshing]=useState("");
+  const [videoCostConsent,setVideoCostConsent]=useState(false);
   useEffect(()=>{try{localStorage.setItem("hifield-video-jobs",JSON.stringify(videoJobs))}catch{}},[videoJobs]);
 
   const [speechText,setSpeechText]=useState("");
@@ -951,7 +952,7 @@ function App() {
     try{
       const base=(import.meta.env.VITE_HIFIELD_API_URL||"https://zslnvvoknonuxavsbvsc.supabase.co/functions/v1/hifield-api").replace(/\/$/,"");
       if(!activeProjectId) throw new Error("Select or create a saved project before generating a video so the finished clip can be stored permanently.");
-      const response=await fetch(base+"/api/v1/media/videos",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({project_id:activeProjectId,prompt:[videoPrompt.trim(),await getContinuityBrief(1400),await getVisualIdentityBrief(1400)].filter(Boolean).join("\n\n").slice(0,3900),duration_seconds:Number(videoDuration),aspect_ratio:videoRatio,image_url:videoImageUrl.trim()||null,confirm_provider_costs:false})});
+      const response=await fetch(base+"/api/v1/media/videos",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({project_id:activeProjectId,prompt:[videoPrompt.trim(),await getContinuityBrief(1400),await getVisualIdentityBrief(1400)].filter(Boolean).join("\n\n").slice(0,3900),duration_seconds:Number(videoDuration),aspect_ratio:videoRatio,image_url:videoImageUrl.trim()||null,confirm_provider_costs:videoCostConsent})});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(payload.detail||"Could not submit video job ("+response.status+").");
       const resolvedVideoUrl=payload.video_url?new URL(payload.video_url,base).toString():null;
@@ -1757,7 +1758,8 @@ function App() {
                 <label>DIRECTOR'S PROMPT<textarea required minLength={8} rows={8} value={videoPrompt} onChange={e=>setVideoPrompt(e.target.value)} placeholder="A slow cinematic dolly-in toward the protagonist standing in a rain-soaked observatory. Wind moves the coat, distant lightning reveals the mountain ridge, restrained natural performance, realistic physics..."/></label>
                 <label>PUBLIC REFERENCE IMAGE URL <span className="optional">OPTIONAL</span><input value={videoImageUrl} onChange={e=>setVideoImageUrl(e.target.value)} placeholder="https://public-image-url..."/></label>
                 <div className="video-options"><label>DURATION<select value={videoDuration} onChange={e=>setVideoDuration(Number(e.target.value))}><option value={5}>5 seconds</option><option value={8}>8 seconds</option><option value={10}>10 seconds</option><option value={15}>15 seconds</option></select></label><label>FRAME<select value={videoRatio} onChange={e=>setVideoRatio(e.target.value)}><option value="16:9">Landscape · 16:9</option><option value="9:16">Portrait · 9:16</option><option value="1:1">Square · 1:1</option></select></label></div>
-                <button className="primary-button story-submit" type="submit" disabled={videoLoading}><Sparkles size={16}/>{videoLoading?"Submitting job...":"Generate video"}<ArrowUpRight size={15}/></button>
+                <label className="video-cost-consent"><input type="checkbox" checked={videoCostConsent} onChange={e=>setVideoCostConsent(e.target.checked)}/> I understand third-party video generation may be billable. Keep unchecked to prevent any billable request.</label>
+                <button className="primary-button story-submit" type="submit" disabled={videoLoading||!videoCostConsent}><Sparkles size={16}/>{videoLoading?"Generating clip...":"Generate video"}<ArrowUpRight size={15}/></button>
                 {videoError&&<div className="engine-error">{videoError}</div>}
                 <p className="story-note">Video provider adapter: Cloudflare AI Gateway (Alibaba text-to-video). Generation is currently locked to protect your $0 budget: third-party video inference can incur charges. No billable video job will run until you explicitly approve usage and the account is enabled. Completed clips are designed to be saved in your private project storage.</p>
               </form>
