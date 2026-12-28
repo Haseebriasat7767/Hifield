@@ -26,6 +26,8 @@ class Settings:
     meshy_texture_model: str = os.getenv("HIFIELD_MESHY_TEXTURE_MODEL", "meshy-7")
     video_api_base: str = os.getenv("HIFIELD_VIDEO_API_BASE", "https://api.replicate.com").rstrip("/")
     video_api_key: str = os.getenv("HIFIELD_VIDEO_API_KEY", "")
+    # Paid video inference is opt-in; credentials alone must never authorize spend.
+    video_enabled: bool = os.getenv("HIFIELD_VIDEO_ENABLED", "false").strip().lower() in ("1", "true", "yes")
     video_model: str = os.getenv("HIFIELD_VIDEO_MODEL", "")
     video_repair_model: str = os.getenv("HIFIELD_VIDEO_REPAIR_MODEL", "kwaivgi/kling-v3-omni-video")
     video_dir: str = os.getenv("HIFIELD_VIDEO_DIR", "generated/videos")
