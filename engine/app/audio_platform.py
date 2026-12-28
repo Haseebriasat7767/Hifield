@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 import json, time, uuid
-from .platform_services import current_user, db, _account_plan_jobs, _supabase_platform_data_enabled, _save_plan_record
+from .platform_services import current_user, db, _account_plan_jobs, _supabase_platform_data_enabled, _save_plan_record, _list_plan_records
 from .audio_generation import generate_music, generate_sound_effect, AudioGenerationError
 from .audio_director import build_audio_direction
 
