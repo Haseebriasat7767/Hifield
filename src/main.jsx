@@ -913,6 +913,18 @@ function App() {
     } catch { return ""; }
   }
 
+  async function persistGeneratedMedia(blob, filename, assetType, displayName) {
+    if (!activeProjectId) return null;
+    const form = new FormData();
+    form.append("file", blob, filename);
+    form.append("asset_type", assetType);
+    form.append("name", displayName || filename);
+    const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/assets/upload", { method: "POST", body: form });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.detail || payload.error || "Could not save generated media to private storage.");
+    return payload;
+  }
+
   async function generateMediaImage(e){
     e.preventDefault();
     if(mediaPrompt.trim().length<8){setMediaError("Write a more descriptive image prompt.");return;}
@@ -922,8 +934,11 @@ function App() {
       const response=await fetch(base+"/api/v1/media/images",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:[mediaPrompt.trim(),await getContinuityBrief(1400),await getVisualIdentityBrief(1400)].filter(Boolean).join("\n\n").slice(0,3900),size:mediaSize,quality:mediaQuality})});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(payload.detail||"Image generation failed ("+response.status+").");
-      const asset={...payload,url:payload.data_uri||payload.url,createdAt:new Date().toISOString()};
-      setMediaAssets(prev=>[asset,...prev]);setToast("Image generated and added to your asset library.");
+      const dataUrl=payload.data_uri||payload.url;
+      let stored=null;
+      if(activeProjectId && dataUrl){const imageBlob=await (await fetch(dataUrl)).blob();stored=await persistGeneratedMedia(imageBlob,"hifield-generated-image.jpg","image",mediaPrompt.trim().slice(0,180));}
+      const asset={...payload,url:stored?.signed_url||dataUrl,asset_id:stored?.asset_id||null,storage_path:stored?.media_url||null,createdAt:new Date().toISOString()};
+      setMediaAssets(prev=>[asset,...prev]);setToast(stored?"Image generated and saved to permanent project storage.":"Image generated. Select a project to save it permanently.");
     }catch(err){setMediaError(err.message||"Could not generate image.");}
     finally{setMediaLoading(false);}
   }
@@ -935,10 +950,12 @@ function App() {
     setVideoLoading(true);setVideoError("");
     try{
       const base=(import.meta.env.VITE_HIFIELD_API_URL||"https://zslnvvoknonuxavsbvsc.supabase.co/functions/v1/hifield-api").replace(/\/$/,"");
-      const response=await fetch(base+"/api/v1/media/videos",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:[videoPrompt.trim(),await getContinuityBrief(1400),await getVisualIdentityBrief(1400)].filter(Boolean).join("\n\n").slice(0,3900),duration_seconds:Number(videoDuration),aspect_ratio:videoRatio,image_url:videoImageUrl.trim()||null})});
+      if(!activeProjectId) throw new Error("Select or create a saved project before generating a video so the finished clip can be stored permanently.");
+      const response=await fetch(base+"/api/v1/media/videos",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({project_id:activeProjectId,prompt:[videoPrompt.trim(),await getContinuityBrief(1400),await getVisualIdentityBrief(1400)].filter(Boolean).join("\n\n").slice(0,3900),duration_seconds:Number(videoDuration),aspect_ratio:videoRatio,image_url:videoImageUrl.trim()||null,confirm_provider_costs:false})});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(payload.detail||"Could not submit video job ("+response.status+").");
-      setVideoJobs(prev=>[{...payload,video_url:payload.video_url?base+payload.video_url:null,createdAt:new Date().toISOString()},...prev]);
+      const resolvedVideoUrl=payload.video_url?new URL(payload.video_url,base).toString():null;
+      setVideoJobs(prev=>[{...payload,video_url:resolvedVideoUrl,createdAt:new Date().toISOString()},...prev]);
       setToast("Video generation job submitted.");
     }catch(err){setVideoError(err.message||"Video generation request failed.");}
     finally{setVideoLoading(false);}
@@ -990,8 +1007,9 @@ function App() {
       const response=await fetch(base+"/api/v1/media/speech",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:speechText.trim(),voice:speechVoice,instructions:[speechDirection.trim(),await getContinuityBrief(650)].filter(Boolean).join(" ").slice(0,990)})});
       if(!response.ok){const payload=await response.json().catch(()=>({}));throw new Error(payload.error||payload.detail||"Speech generation failed ("+response.status+").");}
       const audioBlob=await response.blob();
-      const asset={id:crypto.randomUUID(),url:URL.createObjectURL(audioBlob),provider:response.headers.get("X-Hifield-Provider")||"cloudflare-workers-ai",model:response.headers.get("X-Hifield-Model")||"@cf/deepgram/aura-2-en",format:"mp3",prompt:speechText.trim(),createdAt:new Date().toISOString()};
-      setVoiceAssets(prev=>[asset,...prev]);setToast("Voice performance generated.");
+      const stored=activeProjectId?await persistGeneratedMedia(audioBlob,"hifield-voice-"+crypto.randomUUID()+".mp3","audio",speechText.trim().slice(0,180)):null;
+      const asset={id:stored?.asset_id||crypto.randomUUID(),url:stored?.signed_url||URL.createObjectURL(audioBlob),storage_path:stored?.media_url||null,provider:response.headers.get("X-Hifield-Provider")||"cloudflare-workers-ai",model:response.headers.get("X-Hifield-Model")||"@cf/deepgram/aura-2-en",format:"mp3",prompt:speechText.trim(),createdAt:new Date().toISOString()};
+      setVoiceAssets(prev=>[asset,...prev]);setToast(stored?"Voice performance generated and saved to permanent project storage.":"Voice performance generated. Select a project to save it permanently.");
     }catch(err){setSpeechError(err.message||"Could not generate speech.");}
     finally{setSpeechLoading(false);}
   }
@@ -1741,7 +1759,7 @@ function App() {
                 <div className="video-options"><label>DURATION<select value={videoDuration} onChange={e=>setVideoDuration(Number(e.target.value))}><option value={5}>5 seconds</option><option value={8}>8 seconds</option><option value={10}>10 seconds</option><option value={15}>15 seconds</option></select></label><label>FRAME<select value={videoRatio} onChange={e=>setVideoRatio(e.target.value)}><option value="16:9">Landscape · 16:9</option><option value="9:16">Portrait · 9:16</option><option value="1:1">Square · 1:1</option></select></label></div>
                 <button className="primary-button story-submit" type="submit" disabled={videoLoading}><Sparkles size={16}/>{videoLoading?"Submitting job...":"Generate video"}<ArrowUpRight size={15}/></button>
                 {videoError&&<div className="engine-error">{videoError}</div>}
-                <p className="story-note">Requires a Replicate API token and a compatible video model configured on the backend. The reference image must be publicly reachable over HTTPS. Model input fields vary; this adapter sends prompt, duration, aspect_ratio and optional image. Jobs refresh automatically while pending. Provider charges may apply.</p>
+                <p className="story-note">Video provider adapter: Cloudflare AI Gateway (Alibaba text-to-video). Generation is currently locked to protect your $0 budget: third-party video inference can incur charges. No billable video job will run until you explicitly approve usage and the account is enabled. Completed clips are designed to be saved in your private project storage.</p>
               </form>
               <div className="media-gallery"><div className="story-preview-top"><div><div className="eyebrow">RENDER QUEUE</div><h3>Video generation jobs</h3></div><span className="preview-number">{String(videoJobs.length).padStart(2,"0")}</span></div>
                 {videoJobs.length? <div className="video-job-list">{videoJobs.map(job=><article className="video-job-card" key={job.job_id}><div className="video-job-head"><span className={"job-state "+(job.status||"starting")}>{job.status||"starting"}</span><button className="text-button" type="button" disabled={videoRefreshing===job.job_id||["succeeded","failed","canceled"].includes(job.status)} onClick={()=>refreshVideoJob(job.job_id)}>{videoRefreshing===job.job_id?"Checking...":"Refresh status"}</button></div><p>{job.prompt}</p><div className="shot-specs"><div><small>MODEL</small><span>{job.model||"Configured provider"}</span></div><div><small>JOB ID</small><span>{job.job_id}</span></div></div>{job.error&&<div className="engine-error">{job.error}</div>}{job.video_url&&<video className="generated-video" controls preload="metadata" src={job.video_url}/>}</article>)}</div>:<div className="story-placeholder"><div className="placeholder-mark"><Video size={24}/></div><p>Your submitted renders and completed clips will appear here. Video generation runs asynchronously.</p><span>NO VIDEO JOBS YET</span></div>}
