@@ -1,6 +1,3 @@
-# Hifield $0 preview deployment.
-# Free Render web services sleep when idle and have ephemeral local filesystems.
-# Supabase is the only durable database/media store; no paid workers or Redis.
 services:
   - type: web
     name: hifield-api-free
@@ -10,31 +7,6 @@ services:
     region: singapore
     plan: free
     healthCheckPath: /health
-    maxShutdownDelaySeconds: 120
-    autoDeployTrigger: checksPass
-    envVars:
-      - fromGroup: hifield-free-preview
-      - key: HIFIELD_RENDER_WORKER_MODE
-        value: embedded
-      - key: HIFIELD_PUBLIC_BASE_URL
-        sync: false
-      - key: HIFIELD_CORS_ORIGINS
-        sync: false
-      - key: SUPABASE_SERVICE_ROLE_KEY
-        sync: false
-      - key: HIFIELD_API_KEY
-        sync: false
-      - key: HIFIELD_MODEL
-        sync: false
-      - key: HIFIELD_VIDEO_API_KEY
-        sync: false
-      - key: HIFIELD_VIDEO_MODEL
-        sync: false
-      - key: HIFIELD_MESHY_API_KEY
-        sync: false
-
-envVarGroups:
-  - name: hifield-free-preview
     envVars:
       - key: HIFIELD_AUTH_BACKEND
         value: supabase
@@ -50,15 +22,33 @@ envVarGroups:
         value: hifield-assets
       - key: SUPABASE_URL
         value: https://zslnvvoknonuxavsbvsc.supabase.co
+      - key: HIFIELD_RENDER_WORKER_MODE
+        value: embedded
+      - key: HIFIELD_USER_UPLOADS_ENABLED
+        value: "false"
       - key: HIFIELD_AUTH_SECRET
         generateValue: true
       - key: HIFIELD_WORKER_SECRET
         generateValue: true
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: HIFIELD_API_KEY
+        sync: false
+      - key: HIFIELD_MODEL
+        sync: false
+      - key: HIFIELD_VIDEO_API_KEY
+        sync: false
+      - key: HIFIELD_VIDEO_MODEL
+        sync: false
+      - key: HIFIELD_MESHY_API_KEY
+        sync: false
+      - key: HIFIELD_PUBLIC_BASE_URL
+        sync: false
+      - key: HIFIELD_CORS_ORIGINS
+        sync: false
       - key: HIFIELD_SQLITE_MIGRATION_VERIFIED
         value: "false"
       - key: HIFIELD_ORCHESTRATOR_WORKER_DEPLOYED
         value: "false"
       - key: HIFIELD_RENDER_WORKER_DEPLOYED
-        value: "false"
-      - key: HIFIELD_USER_UPLOADS_ENABLED
         value: "false"
