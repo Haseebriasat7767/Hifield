@@ -36,17 +36,25 @@ export default function ProjectAssetLibrary({ apiBase, projectId, projectTitle }
 
   const endpoint = useMemo(() => apiBase + "/api/v1/projects/" + encodeURIComponent(projectId || "") + "/assets", [apiBase, projectId]);
 
+  const apiRequest = useCallback(async (options = {}) => {
+    const { data: { session } } = await supabase.auth.getSession();
+    const headers = new Headers(options.headers || {});
+    if (supabase.supabaseKey) headers.set("apikey", supabase.supabaseKey);
+    if (session?.access_token) headers.set("Authorization", "Bearer " + session.access_token);
+    return fetch(endpoint, { ...options, headers });
+  }, [endpoint]);
+
   const refresh = useCallback(async () => {
     if (!projectId) { setAssets([]); return; }
     setLoading(true); setError("");
     try {
-      const response = await fetch(endpoint, { headers: { Accept: "application/json" } });
+      const response = await apiRequest({ headers: { Accept: "application/json" } });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(explainUploadError(response.status, payload.detail));
       setAssets(Array.isArray(payload) ? payload : []);
     } catch (err) { setError(err.message || "Could not load project assets."); }
     finally { setLoading(false); }
-  }, [endpoint, projectId]);
+  }, [apiRequest, projectId]);
 
   useEffect(() => { refresh(); }, [refresh]);
 
@@ -72,7 +80,7 @@ export default function ProjectAssetLibrary({ apiBase, projectId, projectTitle }
       storagePath = user.id + "/" + projectId + "/" + assetId + "/" + safeName;
       const uploaded = await supabase.storage.from("hifield-assets").upload(storagePath, selectedFile, { contentType: selectedFile.type, upsert: false });
       if (uploaded.error) throw new Error(uploaded.error.message || "Private storage upload failed.");
-      const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim() || selectedFile.name, asset_type: assetType, media_url: storagePath, metadata: { storage_bucket: "hifield-assets", storage_path: storagePath, original_filename: selectedFile.name, content_type: selectedFile.type, size_bytes: selectedFile.size, storage: "supabase-private" } }) });
+      const response = await apiRequest({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim() || selectedFile.name, asset_type: assetType, media_url: storagePath, metadata: { storage_bucket: "hifield-assets", storage_path: storagePath, original_filename: selectedFile.name, content_type: selectedFile.type, size_bytes: selectedFile.size, storage: "supabase-private" } }) });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) { await supabase.storage.from("hifield-assets").remove([storagePath]); throw new Error(explainUploadError(response.status, payload.detail || payload.error)); }
       const signed = await supabase.storage.from("hifield-assets").createSignedUrl(storagePath, 3600);
