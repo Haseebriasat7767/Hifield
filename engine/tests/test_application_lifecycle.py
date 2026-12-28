@@ -9,7 +9,7 @@ from app import main
 class ApplicationLifecycleTests(unittest.TestCase):
     def test_startup_initializes_persistent_services_before_workers(self):
         calls = []
-        with patch.dict(os.environ, {"HIFIELD_RENDER_WORKER_MODE": "embedded"}, clear=False), \
+        with patch.dict(os.environ, {"HIFIELD_RENDER_WORKER_MODE": "embedded", "HIFIELD_REDIS_URL": ""}, clear=False), \
              patch.object(main, "init_platform", side_effect=lambda: calls.append("platform")), \
              patch.object(main, "init_commercial", side_effect=lambda: calls.append("commercial")), \
              patch.object(main, "initialize_projects", side_effect=lambda: calls.append("projects")), \
@@ -24,7 +24,7 @@ class ApplicationLifecycleTests(unittest.TestCase):
 
     def test_external_render_worker_mode_does_not_start_embedded_thread(self):
         calls = []
-        with patch.dict(os.environ, {"HIFIELD_RENDER_WORKER_MODE": "external"}, clear=False), \
+        with patch.dict(os.environ, {"HIFIELD_RENDER_WORKER_MODE": "external", "HIFIELD_REDIS_URL": ""}, clear=False), \
              patch.object(main, "init_platform", side_effect=lambda: calls.append("platform")), \
              patch.object(main, "init_commercial", side_effect=lambda: calls.append("commercial")), \
              patch.object(main, "initialize_projects", side_effect=lambda: calls.append("projects")), \
