@@ -25,7 +25,8 @@ def _routes() -> dict:
         return {}
 
 def _fallbacks(task: str) -> list[dict]:
-    raw = os.getenv("HIFIELD_MODEL_FALLBACKS", "")
+    task_key = "".join(ch for ch in task.upper() if ch.isalnum() or ch == "_")
+    raw = os.getenv(f"HIFIELD_{task_key}_MODEL_FALLBACKS", os.getenv("HIFIELD_MODEL_FALLBACKS", ""))
     values = []
     for item in raw.split(","):
         model = item.strip()
@@ -80,11 +81,18 @@ def describe_routes() -> dict:
     }.items():
         try:
             items = candidates(task, provider, model)
+            credential_present = bool(settings.video_api_key) if task == "video" else bool(settings.api_key)
+            enabled = bool(getattr(settings, "video_enabled", False)) if task == "video" else True
+            missing = []
+            if not credential_present:
+                missing.append("provider_api_key")
+            if not enabled:
+                missing.append("explicit_video_opt_in")
             output[task] = {
-                "primary": items[0],
-                "fallbacks": items[1:],
+                "primary": items[0], "fallbacks": items[1:],
                 "adapter_support": sorted(SUPPORTED_TASK_ADAPTERS.get(task, set())),
-                "configured": bool(items[0].get("model")),
+                "configured": bool(items[0].get("model")) and credential_present and enabled,
+                "missing_requirements": missing,
             }
         except ValueError as exc:
             output[task] = {"configured": False, "error": str(exc), "fallbacks": []}
