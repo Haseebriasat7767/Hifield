@@ -127,10 +127,40 @@ Deno.serve(async (req: Request) => {
 
   if (parts.length === 3 && parts[2] === "assets" && req.method === "GET") {
     const q=await client.from("project_assets").select("*").eq("project_id",projectId).eq("owner_id",owner).order("created_at",{ascending:false});
-    return q.error ? json({error:"Could not load project assets"},500,origin) : json(q.data ?? [],200,origin);
+    if(q.error) return json({error:"Could not load project assets"},500,origin);
+    const assets=await Promise.all((q.data ?? []).map(async asset=>{
+      if(!asset.media_url || !String(asset.media_url).startsWith(owner+"/")) return asset;
+      const signed=await client.storage.from("hifield-assets").createSignedUrl(asset.media_url,3600);
+      return {...asset,signed_url:signed.data?.signedUrl ?? null};
+    }));
+    return json(assets,200,origin);
   }
   if (parts.length === 4 && parts[2] === "assets" && parts[3] === "upload" && req.method === "POST") {
-    return json({detail:"Secure uploads are disabled until a trusted malware scanner and private object-upload workflow are configured. No file was stored or activated."},503,origin);
+    let form:FormData;
+    try { form=await req.formData(); } catch { return json({error:"Expected multipart form data"},400,origin); }
+    const file=form.get("file");
+    if(!(file instanceof File)) return json({error:"Choose a file to upload"},400,origin);
+    const maxBytes=50*1024*1024;
+    if(file.size<1 || file.size>maxBytes) return json({error:"Uploads are limited to 50 MB on the current free storage configuration"},413,origin);
+    const allowed=new Set(["video/mp4","video/webm","image/jpeg","image/png","image/webp","audio/mpeg","audio/wav","audio/x-wav","audio/mp4","audio/ogg","application/json"]);
+    if(!allowed.has(file.type)) return json({error:"Unsupported media type"},415,origin);
+    const rawName=String(form.get("name")||file.name||"asset").trim().slice(0,200);
+    const safeName=(file.name||"asset").replace(/[^a-zA-Z0-9._-]/g,"_").slice(0,160) || "asset";
+    const assetId=crypto.randomUUID();
+    const storagePath=owner+"/"+projectId+"/"+assetId+"/"+safeName;
+    const upload=await client.storage.from("hifield-assets").upload(storagePath,file,{contentType:file.type,upsert:false});
+    if(upload.error) return json({error:"Private media upload failed: "+upload.error.message},upload.error.message.toLowerCase().includes("size")?413:500,origin);
+    const assetType=String(form.get("asset_type")||"other").slice(0,60);
+    const inserted=await client.from("project_assets").insert({
+      asset_id:assetId,project_id:projectId,owner_id:owner,asset_type:assetType,name:rawName,
+      media_url:storagePath,metadata:{storage_bucket:"hifield-assets",storage_path:storagePath,original_filename:file.name,content_type:file.type,size_bytes:file.size,storage:"supabase-private"}
+    }).select().single();
+    if(inserted.error) {
+      await client.storage.from("hifield-assets").remove([storagePath]);
+      return json({error:"File was uploaded but its project record could not be saved; the object was rolled back."},500,origin);
+    }
+    const signed=await client.storage.from("hifield-assets").createSignedUrl(storagePath,3600);
+    return json({...inserted.data,signed_url:signed.data?.signedUrl??null},201,origin);
   }
   if (parts.length === 3 && parts[2] === "assets" && req.method === "POST") {
     let b:Record<string,unknown>;
@@ -142,6 +172,13 @@ Deno.serve(async (req: Request) => {
     return q.error?json({error:"Could not save project asset"},500,origin):json(q.data,201,origin);
   }
   if (parts.length === 4 && parts[2] === "assets" && req.method === "DELETE") {
+    const existing=await client.from("project_assets").select("asset_id,media_url").eq("asset_id",parts[3]).eq("project_id",projectId).eq("owner_id",owner).maybeSingle();
+    if(existing.error) return json({error:"Could not load project asset"},500,origin);
+    if(!existing.data) return json({error:"Asset not found"},404,origin);
+    if(existing.data.media_url && String(existing.data.media_url).startsWith(owner+"/")) {
+      const removed=await client.storage.from("hifield-assets").remove([existing.data.media_url]);
+      if(removed.error) return json({error:"Could not remove private media object"},500,origin);
+    }
     const q=await client.from("project_assets").delete().eq("asset_id",parts[3]).eq("project_id",projectId).eq("owner_id",owner).select("asset_id").maybeSingle();
     return q.error?json({error:"Could not delete project asset"},500,origin):q.data?json({deleted:true},200,origin):json({error:"Asset not found"},404,origin);
   }
