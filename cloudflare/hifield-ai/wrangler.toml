@@ -1,0 +1,9 @@
+name = "hifield-ai"
+main = "worker.js"
+compatibility_date = "2026-12-28"
+
+[ai]
+binding = "AI"
+
+[vars]
+HIFIELD_VIDEO_ENABLED = "false"
