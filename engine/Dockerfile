@@ -21,4 +21,4 @@ RUN mkdir -p /tmp/hifield-media /tmp/hifield-renders \
 USER hifield
 
 EXPOSE 10000
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000} --proxy-headers"]
+CMD ["python", "scripts/run_api_and_worker.py"]
