@@ -1,3 +1,4 @@
+import { consumeJobWakeups } from "./queue-consumer.js";
 const SUPABASE_URL = "https://zslnvvoknonuxavsbvsc.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_8Ln4guJ2HPbezK2uT4bcpA_Fp4IehgI";
 const TEXT_MODEL = "@cf/zai-org/glm-4.7-flash";
@@ -102,4 +103,6 @@ export default { async fetch(request,env) {
   }
   return json({error:"Route not found."},404,origin);
  } catch(error) { return json({error:String(error?.message||"AI generation failed").slice(0,500)},502,origin); }
+}, async queue(batch, env) {
+ await consumeJobWakeups(batch, env);
 }};
