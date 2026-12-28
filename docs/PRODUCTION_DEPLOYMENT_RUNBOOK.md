@@ -43,9 +43,6 @@ Dashboard/Blueprint approval flow; never send them in chat or commit them:
 - `HIFIELD_API_KEY` — API service only.
 - `HIFIELD_VIDEO_API_KEY` — API and orchestrator worker.
 - `HIFIELD_MESHY_API_KEY` — API service only.
-- `HIFIELD_MALWARE_SCAN_URL` and `HIFIELD_MALWARE_SCAN_TOKEN` — orchestrator
-  worker only; the upload pipeline remains fail-closed until a trusted scanner
-  returns a verified clean verdict.
 - `HIFIELD_PUBLIC_BASE_URL` — API service, canonical HTTPS API origin.
 - `HIFIELD_CORS_ORIGINS` — API service, exact HTTPS Cloudflare Pages/custom
   frontend origin(s), comma-separated, no wildcard.
@@ -83,9 +80,12 @@ server.
    actual backed-up source database and media directory. Resolve missing,
    orphaned, duplicate, wrong-owner and hash-mismatch entries. Verify remote
    object bytes and every rewritten reference before cutover.
-6. Configure a trusted HTTPS malware scanner and test clean, malicious,
-   timeout, malformed response and scanner-unavailable cases. Uploads must
-   remain unavailable until the scanner fails closed correctly.
+6. Keep `HIFIELD_USER_UPLOADS_ENABLED=false`. The legacy user-upload endpoints
+   still use S3 presigned uploads and SQLite asset metadata, so they are
+   deliberately disabled in Supabase cloud mode. Do not enable them until the
+   asset metadata, object storage and scanner workflow have been migrated and
+   tested together. Generated Hifield media uses the separate private Supabase
+   Storage pipeline.
 7. Verify Supabase backups/PITR retention for the selected plan, restore into a
    separate staging target, and rehearse rollback. Confirm rate-limit behavior,
    logs/alerts, provider quotas and storage egress budgets.
