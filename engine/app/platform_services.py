@@ -1221,6 +1221,19 @@ def orchestrate_production(data: OrchestratorRequest, user=Depends(current_user)
                     (job_id, user["id"], item["kind"], json.dumps(item["payload"]), "queued", now, now)
                 )
                 queued.append({"job_id": job_id, "shot_id": item["payload"]["shot"]["shot_id"], "status": "queued"})
+    _save_plan_artifact(user["id"], plan_id, "production_plan", plan_id, {
+        "title": data.title,
+        "project_id": data.project_id,
+        "brief": data.brief,
+        "visual_style": data.visual_style,
+        "target_runtime_seconds": data.target_runtime_seconds,
+        "character_bible": data.character_bible,
+        "world_bible": data.world_bible,
+        "plan": plan,
+        "queue": queued,
+        "execution_state": "queued_not_generated",
+        "video_route": video_route,
+    }, "queued", now)
     return {
         "plan_id": plan_id,
         "project_id": data.project_id,
