@@ -20,7 +20,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 MEDIA_REF = re.compile(r"/media/([^\s\"'<>]+)")
-MAX_REPORT_SAMPLES = 50
+MEDIA_SUFFIXES = {".mp4", ".mov", ".m4v", ".webm", ".avi", ".mkv", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac", ".glb", ".gltf"}
 
 
 def sha256_file(path: Path) -> str:
@@ -158,7 +158,7 @@ def find_orphan_files(media_root: Path, references: list[dict]) -> list[dict]:
     referenced = {item["media_path"] for item in references}
     orphans = []
     for path in media_root.resolve().rglob("*"):
-        if not path.is_file():
+        if not path.is_file() or path.suffix.lower() not in MEDIA_SUFFIXES:
             continue
         relative = path.relative_to(media_root.resolve()).as_posix()
         if relative not in referenced:
@@ -240,7 +240,8 @@ def main() -> int:
         "mode": "apply" if args.apply else "dry-run",
         "source_sqlite": str(args.sqlite.resolve()),
         "media_root": str(args.media_root.resolve()),
-        "reference_count": len(items),
+        "reference_count": len(references),
+        "orphan_file_count": len(orphan_items),
         "status_counts": {},
         "items": items,
         "notes": [
