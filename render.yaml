@@ -36,6 +36,8 @@ services:
         sync: false
       - key: HIFIELD_API_KEY
         sync: false
+      - key: HIFIELD_MODEL
+        sync: false
       - key: HIFIELD_VIDEO_API_KEY
         sync: false
       - key: HIFIELD_VIDEO_MODEL
@@ -119,4 +121,6 @@ envVarGroups:
       - key: HIFIELD_SQLITE_MIGRATION_VERIFIED
         value: "false"
       - key: HIFIELD_ORCHESTRATOR_WORKER_DEPLOYED
+        value: "false"
+      - key: HIFIELD_RENDER_WORKER_DEPLOYED
         value: "false"
