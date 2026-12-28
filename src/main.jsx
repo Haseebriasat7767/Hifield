@@ -294,14 +294,15 @@ function App() {
     const { data: { session } } = await supabase.auth.getSession();
     const headers = new Headers(options.headers || {});
     if (supabase.supabaseKey) headers.set("apikey", supabase.supabaseKey);
-    if (session?.access_token) headers.set("Authorization", "Bearer " + session.access_token);
-    return fetch(apiBase + path, { ...options, headers });
+    if (!session?.access_token) throw new Error("Sign in to access your Hifield project workspace.");
+    headers.set("Authorization", "Bearer " + session.access_token);
+    return apiFetch(path, { ...options, headers });
   }
   useEffect(() => {
     if (!activeProjectId) { setContinuityFacts([]); return; }
     let cancelled = false;
     setContinuityLoading(true);
-    fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/continuity")
+    apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/continuity")
       .then(response => { if (!response.ok) throw new Error("Could not load project canon."); return response.json(); })
       .then(records => { if (!cancelled) setContinuityFacts(Array.isArray(records) ? records : []); })
       .catch(error => { if (!cancelled) setContinuityError(error.message); })
@@ -312,15 +313,15 @@ function App() {
   useEffect(() => {
     if (!activeProjectId) { setVisualProfiles([]); setVisualChecks([]); return; }
     let cancelled = false;
-    fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/visual-profiles")
+    apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/visual-profiles")
       .then(r => { if (!r.ok) throw new Error("Could not load visual identity profiles."); return r.json(); })
       .then(rows => { if (!cancelled) setVisualProfiles(Array.isArray(rows) ? rows : []); })
       .catch(error => { if (!cancelled) setVisualProfileError(error.message); });
-    fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/visual-checks")
+    apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/visual-checks")
       .then(r => { if (!r.ok) throw new Error("Could not load comparison history."); return r.json(); })
       .then(rows => { if (!cancelled) setVisualChecks(Array.isArray(rows) ? rows : []); })
       .catch(() => {});
-    fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/video-continuity/scans")
+    apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/video-continuity/scans")
       .then(r => { if (!r.ok) throw new Error("Could not load video continuity history."); return r.json(); })
       .then(rows => { if (!cancelled) setContinuityScanHistory(Array.isArray(rows) ? rows : []); })
       .catch(() => {});
@@ -332,7 +333,7 @@ function App() {
     if (!activeProjectId) { setContinuityScanError("Select a saved project first."); return; }
     setContinuityScanLoading(true); setContinuityScanError(""); setContinuityScanResult(null);
     try {
-      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/video-continuity/scan", {
+      const response = await apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/video-continuity/scan", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ video_url: continuityVideoUrl.trim(), sample_interval_seconds: Number(continuitySampleInterval), similarity_threshold: Number(continuityThreshold) })
       });
@@ -351,7 +352,7 @@ function App() {
     if (!continuityVideoUrl.trim()) { setTemporalError("Enter a local Hifield video URL first."); return; }
     setTemporalLoading(true); setTemporalError(""); setTemporalAnalysis(null);
     try {
-      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/temporal-continuity/evaluate", {
+      const response = await apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/temporal-continuity/evaluate", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ video_url: continuityVideoUrl.trim() })
       });
@@ -368,7 +369,7 @@ function App() {
     if (!continuityVideoUrl.trim()) { setMotionTrackingError("Enter a local Hifield video URL first."); return; }
     setMotionTrackingLoading(true); setMotionTrackingError(""); setMotionTracking(null);
     try {
-      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/motion-tracking/track", {
+      const response = await apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/motion-tracking/track", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ video_url: continuityVideoUrl.trim(), sample_fps: Number(motionTrackingFps), confidence: 0.35, max_frames: 300 })
       });
@@ -384,7 +385,7 @@ function App() {
     if (!activeProjectId) { setReidentificationError("Select a saved project first."); return; }
     setReidentificationLoading(true); setReidentificationError(""); setReidentification(null);
     try {
-      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/character-reidentification/run", { method: "POST" });
+      const response = await apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/character-reidentification/run", { method: "POST" });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.detail || "Character re-identification failed.");
       setReidentification(payload);
@@ -398,7 +399,7 @@ function App() {
     if (!continuityVideoUrl.trim()) { setPerformanceError("Enter a local Hifield video URL first."); return; }
     setPerformanceLoading(true); setPerformanceError(""); setPerformanceReport(null);
     try {
-      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/character-performance/analyze", {
+      const response = await apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/character-performance/analyze", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ video_url: continuityVideoUrl.trim(), sample_fps: Number(performanceFps), max_frames: 120, analyze_expressions: true })
       });
@@ -413,7 +414,7 @@ function App() {
     if (!activeProjectId || !performanceReport?.performance_id) return;
     setRetargetLoading(true); setRetargetError(""); setRetargetResult(null);
     try {
-      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/motion-retargeting/retarget", {
+      const response = await apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/motion-retargeting/retarget", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ performance_id: performanceReport.performance_id, subject_index: Number(retargetSubject), target_proportions: {}, smoothing_window: Number(retargetSmoothing) })
       });
@@ -429,7 +430,7 @@ function App() {
     if (characterCreatorDescription.trim().length < 8) { setCharacterCreatorError("Describe the character in at least 8 characters."); return; }
     setCharacterCreatorLoading(true); setCharacterCreatorError(""); setCharacterCreatorResult(null);
     try {
-      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/character-creator/generate", {
+      const response = await apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/character-creator/generate", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: characterCreatorName.trim() || "New Character", description: characterCreatorDescription.trim(), visual_style: characterCreatorStyle, costume: characterCreatorCostume.trim(), color_palette: characterCreatorPalette.trim(), quality: "high" })
       });
@@ -447,7 +448,7 @@ function App() {
     if (facialDialogue.trim().length < 1) { setFacialError("Enter the character dialogue first."); return; }
     setFacialLoading(true); setFacialError(""); setFacialAnimation(null);
     try {
-      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/facial-animation/generate", {
+      const response = await apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/facial-animation/generate", {
         method:"POST", headers:{"Content-Type":"application/json"},
         body:JSON.stringify({
           character_name:rig3DName.trim() || characterCreatorName.trim() || "Hifield Character",
@@ -485,7 +486,7 @@ function App() {
     if (!activeProjectId) { setRig3DError("Select a saved project first."); return; }
     setRig3DLoading(true); setRig3DError(""); setRig3DManifest(null);
     try {
-      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/rigging-3d/create", {
+      const response = await apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/rigging-3d/create", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ character_name: rig3DName.trim() || "Hifield Character", dimensions: {} })
       });
@@ -500,7 +501,7 @@ function App() {
     if (!activeProjectId || !rig3DManifest?.manifest_id) { setCharacterMeshError("Generate a 3D rig first."); return; }
     setCharacterMeshLoading(true); setCharacterMeshError(""); setCharacterMesh(null);
     try {
-      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/character-mesh/create", {
+      const response = await apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/character-mesh/create", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ rig_manifest_id: rig3DManifest.manifest_id, style: characterMeshStyle })
       });
@@ -525,7 +526,7 @@ function App() {
     if (repairPrompt.trim().length < 8) { setRepairError("Add a clear shot direction before regenerating."); return; }
     setRepairLoading(true); setRepairError("");
     try {
-      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/shot-repairs", {
+      const response = await apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/shot-repairs", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           profile_id: repairProfileId, scan_id: continuityScanResult.scan_id,
@@ -567,7 +568,7 @@ function App() {
     setVisualProfileLoading(true); setVisualProfileError("");
     try {
       const visual_attributes = visualProfileAttributes.trim() ? JSON.parse(visualProfileAttributes) : {};
-      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/visual-profiles", {
+      const response = await apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/visual-profiles", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ entity_type: visualProfileType, name: visualProfileName.trim(), description: visualProfileDescription.trim(), reference_image_url: visualProfileReference.trim(), visual_attributes })
       });
@@ -584,7 +585,7 @@ function App() {
     if (!visualCandidateUrl.trim()) { setVisualError("Enter a candidate image URL first."); return; }
     setVisualLoading(true); setVisualError(""); setVisualResult(null);
     try {
-      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/visual-profiles/" + encodeURIComponent(profile.profile_id) + "/compare", {
+      const response = await apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/visual-profiles/" + encodeURIComponent(profile.profile_id) + "/compare", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ candidate_image_url: visualCandidateUrl.trim() })
       });
@@ -601,7 +602,7 @@ function App() {
     const profile = visualProfiles.find(item => item.profile_id === selectedVisualProfileId);
     if (!profile || !visualCandidateUrl.trim()) return;
     try {
-      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/visual-profiles/" + encodeURIComponent(profile.profile_id), {
+      const response = await apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/visual-profiles/" + encodeURIComponent(profile.profile_id), {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reference_image_url: visualCandidateUrl.trim() })
       });
@@ -614,7 +615,7 @@ function App() {
 
   async function deleteVisualProfile(profile) {
     try {
-      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/visual-profiles/" + encodeURIComponent(profile.profile_id), { method: "DELETE" });
+      const response = await apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/visual-profiles/" + encodeURIComponent(profile.profile_id), { method: "DELETE" });
       if (!response.ok) throw new Error("Could not delete visual profile.");
       setVisualProfiles(prev => prev.filter(x => x.profile_id !== profile.profile_id));
       setVisualChecks(prev => prev.filter(x => x.profile_id !== profile.profile_id));
@@ -625,7 +626,7 @@ function App() {
     e.preventDefault();
     setVisualLoading(true); setVisualError(""); setVisualResult(null);
     try {
-      const response = await fetch(apiBase + "/api/v1/visual/compare", {
+      const response = await apiFetch("/api/v1/visual/compare", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reference_url: visualReferenceUrl.trim(), candidate_url: visualCandidateUrl.trim(), entity_name: visualEntityName.trim() || "Visual asset" })
       });
@@ -643,7 +644,7 @@ function App() {
     try {
       let attributes = {};
       if (continuityAttributes.trim()) attributes = JSON.parse(continuityAttributes);
-      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/continuity", {
+      const response = await apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/continuity", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ entity_type: continuityType, name: continuityName.trim(), canonical_description: continuityDescription.trim(), attributes, status: "canon", source: "manual" })
       });
@@ -658,7 +659,7 @@ function App() {
 
   async function updateContinuityStatus(fact, status) {
     try {
-      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/continuity/" + fact.fact_id, {
+      const response = await apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/continuity/" + fact.fact_id, {
         method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status })
       });
       const payload = await response.json().catch(() => ({}));
@@ -669,7 +670,7 @@ function App() {
 
   async function removeContinuityFact(fact) {
     try {
-      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/continuity/" + fact.fact_id, { method: "DELETE" });
+      const response = await apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/continuity/" + fact.fact_id, { method: "DELETE" });
       if (!response.ok) throw new Error("Could not remove continuity fact.");
       setContinuityFacts(prev => prev.filter(item => item.fact_id !== fact.fact_id));
     } catch (error) { setContinuityError(error.message || "Could not remove continuity fact."); }
@@ -767,7 +768,7 @@ function App() {
     const timer = window.setTimeout(async () => {
       writeProjectCache(activeProjectId, "workspace", workspace);
       try {
-        const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/workspace", {
+        const response = await apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/workspace", {
           method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(workspace)
         });
         if (!response.ok) throw new Error("Project workspace save failed");
@@ -782,7 +783,7 @@ function App() {
     setRenderLoading(true);setRenderError("");
     try{
       const edl={format:"HIFIELD_EDL_V1",title:engineResult?.working_title||projects[0]?.title||"Hifield Film",clips:timeline.map((c,i)=>({order:i+1,...c}))};
-      const response=await fetch(apiBase+"/api/v1/render",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(edl)});
+      const response=await apiFetch("/api/v1/render",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(edl)});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(payload.detail||"Could not start film render.");
       setRenderJob(payload);setRenderPoll(true);setToast("Film render queued.");
@@ -793,7 +794,7 @@ function App() {
     if(!renderPoll||!renderJob?.job_id||["succeeded","failed"].includes(renderJob.status))return;
     const timer=window.setInterval(async()=>{
       try{
-        const response=await fetch(apiBase+"/api/v1/render/"+renderJob.job_id);
+        const response=await apiFetch("/api/v1/render/"+renderJob.job_id);
         const payload=await response.json();
         if(response.ok){setRenderJob(payload);if(["succeeded","failed"].includes(payload.status))setRenderPoll(false);}
       }catch{}
@@ -935,7 +936,7 @@ function App() {
   async function getContinuityBrief(maxChars = 1800) {
     if (!activeProjectId) return "";
     try {
-      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/continuity/context");
+      const response = await apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/continuity/context");
       if (!response.ok) return "";
       const payload = await response.json();
       const facts = payload.canonical_facts || [];
@@ -948,7 +949,7 @@ function App() {
   async function getVisualIdentityBrief(maxChars = 1600) {
     if (!activeProjectId) return "";
     try {
-      const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/visual-profiles");
+      const response = await apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/visual-profiles");
       if (!response.ok) return "";
       const profiles = (await response.json()).filter(item => item.status === "active");
       if (!profiles.length) return "";
@@ -966,7 +967,7 @@ function App() {
     const storagePath = user.id + "/" + activeProjectId + "/" + assetId + "/" + safeName;
     const uploaded = await supabase.storage.from("hifield-assets").upload(storagePath, blob, { contentType: blob.type || "application/octet-stream", upsert: false });
     if (uploaded.error) throw new Error(uploaded.error.message || "Could not save generated media to private storage.");
-    const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/assets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: displayName || filename, asset_type: assetType, media_url: storagePath, metadata: { storage_bucket: "hifield-assets", storage_path: storagePath, original_filename: filename, content_type: blob.type, size_bytes: blob.size, storage: "supabase-private", generated: true } }) });
+    const response = await apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/assets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: displayName || filename, asset_type: assetType, media_url: storagePath, metadata: { storage_bucket: "hifield-assets", storage_path: storagePath, original_filename: filename, content_type: blob.type, size_bytes: blob.size, storage: "supabase-private", generated: true } }) });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) { await supabase.storage.from("hifield-assets").remove([storagePath]); throw new Error(payload.detail || payload.error || "Could not register generated media."); }
     const signed = await supabase.storage.from("hifield-assets").createSignedUrl(storagePath, 3600);
@@ -1070,7 +1071,7 @@ function App() {
     setPerformanceDirectionLoading(true); setPerformanceDirectionError(""); setPerformanceDirection(null);
     try {
       const audioPath=asset.url.startsWith(apiBase)?asset.url.slice(apiBase.length):asset.url;
-      const response=await fetch(apiBase+"/api/v1/projects/"+encodeURIComponent(activeProjectId)+"/performance-director/analyze",{
+      const response=await apiFetch("/api/v1/projects/"+encodeURIComponent(activeProjectId)+"/performance-director/analyze",{
         method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({character_name:rig3DName.trim()||characterCreatorName.trim()||"Hifield Character",audio_url:audioPath,fps:Number(facialFps),acting_intensity:Number(actingIntensity),performance_style:performanceStyle})
       });
@@ -1086,7 +1087,7 @@ function App() {
     if(!activeProjectId){setBlockingError("Select a saved project first.");return;}
     setBlockingLoading(true);setBlockingError("");setBlockingResult(null);
     try{
-      const response=await fetch(apiBase+"/api/v1/projects/"+encodeURIComponent(activeProjectId)+"/action-blocking/generate",{
+      const response=await apiFetch("/api/v1/projects/"+encodeURIComponent(activeProjectId)+"/action-blocking/generate",{
         method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({character_name:rig3DName.trim()||characterCreatorName.trim()||"Hifield Character",fps:Number(facialFps),segments:[{action:blockingAction,duration_seconds:Number(blockingDuration),intensity:0.85,distance_metres:1.2,angle_degrees:90}]})
       });
@@ -1103,7 +1104,7 @@ function App() {
     if(!choreoActorA.trim()||!choreoActorB.trim()||choreoActorA.trim().toLowerCase()===choreoActorB.trim().toLowerCase()){setChoreoError("Enter two different character names.");return;}
     setChoreoLoading(true);setChoreoError("");setChoreoResult(null);
     try{
-      const response=await fetch(apiBase+"/api/v1/projects/"+encodeURIComponent(activeProjectId)+"/choreography/generate",{
+      const response=await apiFetch("/api/v1/projects/"+encodeURIComponent(activeProjectId)+"/choreography/generate",{
         method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({
           fps:Number(facialFps),
@@ -1130,7 +1131,7 @@ function App() {
       const events=JSON.parse(interactionEventsJson||"[]");
       const props=JSON.parse(interactionPropsJson||"[]");
       if(!Array.isArray(events)||!Array.isArray(props))throw new Error("Events and props must each be JSON arrays.");
-      const response=await fetch(apiBase+"/api/v1/projects/"+encodeURIComponent(activeProjectId)+"/interaction/solve",{
+      const response=await apiFetch("/api/v1/projects/"+encodeURIComponent(activeProjectId)+"/interaction/solve",{
         method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({choreography:choreoResult,events,props,minimum_actor_separation:Number(interactionSeparation)})
       });
@@ -1146,7 +1147,7 @@ function App() {
     if(!choreoResult){setCameraError("Generate multi-character choreography first.");return;}
     setCameraLoading(true);setCameraError("");setCameraPath(null);
     try{
-      const response=await fetch(apiBase+"/api/v1/projects/"+encodeURIComponent(activeProjectId)+"/camera-path/solve",{
+      const response=await apiFetch("/api/v1/projects/"+encodeURIComponent(activeProjectId)+"/camera-path/solve",{
         method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({choreography:choreoResult,movement:cameraMovement,duration_seconds:Number(cameraDuration),start_fov:Number(cameraStartFov),end_fov:Number(cameraEndFov),focus_distance:Number(cameraFocusDistance),safe_framing:cameraSafeFraming,aspect_ratio:16/9,frame_margin:0.08})
       });
@@ -1166,7 +1167,7 @@ function App() {
     }
     setCameraLoading(true);setCameraError("");
     try{
-      const response=await fetch(apiBase+"/api/v1/projects/"+encodeURIComponent(activeProjectId)+"/camera-path/solve",{
+      const response=await apiFetch("/api/v1/projects/"+encodeURIComponent(activeProjectId)+"/camera-path/solve",{
         method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({choreography:choreoResult,camera_path:path})
       });
