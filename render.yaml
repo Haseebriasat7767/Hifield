@@ -15,7 +15,7 @@ services:
     rootDir: engine
     dockerfilePath: ./Dockerfile
     region: singapore
-    plan: 0.5c-512mb
+    plan: 1c-2g
     healthCheckPath: /health
     maxShutdownDelaySeconds: 120
     autoDeployTrigger: checksPass
@@ -37,6 +37,8 @@ services:
       - key: HIFIELD_API_KEY
         sync: false
       - key: HIFIELD_VIDEO_API_KEY
+        sync: false
+      - key: HIFIELD_VIDEO_MODEL
         sync: false
       - key: HIFIELD_MESHY_API_KEY
         sync: false
@@ -63,6 +65,8 @@ services:
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
       - key: HIFIELD_VIDEO_API_KEY
+        sync: false
+      - key: HIFIELD_VIDEO_MODEL
         sync: false
       - key: HIFIELD_MALWARE_SCAN_URL
         sync: false
