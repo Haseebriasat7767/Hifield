@@ -104,14 +104,22 @@ def resolve_local_file(media_root: Path, media_path: str) -> tuple[Path | None, 
 
 def storage_namespace(media_path: str, owner_id: str) -> str:
     parts = Path(media_path).parts
-    if len(parts) >= 4 and parts[0] == "characters" and parts[1] == owner_id:
+    if len(parts) >= 3 and parts[0] == "characters" and parts[1] == owner_id:
         if parts[2] in {"images", "audio"}:
             return parts[2]
-    return "legacy-media"
+        return "character-library"
+    if parts and parts[0] == "images":
+        return "images"
+    if parts and parts[0] == "audio":
+        return "audio"
+    # Generic legacy video, render and project media is stored in the namespace
+    # already accepted by private render/worker download validators.
+    return "render-artifacts"
 
 
 def inventory(references: list[dict], media_root: Path) -> list[dict]:
     results = []
+    seen_content: dict[tuple[str, str, str, str], str] = {}
     for ref in references:
         owner = ref["owner_id"]
         media_path = ref["media_path"].replace("\\", "/").lstrip("/")
@@ -126,16 +134,42 @@ def inventory(references: list[dict], media_root: Path) -> list[dict]:
                 digest = sha256_file(local_path)
                 suffix = local_path.suffix.lower()
                 namespace = storage_namespace(media_path, owner)
+                object_key = f"{owner}/{namespace}/legacy/sha256/{digest}{suffix}"
                 item.update({
                     "local_path": str(local_path),
                     "size_bytes": local_path.stat().st_size,
                     "sha256": digest,
                     "content_type": mimetypes.guess_type(local_path.name)[0] or "application/octet-stream",
                     "namespace": namespace,
-                    "object_key": f"{owner}/{namespace}/legacy/sha256/{digest}{suffix}",
+                    "object_key": object_key,
                 })
+                duplicate_key = (owner, namespace, digest, suffix)
+                if duplicate_key in seen_content:
+                    item["status"] = "duplicate_content"
+                    item["duplicate_of"] = seen_content[duplicate_key]
+                else:
+                    seen_content[duplicate_key] = ref["media_path"]
         results.append(item)
     return results
+
+
+def find_orphan_files(media_root: Path, references: list[dict]) -> list[dict]:
+    """Report local files not referenced by owner-scoped SQLite rows; never upload."""
+    referenced = {item["media_path"] for item in references}
+    orphans = []
+    for path in media_root.resolve().rglob("*"):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(media_root.resolve()).as_posix()
+        if relative not in referenced:
+            orphans.append({
+                "owner_id": None,
+                "media_path": relative,
+                "status": "orphan_file",
+                "local_path": str(path),
+                "size_bytes": path.stat().st_size,
+            })
+    return orphans
 
 
 def apply_uploads(items: list[dict], batch_report: dict) -> None:
@@ -200,6 +234,8 @@ def main() -> int:
 
     references = collect_references(args.sqlite)
     items = inventory(references, args.media_root)
+    orphan_items = find_orphan_files(args.media_root, references)
+    items.extend(orphan_items)
     report = {
         "mode": "apply" if args.apply else "dry-run",
         "source_sqlite": str(args.sqlite.resolve()),
@@ -210,7 +246,8 @@ def main() -> int:
         "notes": [
             "No database references are rewritten and no local files are deleted.",
             "Objects use owner-scoped content-addressed keys; reruns are idempotent.",
-            "Only references found in SQLite rows with user_id/owner_id are inventoried.",
+            "Only references found in SQLite rows with user_id/owner_id are eligible for transfer.",
+            "Unreferenced local files are listed as orphan_file and are never uploaded automatically.",
             "A verified upload is not a cutover: update references only in a separately approved migration.",
         ],
     }
@@ -224,7 +261,7 @@ def main() -> int:
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(rendered + "\n", encoding="utf-8")
-    return 0 if all(item["status"] in {"ready", "uploaded_verified"} for item in items) else 2
+    return 0 if all(item["status"] in {"ready", "uploaded_verified", "duplicate_content"} for item in items) else 2
 
 
 if __name__ == "__main__":
