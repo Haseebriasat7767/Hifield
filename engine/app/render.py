@@ -309,7 +309,7 @@ def start_render_worker() -> None:
         _WORKER_THREAD.start()
 
 
-def stop_render_worker(timeout: float = 10.0) -> None:
+def stop_render_worker(timeout: float = 240.0) -> None:
     global _WORKER_THREAD
     _RENDER_STOP.set()
     thread = _WORKER_THREAD
