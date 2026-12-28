@@ -110,3 +110,35 @@ def test_render_resolves_signed_private_audio_to_worker_staging(monkeypatch, tmp
     assert result.read_bytes() == b"audio"
     assert captured["owner"] == "alice"
     assert captured["max_bytes"] == render._MAX_FILE_BYTES
+
+
+def test_separate_worker_stages_durable_object_reference(monkeypatch, tmp_path):
+    from app import render
+    from app import media_storage
+
+    # Worker A persists a durable owner-scoped reference; Worker B receives only
+    # that reference and stages bytes locally without relying on Worker A's disk.
+    worker_a_reference = "supabase-object://alice/render-artifacts/renders/job-42.mp4"
+    captured = {}
+    def worker_b_download(reference, owner_id, destination):
+        captured.update(reference=reference, owner_id=owner_id)
+        destination = Path(destination)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(b"shared-render-bytes")
+        return destination
+    monkeypatch.setattr(media_storage, "download_render_input", worker_b_download)
+    staged = render._resolve_source(worker_a_reference, "alice", tmp_path, "clip-0")
+    assert staged.read_bytes() == b"shared-render-bytes"
+    assert captured == {"reference": worker_a_reference, "owner_id": "alice"}
+
+
+def test_separate_worker_rejects_foreign_durable_reference(monkeypatch, tmp_path):
+    from app import render
+    from app import media_storage
+
+    reference = "supabase-object://bob/render-artifacts/renders/private.mp4"
+    def deny(reference, owner_id, destination):
+        raise PermissionError("owner mismatch")
+    monkeypatch.setattr(media_storage, "download_render_input", deny)
+    with pytest.raises(render.RenderError):
+        render._resolve_source(reference, "alice", tmp_path, "clip-0")
