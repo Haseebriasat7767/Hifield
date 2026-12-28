@@ -1,4 +1,5 @@
 import { consumeJobWakeups } from "./queue-consumer.js";
+import { publishJobWakeup } from "./queue-producer.js";
 const SUPABASE_URL = "https://zslnvvoknonuxavsbvsc.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_8Ln4guJ2HPbezK2uT4bcpA_Fp4IehgI";
 const TEXT_MODEL = "@cf/zai-org/glm-4.7-flash";
@@ -35,6 +36,11 @@ export default { async fetch(request,env) {
  if(request.method==="OPTIONS") return new Response(null,{status:204,headers:cors(origin)});
  if(request.method==="GET"&&url.pathname==="/health") return json({status:"ok",provider:"cloudflare-workers-ai",capabilities:{text:true,image:true,speech:true,video:true,video_generation_enabled:env.HIFIELD_VIDEO_ENABLED==="true",permanent_media_storage:true},models:{text:TEXT_MODEL,image:IMAGE_MODEL,speech:SPEECH_MODEL,video:VIDEO_MODEL,video_image:VIDEO_IMAGE_MODEL},video_status:env.HIFIELD_VIDEO_ENABLED==="true"?"enabled_with_provider_billing_guard":"integrated_but_disabled_to_prevent_unapproved_provider_charges"},200,origin);
  if(request.method!=="POST") return json({error:"Method not allowed"},405,origin);
+ if(url.pathname==="/internal/queue/wakeup") {
+  if(Number(request.headers.get("Content-Length")||0)>8000) return json({error:"Queue wakeup too large."},413,origin);
+  const result=await publishJobWakeup(request,env);
+  return json(result.body,result.status,origin);
+ }
  const user=await authenticate(request); if(!user) return json({error:"Sign in to Hifield to use AI generation."},401,origin);
  let body; try { if(Number(request.headers.get("Content-Length")||0)>45000) return json({error:"Request too large."},413,origin); body=await request.json(); } catch { return json({error:"Invalid JSON request."},400,origin); }
  try {
