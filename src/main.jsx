@@ -296,7 +296,7 @@ function App() {
     if (supabase.supabaseKey) headers.set("apikey", supabase.supabaseKey);
     if (!session?.access_token) throw new Error("Sign in to access your Hifield project workspace.");
     headers.set("Authorization", "Bearer " + session.access_token);
-    return apiFetch(path, { ...options, headers });
+    return fetch(apiBase + (path.startsWith("/") ? path : "/" + path), { ...options, headers });
   }
   useEffect(() => {
     if (!activeProjectId) { setContinuityFacts([]); return; }
