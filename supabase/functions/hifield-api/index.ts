@@ -167,8 +167,10 @@ Deno.serve(async (req: Request) => {
     try { b=await req.json(); } catch { return json({error:"Invalid JSON"},400,origin); }
     const name=typeof b.name==="string"?b.name.trim().slice(0,200):"";
     const assetType=typeof b.asset_type==="string"?b.asset_type.slice(0,60):"reference";
+    const mediaUrl=typeof b.media_url==="string"?b.media_url.slice(0,2000):"";
     if(!name) return json({error:"Asset name required"},400,origin);
-    const q=await client.from("project_assets").insert({asset_id:crypto.randomUUID(),project_id:projectId,owner_id:owner,asset_type:assetType,name,media_url:typeof b.media_url==="string"?b.media_url.slice(0,2000):"",metadata:b.metadata&&typeof b.metadata==="object"?b.metadata:{},created_at:Date.now()/1000}).select().single();
+    if(mediaUrl && !/^https:\/\//i.test(mediaUrl) && !mediaUrl.startsWith(owner+"/"+projectId+"/")) return json({error:"Storage path must belong to this account and project"},403,origin);
+    const q=await client.from("project_assets").insert({asset_id:crypto.randomUUID(),project_id:projectId,owner_id:owner,asset_type:assetType,name,media_url:mediaUrl,metadata:b.metadata&&typeof b.metadata==="object"?b.metadata:{},created_at:Date.now()/1000}).select().single();
     return q.error?json({error:"Could not save project asset"},500,origin):json(q.data,201,origin);
   }
   if (parts.length === 4 && parts[2] === "assets" && req.method === "DELETE") {
