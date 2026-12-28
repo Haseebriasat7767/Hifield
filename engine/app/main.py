@@ -120,6 +120,7 @@ async def enforce_security_boundaries(request: Request, call_next):
     if protected:
         worker_endpoint = path in {
             "/api/v1/platform/workers/claim",
+            "/api/v1/platform/workers/queue-dispatch",
             "/api/v1/platform/workers/storage/maintain",
         } or (
             path.startswith("/api/v1/platform/workers/") and
