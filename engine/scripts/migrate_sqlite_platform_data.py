@@ -36,8 +36,8 @@ ARTIFACT_TABLES = {
     "plan_visual_lip_sync_corrections": ("visual_lip_sync_correction", "correction_json"),
     "plan_repair_tasks": ("repair_task", "task_json"),
     "plan_director_cuts": ("director_cut_version", "cut_json"),
-    "plan_final_cut_reviews": ("final_cut_review", "review_json"),
-    "plan_actor_animation_exports": ("actor_animation_export", "export_json"),
+    "plan_final_cut_reviews": ("final_cut_review", "report_json"),
+    "plan_actor_animation_exports": ("actor_animation_export", "package_json"),
     "character_reconstruction_briefs": ("character_reconstruction_brief", "brief_json"),
     "character_reconstruction_generations": ("character_reconstruction_generation", "generation_json"),
     "character_rig_generations": ("character_rig_generation", "generation_json"),
@@ -194,6 +194,7 @@ def main() -> int:
         return 0
 
     try:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         from app.supabase_storage import get_supabase_client
         client = get_supabase_client()
         if client is None:
