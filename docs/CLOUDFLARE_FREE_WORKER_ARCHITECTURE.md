@@ -38,6 +38,29 @@ Cloudflare Worker consumers can:
 
 They cannot host the current Python worker or provide a persistent Linux process for FFmpeg/Blender. The existing Python worker must run somewhere that supports its runtime and dependencies. Do not mark final rendering or the persistent render worker complete merely because Queues are configured.
 
+## Single-service free-first worker deployment
+
+The engine container now has an opt-in PID-1 supervisor at `engine/scripts/run_api_and_worker.py`.
+When `HIFIELD_ORCHESTRATOR_WORKER_MODE=embedded`, it starts `python -m app.worker` before the API,
+monitors both child processes, forwards termination, and exits non-zero if either child exits
+unexpectedly. The Docker image uses this supervisor as its entrypoint. The Render Blueprint
+sets embedded mode and keeps `HIFIELD_VIDEO_ENABLED=false`.
+
+This is a single-instance, free-tier compromise rather than a durable always-on worker:
+- Render free web services can sleep when idle; a Cloudflare Queue consumer's authenticated
+  dispatch request can wake the API service, after which the embedded poller claims the durable
+  Supabase job. Cold starts may exceed a single request window, so queue retries remain enabled.
+- Keep exactly one service instance for this embedded topology unless a deliberate multi-worker
+  capacity plan is introduced. Supabase lease tokens remain the protection against duplicate claims.
+- A free service may suspend between requests, so long-running renders are not guaranteed to finish
+  uninterrupted. Expired leases and retries provide recovery, not uninterrupted execution.
+- The supervisor is opt-in and the Render Blueprint is only configuration; neither creates a
+  Render service or configures secrets automatically.
+
+Required runtime secrets remain dashboard-only: Supabase service-role key and the worker/dispatch
+secrets. Never put them in Git, Pages variables, or the public Worker bundle. Keep paid video
+inference disabled until the owner explicitly approves a provider and budget.
+
 ## Bridge implementation and activation gates
 
 Implemented in the repository:
