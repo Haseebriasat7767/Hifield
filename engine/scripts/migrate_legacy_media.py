@@ -19,7 +19,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import unquote
 
-MEDIA_REF = re.compile(r"/media/([^\\s\"'<>]+)")
+MEDIA_REF = re.compile(r"/media/([^\s\"'<>]+)")
 MAX_REPORT_SAMPLES = 50
 
 
