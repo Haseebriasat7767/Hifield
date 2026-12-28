@@ -16,6 +16,6 @@ class LegacyUploadGateTests(unittest.TestCase):
         with patch.dict("os.environ", {"HIFIELD_USER_UPLOADS_ENABLED": "true"}, clear=False), \
              patch.object(platform_services, "_supabase_platform_data_enabled", return_value=True):
             with self.assertRaises(HTTPException) as error:
-                platform_services.storage_upload_intent({}, {"id": "alice"})
+                platform_services.storage_upload_intent({"filename": "frame.png", "content_type": "image/png", "size_bytes": 1024}, {"id": "alice"})
         self.assertEqual(error.exception.status_code, 503)
         self.assertIn("SQLite metadata", error.exception.detail)
