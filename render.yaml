@@ -70,10 +70,6 @@ services:
         sync: false
       - key: HIFIELD_VIDEO_MODEL
         sync: false
-      - key: HIFIELD_MALWARE_SCAN_URL
-        sync: false
-      - key: HIFIELD_MALWARE_SCAN_TOKEN
-        sync: false
 
   - type: worker
     name: hifield-render-worker
@@ -123,4 +119,6 @@ envVarGroups:
       - key: HIFIELD_ORCHESTRATOR_WORKER_DEPLOYED
         value: "false"
       - key: HIFIELD_RENDER_WORKER_DEPLOYED
+        value: "false"
+      - key: HIFIELD_USER_UPLOADS_ENABLED
         value: "false"
