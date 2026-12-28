@@ -1898,7 +1898,7 @@ function App() {
             <p className="story-note">The FFmpeg worker renders an MP4 from local Hifield assets. Embedded source-video audio is not mixed yet; timelines and render jobs use local browser storage and single-process server files in this development release.</p>
           </section>
  : active === "Assets library" ? <ProjectAssetLibrary apiBase={apiBase} projectId={activeProjectId} projectTitle={projects.find(project => String(project.id) === String(activeProjectId))?.title} />
- : active === "Production Control Center" ? <ProductionControlCenter apiBase={apiBase} onActingTrack={setStageActingTrack} />
+ : active === "Production Control Center" ? <ProductionControlCenter apiBase={apiBase} onActingTrack={setStageActingTrack} projectId={activeProjectId} />
  : <section className="empty-workspace"><div className="empty-icon"><WandSparkles size={25}/></div><div className="eyebrow">COMING INTO FOCUS</div><h2>{active}</h2><p>This workspace is part of the Hifield production roadmap. Phase 1 establishes the studio foundation; this module will become active as the engine grows.</p><button className="outline-button" onClick={() => setActive("Overview")}>Back to overview <ArrowUpRight size={14}/></button></section>}
         </div>
         <footer className="footer"><span>HIFIELD / CREATIVE SYSTEM <i/> BUILD 001</span><span>A film begins with a feeling.</span></footer>
