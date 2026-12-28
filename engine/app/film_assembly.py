@@ -3,6 +3,20 @@ from __future__ import annotations
 
 from collections import defaultdict
 from typing import Any
+from urllib.parse import urlsplit
+
+
+def _renderable_media_reference(value: Any) -> bool:
+    """Accept local assets and private Supabase references resolved by the render worker."""
+    if not isinstance(value, str) or not value:
+        return False
+    if value.startswith(("/media/", "supabase-object://")):
+        return True
+    parsed = urlsplit(value)
+    return (parsed.scheme == "https" and bool(parsed.hostname)
+            and parsed.hostname.endswith(".supabase.co")
+            and parsed.path.startswith("/storage/v1/object/sign/")
+            and bool(parsed.query))
 
 _ALLOWED_TRANSITIONS = {"cut", "cross-dissolve", "fade-through-black", "dip-to-white"}
 
@@ -95,8 +109,8 @@ def build_plan_edl(
         result = result_by_id[shot_id]
         shot = shot_by_id[shot_id]
         url = result.get("video_url")
-        if not isinstance(url, str) or not url.startswith("/media/"):
-            raise ValueError(f"Shot {shot_id} has no local /media/ video asset.")
+        if not _renderable_media_reference(url):
+            raise ValueError(f"Shot {shot_id} has no supported local or private Supabase video asset.")
         try:
             duration = max(0.1, min(float(result.get("duration_seconds") or shot.get("duration_seconds") or 5), 1800))
         except (TypeError, ValueError):
@@ -121,8 +135,8 @@ def build_plan_edl(
     for kind, assets in (("dialogue", voice_assets or []), ("music", music_assets or [])):
         for index, asset in enumerate(assets):
             url = asset.get("url")
-            if not isinstance(url, str) or not url.startswith("/media/"):
-                raise ValueError(f"{kind.title()} asset {index + 1} must use a local /media/ URL.")
+            if not _renderable_media_reference(url):
+                raise ValueError(f"{kind.title()} asset {index + 1} must use a local or private Supabase media reference.")
             start = max(0.0, float(asset.get("start", 0)))
             duration = max(0.1, min(float(asset.get("duration", cursor)), 3600))
             audio_role = kind if kind == "dialogue" else str(asset.get("kind") or "music")
