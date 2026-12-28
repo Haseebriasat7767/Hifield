@@ -125,15 +125,26 @@ def evaluate_environment(env: Mapping[str, str]) -> dict:
         if video_key and video_model
         else "Set HIFIELD_VIDEO_API_KEY and HIFIELD_VIDEO_MODEL for video generation.")
 
-    scanner_url = env.get("HIFIELD_MALWARE_SCAN_URL", "").strip()
-    scanner_token = env.get("HIFIELD_MALWARE_SCAN_TOKEN", "").strip()
-    parsed = urlsplit(scanner_url) if scanner_url else None
-    scanner_https = bool(parsed and parsed.scheme == "https" and parsed.hostname
-                         and not parsed.username and not parsed.password)
-    add("malware_scanner", scanner_https and bool(scanner_token),
-        "HTTPS scanner endpoint and token are configured; independently verify scanner behavior."
-        if scanner_https and scanner_token
-        else "Set an HTTPS HIFIELD_MALWARE_SCAN_URL and HIFIELD_MALWARE_SCAN_TOKEN.")
+    user_uploads_enabled = env.get("HIFIELD_USER_UPLOADS_ENABLED", "false").strip().lower() == "true"
+    legacy_uploads_supported = user_uploads_enabled and platform_backend != "supabase"
+    add("legacy_user_uploads", not user_uploads_enabled,
+        "Legacy S3 uploads are explicitly disabled; generated media uses the private Supabase media pipeline."
+        if not user_uploads_enabled
+        else "Legacy S3 uploads are not production-supported with Supabase platform metadata; keep HIFIELD_USER_UPLOADS_ENABLED=false.")
+
+    if user_uploads_enabled and legacy_uploads_supported:
+        scanner_url = env.get("HIFIELD_MALWARE_SCAN_URL", "").strip()
+        scanner_token = env.get("HIFIELD_MALWARE_SCAN_TOKEN", "").strip()
+        parsed = urlsplit(scanner_url) if scanner_url else None
+        scanner_https = bool(parsed and parsed.scheme == "https" and parsed.hostname
+                             and not parsed.username and not parsed.password)
+        add("malware_scanner", scanner_https and bool(scanner_token),
+            "HTTPS scanner endpoint and token are configured; independently verify scanner behavior."
+            if scanner_https and scanner_token
+            else "Set an HTTPS HIFIELD_MALWARE_SCAN_URL and HIFIELD_MALWARE_SCAN_TOKEN.")
+    else:
+        add("malware_scanner", True,
+            "Scanner check is not applicable while the unsupported legacy S3 upload feature is disabled.")
 
     redis_url = env.get("HIFIELD_REDIS_URL", "").strip()
     redis = urlsplit(redis_url) if redis_url else None
