@@ -262,6 +262,52 @@ app.add_middleware(
     allow_headers=["Content-Type", "Authorization"],
 )
 
+@app.get("/ready")
+async def readiness():
+    """Dependency readiness for deployment monitors; never expose secret values."""
+    checks = {}
+    cloud_mode = any(
+        os.getenv(key, "sqlite").strip().lower() == "supabase"
+        for key in (
+            "HIFIELD_AUTH_BACKEND",
+            "HIFIELD_PLATFORM_DATA_BACKEND",
+            "HIFIELD_PROJECTS_BACKEND",
+            "HIFIELD_RENDER_QUEUE_BACKEND",
+            "HIFIELD_MEDIA_STORAGE_BACKEND",
+        )
+    )
+    if cloud_mode:
+        try:
+            from .supabase_storage import storage_configured, get_supabase_client
+            if not storage_configured():
+                raise RuntimeError("Supabase backend credentials are not configured.")
+            get_supabase_client().table("hifield_users").select("id").limit(1).execute()
+            checks["supabase"] = "ok"
+        except Exception:
+            checks["supabase"] = "unavailable"
+    else:
+        checks["supabase"] = "not_required"
+
+    redis_required = bool(os.getenv("HIFIELD_REDIS_URL", "").strip()) or bool(os.getenv("RENDER"))
+    if redis_required:
+        try:
+            if _RATE_REDIS is None or _RATE_REDIS_ERROR:
+                raise RuntimeError("Shared rate limiter is unavailable.")
+            await _RATE_REDIS.ping()
+            checks["rate_limiter"] = "ok"
+        except Exception:
+            checks["rate_limiter"] = "unavailable"
+    else:
+        checks["rate_limiter"] = "not_required"
+
+    import shutil
+    checks["ffmpeg"] = "ok" if shutil.which(settings.ffmpeg_path) or Path(settings.ffmpeg_path).is_file() else "unavailable"
+    failed = [name for name, status in checks.items() if status == "unavailable"]
+    if failed:
+        raise HTTPException(status_code=503, detail={"status": "not_ready", "checks": checks})
+    return {"status": "ready", "checks": checks}
+
+
 @app.get("/health")
 def health():
     return {
