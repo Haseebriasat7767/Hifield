@@ -384,6 +384,14 @@ class JobFailure(BaseModel):
     lease_token:str=Field(min_length=32,max_length=128)
     error:str=Field(min_length=1,max_length=2000)
     retry:bool=True
+class JobWakeup(BaseModel):
+    schema_version: int = Field(ge=1, le=1)
+    type: Literal["job.wakeup"]
+    job_id: str = Field(min_length=32, max_length=36)
+    owner_id: str = Field(min_length=32, max_length=36)
+    project_id: str = Field(min_length=32, max_length=36)
+    created_at: str = Field(min_length=20, max_length=40)
+
 class SceneShotRequest(BaseModel):
     scene_id:str=Field(min_length=1,max_length=100)
     scene_text:str=Field(min_length=20,max_length=12000)
@@ -1073,6 +1081,51 @@ def worker_queue_status(user=Depends(current_user)):
 def _require_worker_secret(supplied: str | None) -> None:
     if not WORKER_SECRET or not hmac.compare_digest(supplied or "", WORKER_SECRET):
         raise HTTPException(403, "Worker authentication failed.")
+
+
+@router.post("/workers/queue-dispatch", status_code=202)
+def dispatch_queue_wakeup(data: JobWakeup,
+                          authorization: str | None = Header(default=None),
+                          idempotency_key: str | None = Header(default=None)):
+    """Validate a Cloudflare wakeup against the already-persisted, owner-scoped job.
+
+    The queue message is only a notification; the canonical job payload and state
+    remain in Hifield's durable platform queue. Repeated deliveries are harmless.
+    """
+    supplied = (authorization or "").removeprefix("Bearer ")
+    _require_worker_secret(supplied)
+    import re
+    uuid_pattern = re.compile(r"^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$", re.I)
+    if not all(uuid_pattern.fullmatch(value) for value in (data.job_id, data.owner_id, data.project_id)):
+        raise HTTPException(422, "Queue wakeup identifiers must be UUIDs.")
+    if idempotency_key and idempotency_key != data.job_id:
+        raise HTTPException(400, "Idempotency key must match the job ID.")
+    try:
+        from datetime import datetime
+        datetime.fromisoformat(data.created_at.replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        raise HTTPException(422, "Queue wakeup timestamp is invalid.")
+    if _supabase_platform_data_enabled():
+        from . import supabase_platform_store as store
+        job = store.get_job(data.job_id, data.owner_id)
+    else:
+        with db() as c:
+            row = c.execute(
+                "SELECT id,user_id,kind,payload,status FROM jobs WHERE id=? AND user_id=?",
+                (data.job_id, data.owner_id),
+            ).fetchone()
+        job = dict(row) if row else None
+        if job:
+            job["payload"] = json.loads(job["payload"])
+    if not job:
+        raise HTTPException(404, "Queued job not found for this owner.")
+    if job.get("kind") not in {"orchestrator_shot", "orchestrator_repair"}:
+        raise HTTPException(422, "Queue wakeup does not target a supported production job.")
+    payload = job.get("payload") or {}
+    if str(payload.get("project_id") or "") != data.project_id:
+        raise HTTPException(404, "Queued job not found for this project.")
+    return {"accepted": True, "job_id": data.job_id, "status": job.get("status"),
+            "dispatch": "validated_against_durable_queue", "idempotent": True}
 
 
 @router.post("/workers/claim")
