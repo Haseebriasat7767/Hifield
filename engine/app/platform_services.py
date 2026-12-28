@@ -1315,7 +1315,7 @@ def storage_upload_intent(data:dict,user=Depends(current_user)):
     except ImportError:raise HTTPException(503,"Install boto3 to enable S3 storage.")
     except Exception:raise HTTPException(502,"Could not create a cloud storage upload URL.")
 
-@router.post("/storage/complete)
+@router.post("/storage/complete")
 def complete_storage_upload(data:StorageUploadComplete,user=Depends(current_user)):
     if os.getenv("HIFIELD_USER_UPLOADS_ENABLED", "false").strip().lower() != "true" or _supabase_platform_data_enabled():
         raise HTTPException(503, "Legacy S3 uploads are disabled until durable cloud metadata and scanning are configured.")
@@ -1362,7 +1362,7 @@ def complete_storage_upload(data:StorageUploadComplete,user=Depends(current_user
             "note":"The asset remains unavailable until malware scanning and file-signature validation approve it."}
 
 
-@router.get("/storage/assets)
+@router.get("/storage/assets")
 def list_storage_assets(user=Depends(current_user)):
     if os.getenv("HIFIELD_USER_UPLOADS_ENABLED", "false").strip().lower() != "true" or _supabase_platform_data_enabled():
         raise HTTPException(503, "Legacy S3 uploads are disabled until durable cloud metadata and scanning are configured.")
