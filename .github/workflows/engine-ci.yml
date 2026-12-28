@@ -28,6 +28,10 @@ jobs:
         run: npm install
       - name: Build frontend
         run: npm run build
+      - name: Validate Render Blueprint YAML
+        run: ruby -e "require 'yaml'; YAML.load_file('render.yaml', aliases: true); puts 'render.yaml syntax OK'"
+      - name: Build production engine container
+        run: docker build --file engine/Dockerfile --tag hifield-engine:ci engine
       - name: Compile Python modules
         working-directory: engine
         run: python -m compileall -q app tests
