@@ -12,6 +12,11 @@ class ProductionPreflightTests(unittest.TestCase):
             "HIFIELD_PLATFORM_DATA_BACKEND": "supabase",
             "HIFIELD_SQLITE_MIGRATION_VERIFIED": "true",
             "HIFIELD_ORCHESTRATOR_WORKER_DEPLOYED": "true",
+            "HIFIELD_RENDER_WORKER_DEPLOYED": "true",
+            "HIFIELD_API_KEY": "provider-secret",
+            "HIFIELD_MODEL": "text-model",
+            "HIFIELD_VIDEO_API_KEY": "video-secret",
+            "HIFIELD_VIDEO_MODEL": "provider/video-model",
             "HIFIELD_PROJECTS_BACKEND": "supabase",
             "HIFIELD_RENDER_QUEUE_BACKEND": "supabase",
             "HIFIELD_MEDIA_STORAGE_BACKEND": "supabase",
@@ -124,3 +129,20 @@ class ProductionPreflightTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_missing_render_worker_attestation_blocks_release(self):
+        report = evaluate_environment(dict(self.env, HIFIELD_RENDER_WORKER_DEPLOYED="false"))
+        self.assertIn("render_worker_deployed", [
+            item["name"] for item in report["checks"] if item["status"] == "blocked"
+        ])
+
+    def test_missing_generation_provider_credentials_blocks_release(self):
+        env = dict(self.env, HIFIELD_API_KEY="", HIFIELD_MODEL="")
+        report = evaluate_environment(env)
+        blocked = {item["name"] for item in report["checks"] if item["status"] == "blocked"}
+        self.assertIn("text_generation_provider", blocked)
+        env = dict(self.env, HIFIELD_VIDEO_API_KEY="", HIFIELD_VIDEO_MODEL="")
+        report = evaluate_environment(env)
+        blocked = {item["name"] for item in report["checks"] if item["status"] == "blocked"}
+        self.assertIn("video_generation_provider", blocked)
