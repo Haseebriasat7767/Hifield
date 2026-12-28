@@ -5,6 +5,7 @@ import ProductionControlCenter from "./ProductionControlCenter.jsx";
 import CharacterReconstructionStudio from "./CharacterReconstructionStudio.jsx";
 import ProjectAssetLibrary from "./ProjectAssetLibrary.jsx";
 import AuthGate from "./AuthGate.jsx";
+import { supabase } from "./supabaseClient.js";
 import {
   Activity, ArrowUpRight, Bell, BookOpen, Box, Check, ChevronDown, Clapperboard, ImagePlus, Music, ScanSearch,
   Clock3, Command, Film, FolderOpen, Gauge, Headphones, HelpCircle, Layers3, Video,
@@ -276,7 +277,7 @@ function App() {
   const [renderLoading,setRenderLoading]=useState(false);
   const [renderError,setRenderError]=useState("");
   const [renderPoll,setRenderPoll]=useState(false);
-  const apiBase=(import.meta.env.VITE_HIFIELD_API_URL||"").replace(/\/$/,"");
+  const apiBase=(import.meta.env.VITE_HIFIELD_API_URL||"https://zslnvvoknonuxavsbvsc.supabase.co/functions/v1/hifield-api").replace(/\/$/,"");
   useEffect(() => {
     if (!activeProjectId) { setContinuityFacts([]); return; }
     let cancelled = false;
@@ -660,9 +661,10 @@ function App() {
     fetch(apiBase + "/api/v1/projects")
       .then(response => { if (!response.ok) throw new Error("Project service unavailable"); return response.json(); })
       .then(records => {
-        if (!activeRequest || !Array.isArray(records)) return;
-        if (records.length) {
-          setProjects(records.map(record => ({
+        const rows = Array.isArray(records) ? records : (records.projects || []);
+        if (!activeRequest || !Array.isArray(rows)) return;
+        if (rows.length) {
+          setProjects(rows.map(record => ({
             id: record.project_id, title: record.title,
             genre: (record.genre || "Drama").toUpperCase(),
             updated: "Updated " + new Date(record.updated_at * 1000).toLocaleString(),
@@ -672,7 +674,7 @@ function App() {
             initials: record.title.split(/\\s+/).map(word => word[0]).slice(0, 2).join("").toUpperCase()
           })));
           const saved = localStorage.getItem("hifield-active-project");
-          setActiveProjectId(records.some(item => item.project_id === saved) ? saved : records[0].project_id);
+          setActiveProjectId(rows.some(item => item.project_id === saved) ? saved : rows[0].project_id);
         }
       })
       .catch(() => setWorkspaceSync("local"));
@@ -785,7 +787,7 @@ function App() {
     if (storyPremise.trim().length < 10) { setEngineError("Please describe your story in at least 10 characters."); return; }
     setEngineLoading(true); setEngineError(""); setEngineResult(null);
     try {
-      const base = (import.meta.env.VITE_HIFIELD_API_URL || "http://localhost:8000").replace(/\/$/, "");
+      const base = (import.meta.env.VITE_HIFIELD_API_URL || "https://zslnvvoknonuxavsbvsc.supabase.co/functions/v1/hifield-api").replace(/\/$/, "");
       const response = await fetch(`${base}/api/v1/story/package`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ premise: storyPremise.trim(), genre: storyGenre, format: storyFormat, tone: storyTone, target_audience: "General audience", language: "English", duration_minutes: storyFormat === "Short film" ? 15 : 100, creative_constraints: [], characters: [], include_screenplay_sample: true }) });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.detail || `Engine request failed (${response.status}).`);
@@ -797,7 +799,7 @@ function App() {
   }
 
   useEffect(() => {
-    const base = (import.meta.env.VITE_HIFIELD_API_URL || "http://localhost:8000").replace(/\/$/, "");
+    const base = (import.meta.env.VITE_HIFIELD_API_URL || "https://zslnvvoknonuxavsbvsc.supabase.co/functions/v1/hifield-api").replace(/\/$/, "");
     fetch(`${base}/health`).then(r => r.ok ? r.json() : Promise.reject()).then(data => setEngineHealth(data.provider_configured ? "ready" : "needs-key")).catch(() => setEngineHealth("offline"));
   }, []);
 
@@ -808,7 +810,7 @@ function App() {
     if (!storyPremise.trim() && !engineResult) { setCharacterError("Add a story premise in Story Architect first so the character fits your film."); return; }
     setCharacterLoading(true); setCharacterError(""); setCharacterResult(null);
     try {
-      const base = (import.meta.env.VITE_HIFIELD_API_URL || "http://localhost:8000").replace(/\/$/, "");
+      const base = (import.meta.env.VITE_HIFIELD_API_URL || "https://zslnvvoknonuxavsbvsc.supabase.co/functions/v1/hifield-api").replace(/\/$/, "");
       const brief = { premise: storyPremise.trim() || engineResult?.logline || engineResult?.working_title || "An original cinematic story.", genre: storyGenre, format: storyFormat, tone: storyTone, target_audience: "General audience", language: "English", duration_minutes: storyFormat === "Short film" ? 15 : 100, creative_constraints: ["Maintain a distinctive, original character identity.", "Avoid stereotypes and contradictory traits."] };
       const context = { project_id: activeProjectId, seed_character: { name: characterName.trim(), role: characterRole, goal: characterGoal.trim(), flaw: characterFlaw.trim(), backstory: characterBackstory.trim() }, visual_direction: characterStyle, existing_characters: characters, approved_story_package: engineResult || null, output_requirements: ["Create a detailed character bible.", "Include a stable visual identity prompt for image/reference-sheet generation.", "Define voice, emotional behaviour, relationships and arc.", "List immutable continuity locks and allowed changes.", "Do not claim any image or voice asset has been generated."] };
       const response = await fetch(base + "/api/v1/studio/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task: "character_bible", brief, context }) });
@@ -829,7 +831,7 @@ function App() {
     if (!storyPremise.trim() && !engineResult) { setWorldError("Create a story premise in Story Architect first so the world serves the story."); return; }
     setWorldLoading(true); setWorldError(""); setWorldResult(null);
     try {
-      const base = (import.meta.env.VITE_HIFIELD_API_URL || "http://localhost:8000").replace(/\/$/, "");
+      const base = (import.meta.env.VITE_HIFIELD_API_URL || "https://zslnvvoknonuxavsbvsc.supabase.co/functions/v1/hifield-api").replace(/\/$/, "");
       const brief = { premise: storyPremise.trim() || engineResult?.logline || engineResult?.working_title || "An original cinematic story.", genre: storyGenre, format: storyFormat, tone: storyTone, target_audience: "General audience", language: "English", duration_minutes: storyFormat === "Short film" ? 15 : 100, creative_constraints: ["Maintain coherent geography and internal world logic.", "Avoid generic fantasy or science-fiction tropes unless justified by the premise."] };
       const context = { project_id: activeProjectId, world_seed: { name: worldName.trim(), setting: worldSetting.trim(), era: worldEra, rules_and_limits: worldRules.trim(), culture_and_society: worldCulture.trim(), mood_and_visual_language: worldMood }, approved_story_package: engineResult || null, approved_characters: characters, output_requirements: ["Create a detailed world bible with geography, history, culture, social systems and world rules.", "Design distinct filmable locations with visual and sensory descriptions.", "Define props, symbols, visual motifs and continuity constraints.", "Make rules causally consistent and explain consequences when rules are broken.", "Include reusable location reference prompts.", "Do not claim any images or environments have been generated."] };
       const response = await fetch(base + "/api/v1/studio/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task: "world_bible", brief, context }) });
@@ -848,7 +850,7 @@ function App() {
     if (!storyPremise.trim() && !engineResult) { setSceneError("Create a story premise in Story Architect first so scenes follow an approved story."); return; }
     setSceneLoading(true); setSceneError(""); setSceneResult(null);
     try {
-      const base = (import.meta.env.VITE_HIFIELD_API_URL || "http://localhost:8000").replace(/\/$/, "");
+      const base = (import.meta.env.VITE_HIFIELD_API_URL || "https://zslnvvoknonuxavsbvsc.supabase.co/functions/v1/hifield-api").replace(/\/$/, "");
       const brief = { premise: storyPremise.trim() || engineResult?.logline || engineResult?.working_title || "An original cinematic story.", genre: storyGenre, format: storyFormat, tone: storyTone, target_audience: "General audience", language: "English", duration_minutes: storyFormat === "Short film" ? 15 : 100, creative_constraints: ["Build a causally connected, filmable sequence.", "Every scene must change action, information, conflict or emotion."] };
       const context = { project_id: activeProjectId, scene_count_target: sceneCount, scene_focus: sceneFocus.trim(), production_constraints: sceneConstraints.trim(), approved_story_package: engineResult || null, approved_characters: characters, approved_worlds: worlds.map(w => w.content), output_requirements: ["Return a numbered scene breakdown with slugline, purpose, story beat, characters, action, conflict, emotional turn, entry and exit state, location, props and continuity notes.", "Maintain character and world continuity.", "Make scene transitions causal; avoid repetitive scenes.", "Include interior/exterior and time-of-day in every slugline.", "Do not claim media assets have been generated."] };
       const response = await fetch(base + "/api/v1/studio/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task: "scene_breakdown", brief, context }) });
@@ -868,7 +870,7 @@ function App() {
     if(!selected?.scenes?.length){setShotError("Generate a scene breakdown in Scene Planner first.");return;}
     setShotLoading(true);setShotError("");setShotResult(null);setStoryboardResult(null);
     try{
-      const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\/$/,"");
+      const base=(import.meta.env.VITE_HIFIELD_API_URL||"https://zslnvvoknonuxavsbvsc.supabase.co/functions/v1/hifield-api").replace(/\/$/,"");
       const brief={premise:storyPremise.trim()||engineResult?.logline||engineResult?.working_title||"An original cinematic story.",genre:storyGenre,format:storyFormat,tone:storyTone,target_audience:"General audience",language:"English",duration_minutes:storyFormat==="Short film"?15:100,creative_constraints:["Preserve approved scene action and continuity.","Design practical coverage for generation and editing."]};
       const context={project_id:activeProjectId,approved_scene_breakdown:selected,approved_characters:characters,approved_worlds:worlds.map(w=>w.content),visual_style:shotStyle,coverage_strategy:coverage,output_requirements:["Create a numbered shootable shot list for every supplied scene.","Specify shot size, angle, camera movement, lens intent, composition, lighting, performance, duration, transition and continuity constraints.","Maintain screen direction, geography, eyelines, character appearance and lighting.","Do not claim media has been generated."]};
       const r=await fetch(base+"/api/v1/studio/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({task:"shot_design",brief,context})});const p=await r.json().catch(()=>({}));if(!r.ok)throw new Error(p.detail||"Shot design failed ("+r.status+").");
@@ -879,7 +881,7 @@ function App() {
     const selected=shotResult?.shots?.length?shotResult:shotPlans[0]?.content;if(!selected?.shots?.length){setStoryboardError("Generate a shot plan first.");return;}
     setStoryboardLoading(true);setStoryboardError("");
     try{
-      const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\/$/,"");
+      const base=(import.meta.env.VITE_HIFIELD_API_URL||"https://zslnvvoknonuxavsbvsc.supabase.co/functions/v1/hifield-api").replace(/\/$/,"");
       const brief={premise:storyPremise.trim()||engineResult?.logline||engineResult?.working_title||"An original cinematic story.",genre:storyGenre,format:storyFormat,tone:storyTone,target_audience:"General audience",language:"English",duration_minutes:storyFormat==="Short film"?15:100,creative_constraints:["Preserve approved shot design and character identity."]};
       const context={project_id:activeProjectId,approved_shot_plan:selected,approved_scene_breakdown:sceneResult||scenes[0]?.content||null,approved_characters:characters,approved_worlds:worlds.map(w=>w.content),visual_style:shotStyle,output_requirements:["Create storyboard frame prompts mapped to approved shot IDs.","Include frame ID, scene number, shot ID, detailed image prompt and composition.","Lock character appearance, costume, props, geography, screen direction, time of day and lighting.","Include negative constraints for identity drift and continuity errors.","Prompts are not rendered images."]};
       const r=await fetch(base+"/api/v1/studio/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({task:"storyboard_prompts",brief,context})});const p=await r.json().catch(()=>({}));if(!r.ok)throw new Error(p.detail||"Storyboard generation failed ("+r.status+").");
@@ -918,7 +920,7 @@ function App() {
     if(mediaPrompt.trim().length<8){setMediaError("Write a more descriptive image prompt.");return;}
     setMediaLoading(true);setMediaError("");
     try{
-      const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\/$/,"");
+      const base=(import.meta.env.VITE_HIFIELD_API_URL||"https://zslnvvoknonuxavsbvsc.supabase.co/functions/v1/hifield-api").replace(/\/$/,"");
       const response=await fetch(base+"/api/v1/media/images",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:[mediaPrompt.trim(),await getContinuityBrief(1400),await getVisualIdentityBrief(1400)].filter(Boolean).join("\n\n").slice(0,3900),size:mediaSize,quality:mediaQuality})});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(payload.detail||"Image generation failed ("+response.status+").");
@@ -934,7 +936,7 @@ function App() {
     if(videoPrompt.trim().length<8){setVideoError("Write a descriptive video prompt.");return;}
     setVideoLoading(true);setVideoError("");
     try{
-      const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\/$/,"");
+      const base=(import.meta.env.VITE_HIFIELD_API_URL||"https://zslnvvoknonuxavsbvsc.supabase.co/functions/v1/hifield-api").replace(/\/$/,"");
       const response=await fetch(base+"/api/v1/media/videos",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:[videoPrompt.trim(),await getContinuityBrief(1400),await getVisualIdentityBrief(1400)].filter(Boolean).join("\n\n").slice(0,3900),duration_seconds:Number(videoDuration),aspect_ratio:videoRatio,image_url:videoImageUrl.trim()||null})});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(payload.detail||"Could not submit video job ("+response.status+").");
@@ -946,7 +948,7 @@ function App() {
   async function refreshVideoJob(jobId){
     setVideoRefreshing(jobId);setVideoError("");
     try{
-      const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\/$/,"");
+      const base=(import.meta.env.VITE_HIFIELD_API_URL||"https://zslnvvoknonuxavsbvsc.supabase.co/functions/v1/hifield-api").replace(/\/$/,"");
       const response=await fetch(base+"/api/v1/media/videos/status",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({job_id:jobId})});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(payload.detail||"Could not refresh video job.");
@@ -986,7 +988,7 @@ function App() {
     if(!speechText.trim()){setSpeechError("Add dialogue or narration before generating.");return;}
     setSpeechLoading(true);setSpeechError("");
     try{
-      const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\/$/,"");
+      const base=(import.meta.env.VITE_HIFIELD_API_URL||"https://zslnvvoknonuxavsbvsc.supabase.co/functions/v1/hifield-api").replace(/\/$/,"");
       const response=await fetch(base+"/api/v1/media/speech",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:speechText.trim(),voice:speechVoice,instructions:[speechDirection.trim(),await getContinuityBrief(650)].filter(Boolean).join(" ").slice(0,990)})});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(payload.detail||"Speech generation failed ("+response.status+").");
@@ -1114,7 +1116,7 @@ function App() {
   async function generateSoundPlan(e){
     e.preventDefault();setSoundLoading(true);setSoundError("");
     try{
-      const base=(import.meta.env.VITE_HIFIELD_API_URL||"http://localhost:8000").replace(/\/$/,"");
+      const base=(import.meta.env.VITE_HIFIELD_API_URL||"https://zslnvvoknonuxavsbvsc.supabase.co/functions/v1/hifield-api").replace(/\/$/,"");
       const selectedScenes=sceneResult?.scenes?.length?sceneResult:scenes[0]?.content||null;
       const selectedShots=shotResult?.shots?.length?shotResult:shotPlans[0]?.content||null;
       const brief={premise:storyPremise.trim()||engineResult?.logline||engineResult?.working_title||"An original cinematic story.",genre:storyGenre,format:storyFormat,tone:storyTone,target_audience:"General audience",language:"English",duration_minutes:storyFormat==="Short film"?15:100,creative_constraints:["Create original music and sound concepts. Do not imitate named artists, composers or existing film scores.","Make cues editorially useful and tied to supplied scenes."]};
@@ -1143,7 +1145,7 @@ function App() {
       });
       const payload = await response.json().catch(() => ({}));
       if (response.ok) {
-        next = { ...next, id: payload.project_id, updated: "Saved to project database" };
+        next = { ...next, id: payload.project_id || payload.project?.project_id, updated: "Saved to project database" };
       } else {
         throw new Error(payload.detail || "Project database unavailable");
       }
@@ -1848,7 +1850,7 @@ function ProjectCard({ project, onOpen }) {
   </article>;
 }
 
-const apiBaseForAuth = (import.meta.env.VITE_HIFIELD_API_URL || "http://localhost:8000").replace(/\/$/, "");
+const apiBaseForAuth = (import.meta.env.VITE_HIFIELD_API_URL || "https://zslnvvoknonuxavsbvsc.supabase.co/functions/v1/hifield-api").replace(/\/$/, "");
 const nativeFetch = window.fetch.bind(window);
 let refreshInFlight = null;
 window.fetch = async (input, init = {}) => {
@@ -1856,15 +1858,20 @@ window.fetch = async (input, init = {}) => {
   let parsed;
   try { parsed = new URL(requestUrl, window.location.href); } catch { return nativeFetch(input, init); }
   const apiOrigin = new URL(apiBaseForAuth, window.location.href).origin;
-  if (parsed.origin !== apiOrigin || !parsed.pathname.startsWith("/api/v1/") || /\/api\/v1\/platform\/auth\/(?:login|register|refresh|logout)$/.test(parsed.pathname)) return nativeFetch(input, init);
-  const withToken = (token) => { const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined)); if (token) headers.set("Authorization", "Bearer " + token); return { ...init, headers }; };
-  let response = await nativeFetch(input, withToken(localStorage.getItem("hifield-access-token")));
+  if (parsed.origin !== apiOrigin || !parsed.pathname.includes("/api/v1/")) return nativeFetch(input, init);
+  const withToken = (token) => {
+    const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
+    if (token) headers.set("Authorization", "Bearer " + token);
+    return { ...init, headers };
+  };
+  const { data: { session } } = await supabase.auth.getSession();
+  let response = await nativeFetch(input, withToken(session?.access_token));
   if (response.status !== 401) return response;
-  const refreshToken = localStorage.getItem("hifield-refresh-token");
-  if (!refreshToken) return response;
-  if (!refreshInFlight) refreshInFlight = nativeFetch(apiBaseForAuth + "/api/v1/platform/auth/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh_token: refreshToken }) }).then(async result => { const data = await result.json().catch(() => ({})); if (!result.ok || !data.access_token || !data.refresh_token) throw new Error("Session refresh failed."); localStorage.setItem("hifield-access-token", data.access_token); localStorage.setItem("hifield-refresh-token", data.refresh_token); return data.access_token; }).catch(() => { localStorage.removeItem("hifield-access-token"); localStorage.removeItem("hifield-refresh-token"); return null; }).finally(() => { refreshInFlight = null; });
+  if (!refreshInFlight) refreshInFlight = supabase.auth.refreshSession().then(({ data, error }) => {
+    if (error || !data.session?.access_token) return null;
+    return data.session.access_token;
+  }).finally(() => { refreshInFlight = null; });
   const refreshed = await refreshInFlight;
-  if (!refreshed) return response;
-  return nativeFetch(input, withToken(refreshed));
+  return refreshed ? nativeFetch(input, withToken(refreshed)) : response;
 };
 createRoot(document.getElementById("root")).render(<AuthGate apiBase={apiBaseForAuth}><App /></AuthGate>);
