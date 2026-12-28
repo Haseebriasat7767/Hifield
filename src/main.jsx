@@ -797,8 +797,8 @@ function App() {
   }
 
   useEffect(() => {
-    const base = (import.meta.env.VITE_HIFIELD_API_URL || "https://zslnvvoknonuxavsbvsc.supabase.co/functions/v1/hifield-api").replace(/\/$/, "");
-    fetch(`${base}/health`).then(r => r.ok ? r.json() : Promise.reject()).then(data => setEngineHealth(data.provider_configured ? "ready" : "needs-key")).catch(() => setEngineHealth("offline"));
+    const aiBase = (import.meta.env.VITE_HIFIELD_AI_URL || "https://hifield-ai.haseeb54321riasat.workers.dev").replace(/\/$/, "");
+    fetch(`${aiBase}/health`).then(r => r.ok ? r.json() : Promise.reject()).then(data => setEngineHealth(data.capabilities?.text ? "ready" : "offline")).catch(() => setEngineHealth("offline"));
   }, []);
 
 
@@ -922,7 +922,7 @@ function App() {
       const response=await fetch(base+"/api/v1/media/images",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt:[mediaPrompt.trim(),await getContinuityBrief(1400),await getVisualIdentityBrief(1400)].filter(Boolean).join("\n\n").slice(0,3900),size:mediaSize,quality:mediaQuality})});
       const payload=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(payload.detail||"Image generation failed ("+response.status+").");
-      const asset={...payload,url:base+payload.url,createdAt:new Date().toISOString()};
+      const asset={...payload,url:payload.data_uri||payload.url,createdAt:new Date().toISOString()};
       setMediaAssets(prev=>[asset,...prev]);setToast("Image generated and added to your asset library.");
     }catch(err){setMediaError(err.message||"Could not generate image.");}
     finally{setMediaLoading(false);}
@@ -988,9 +988,9 @@ function App() {
     try{
       const base=(import.meta.env.VITE_HIFIELD_API_URL||"https://zslnvvoknonuxavsbvsc.supabase.co/functions/v1/hifield-api").replace(/\/$/,"");
       const response=await fetch(base+"/api/v1/media/speech",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:speechText.trim(),voice:speechVoice,instructions:[speechDirection.trim(),await getContinuityBrief(650)].filter(Boolean).join(" ").slice(0,990)})});
-      const payload=await response.json().catch(()=>({}));
-      if(!response.ok)throw new Error(payload.detail||"Speech generation failed ("+response.status+").");
-      const asset={...payload,url:base+payload.url,createdAt:new Date().toISOString()};
+      if(!response.ok){const payload=await response.json().catch(()=>({}));throw new Error(payload.error||payload.detail||"Speech generation failed ("+response.status+").");}
+      const audioBlob=await response.blob();
+      const asset={id:crypto.randomUUID(),url:URL.createObjectURL(audioBlob),provider:response.headers.get("X-Hifield-Provider")||"cloudflare-workers-ai",model:response.headers.get("X-Hifield-Model")||"@cf/deepgram/aura-2-en",format:"mp3",prompt:speechText.trim(),createdAt:new Date().toISOString()};
       setVoiceAssets(prev=>[asset,...prev]);setToast("Voice performance generated.");
     }catch(err){setSpeechError(err.message||"Could not generate speech.");}
     finally{setSpeechLoading(false);}
@@ -1849,6 +1849,7 @@ function ProjectCard({ project, onOpen }) {
 }
 
 const apiBaseForAuth = (import.meta.env.VITE_HIFIELD_API_URL || "https://zslnvvoknonuxavsbvsc.supabase.co/functions/v1/hifield-api").replace(/\/$/, "");
+const aiBaseForAuth = (import.meta.env.VITE_HIFIELD_AI_URL || "https://hifield-ai.haseeb54321riasat.workers.dev").replace(/\/$/, "");
 const nativeFetch = window.fetch.bind(window);
 let refreshInFlight = null;
 window.fetch = async (input, init = {}) => {
@@ -1856,20 +1857,30 @@ window.fetch = async (input, init = {}) => {
   let parsed;
   try { parsed = new URL(requestUrl, window.location.href); } catch { return nativeFetch(input, init); }
   const apiOrigin = new URL(apiBaseForAuth, window.location.href).origin;
-  if (parsed.origin !== apiOrigin || !parsed.pathname.includes("/api/v1/")) return nativeFetch(input, init);
+  const isApiRequest = parsed.origin === apiOrigin && parsed.pathname.includes("/api/v1/");
+  if (!isApiRequest) return nativeFetch(input, init);
+  const aiRoutes = {
+    "/api/v1/story/package": "/v1/story/package",
+    "/api/v1/studio/run": "/v1/studio/run",
+    "/api/v1/media/images": "/v1/media/images",
+    "/api/v1/media/speech": "/v1/media/speech",
+    "/api/v1/media/videos": "/v1/media/videos"
+  };
+  const route = Object.entries(aiRoutes).find(([path]) => parsed.pathname.endsWith(path));
+  const target = route ? aiBaseForAuth + route[1] : requestUrl;
   const withToken = (token) => {
     const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
     if (token) headers.set("Authorization", "Bearer " + token);
     return { ...init, headers };
   };
   const { data: { session } } = await supabase.auth.getSession();
-  let response = await nativeFetch(input, withToken(session?.access_token));
+  let response = await nativeFetch(target, withToken(session?.access_token));
   if (response.status !== 401) return response;
   if (!refreshInFlight) refreshInFlight = supabase.auth.refreshSession().then(({ data, error }) => {
     if (error || !data.session?.access_token) return null;
     return data.session.access_token;
   }).finally(() => { refreshInFlight = null; });
   const refreshed = await refreshInFlight;
-  return refreshed ? nativeFetch(input, withToken(refreshed)) : response;
+  return refreshed ? nativeFetch(target, withToken(refreshed)) : response;
 };
 createRoot(document.getElementById("root")).render(<AuthGate apiBase={apiBaseForAuth}><App /></AuthGate>);
