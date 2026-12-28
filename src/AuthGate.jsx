@@ -13,8 +13,10 @@ export default function AuthGate({ apiBase, children }) {
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(true);
   const [error, setError] = useState("");
+  const demoMode = import.meta.env.VITE_HIFIELD_DEMO_MODE === "true";
 
   useEffect(() => {
+    if (demoMode) { setChecking(false); return; }
     let active = true;
     const token = localStorage.getItem(ACCESS_KEY);
     if (!token) { setChecking(false); return () => { active = false; }; }
@@ -30,7 +32,7 @@ export default function AuthGate({ apiBase, children }) {
       })
       .finally(() => { if (active) setChecking(false); });
     return () => { active = false; };
-  }, [apiBase]);
+  }, [apiBase, demoMode]);
 
   async function submit(event) {
     event.preventDefault();
@@ -59,6 +61,7 @@ export default function AuthGate({ apiBase, children }) {
     setUser(null); setPassword(""); setError("");
   }
 
+  if (demoMode) return <><div className="auth-demo-banner">PREVIEW MODE · Authentication and cloud generation are not connected yet.</div>{children}</>;
   if (checking) return <div className="auth-loading"><div className="auth-mark"><ShieldCheck size={24}/></div><span>SECURING YOUR STUDIO SESSION</span></div>;
   if (!user) return <main className="auth-screen"><section className="auth-card">
     <div className="auth-mark"><ShieldCheck size={24}/></div><div className="eyebrow">HIFIELD / PRIVATE STUDIO</div>
