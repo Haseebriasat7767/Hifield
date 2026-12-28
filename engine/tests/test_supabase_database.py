@@ -86,3 +86,23 @@ def test_continuity_context_reads_only_canonical_facts_for_owner():
     })
     result = repository.continuity_context("p1", "alice", client=client)
     assert [fact["name"] for fact in result["canonical_facts"]] == ["A"]
+
+
+
+def test_project_asset_get_and_delete_are_owner_scoped():
+    client = FakeClient({
+        "projects": [{"project_id": "p1", "owner_id": "alice"}],
+        "project_assets": [
+            {"project_id": "p1", "asset_id": "a1", "owner_id": "alice", "media_url": "alice/p1/a.png"},
+            {"project_id": "p1", "asset_id": "a2", "owner_id": "bob", "media_url": "bob/p1/b.png"},
+        ],
+    })
+    asset = repository.get_asset("p1", "a1", "alice", client=client)
+    assert asset["media_url"] == "alice/p1/a.png"
+    with pytest.raises(FileNotFoundError):
+        repository.get_asset("p1", "a2", "alice", client=client)
+    deleted = repository.delete_asset("p1", "a1", "alice", client=client)
+    assert deleted["asset_id"] == "a1"
+    assert [row["asset_id"] for row in client.rows["project_assets"]] == ["a2"]
+    with pytest.raises(FileNotFoundError):
+        repository.delete_asset("p1", "a2", "alice", client=client)
