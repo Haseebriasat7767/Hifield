@@ -129,7 +129,7 @@ def _run_render(job_id: str, edl: dict, title: str, width: int, height: int, fps
             cursor = start + duration
         if cursor > _MAX_DURATION:
             raise RenderError("The assembled picture duration exceeds the one-hour render limit.")
-        for clip in audio_clips:
+        for n, clip in enumerate(audio_clips):
             source = _resolve_source(clip.get("url", ""), job.get("owner_id"), work, "audio-" + str(n))
             inputs.extend(["-i", str(source)])
         args = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error"]
