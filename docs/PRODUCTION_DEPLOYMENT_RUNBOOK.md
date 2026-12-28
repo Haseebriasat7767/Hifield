@@ -20,10 +20,12 @@ stops the embedded render worker and closes Redis.
 
 The committed Blueprint intentionally provisions compute-backed workers. Current
 Render catalog pricing lists the 0.5 CPU / 512 MB service plan at about US$7/month
-and the 1 CPU / 2 GB plan at about US$25/month. The API and orchestrator worker
-are configured at the smaller plan; FFmpeg rendering is configured at 1 CPU /
-2 GB. This is an indicative baseline, not a quote; actual billing, taxes, region
-availability and workspace charges must be confirmed in the Render plan review.
+and the 1 CPU / 2 GB plan at about US$25/month. The orchestrator worker is configured at the smaller 0.5 CPU / 512 MB plan;
+the API and FFmpeg render worker are each configured at 1 CPU / 2 GB. The
+indicative compute baseline is therefore about US$57/month (US$7 + US$25 +
+US$25), before taxes or any optional paid workspace subscription. This is an
+indicative baseline, not a quote; actual billing, taxes, region availability
+and workspace charges must be confirmed in the Render plan review.
 The Key Value plan is free and ephemeral. A free web service is unsuitable for
 production because it can spin down and is subject to free-tier limitations.
 
