@@ -165,7 +165,7 @@ Deno.serve(async (req: Request) => {
     const assetType=String(form.get("asset_type")||"other").slice(0,60);
     const inserted=await client.from("project_assets").insert({
       asset_id:assetId,project_id:projectId,owner_id:owner,asset_type:assetType,name:rawName,
-      media_url:storagePath,metadata:{storage_bucket:"hifield-assets",storage_path:storagePath,original_filename:file.name,content_type:file.type,size_bytes:file.size,storage:"supabase-private"}
+      media_url:storagePath,metadata:{storage_bucket:"hifield-assets",storage_path:storagePath,original_filename:file.name,content_type:file.type,size_bytes:file.size,storage:"supabase-private",malware_scan_status:"not_scanned"}
     }).select().single();
     if(inserted.error) {
       await client.storage.from("hifield-assets").remove([storagePath]);
@@ -182,7 +182,7 @@ Deno.serve(async (req: Request) => {
     const mediaUrl=typeof b.media_url==="string"?b.media_url.slice(0,2000):"";
     if(!name) return json({error:"Asset name required"},400,origin);
     if(mediaUrl && !/^https:\/\//i.test(mediaUrl) && !mediaUrl.startsWith(owner+"/"+projectId+"/")) return json({error:"Storage path must belong to this account and project"},403,origin);
-    const q=await client.from("project_assets").insert({asset_id:crypto.randomUUID(),project_id:projectId,owner_id:owner,asset_type:assetType,name,media_url:mediaUrl,metadata:b.metadata&&typeof b.metadata==="object"?b.metadata:{},created_at:Date.now()/1000}).select().single();
+    const q=await client.from("project_assets").insert({asset_id:crypto.randomUUID(),project_id:projectId,owner_id:owner,asset_type:assetType,name,media_url:mediaUrl,metadata:{...(b.metadata&&typeof b.metadata==="object"?b.metadata:{}),malware_scan_status:"not_scanned"},created_at:Date.now()/1000}).select().single();
     return q.error?json({error:"Could not save project asset"},500,origin):json(q.data,201,origin);
   }
   if (parts.length === 4 && parts[2] === "assets" && req.method === "DELETE") {
