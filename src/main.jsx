@@ -290,6 +290,13 @@ function App() {
   const [renderError,setRenderError]=useState("");
   const [renderPoll,setRenderPoll]=useState(false);
   const apiBase=(import.meta.env.VITE_HIFIELD_API_URL||"https://zslnvvoknonuxavsbvsc.supabase.co/functions/v1/hifield-api").replace(/\/$/,"");
+  async function apiFetch(path, options = {}) {
+    const { data: { session } } = await supabase.auth.getSession();
+    const headers = new Headers(options.headers || {});
+    if (supabase.supabaseKey) headers.set("apikey", supabase.supabaseKey);
+    if (session?.access_token) headers.set("Authorization", "Bearer " + session.access_token);
+    return fetch(apiBase + path, { ...options, headers });
+  }
   useEffect(() => {
     if (!activeProjectId) { setContinuityFacts([]); return; }
     let cancelled = false;
@@ -670,7 +677,7 @@ function App() {
 
   useEffect(() => {
     let activeRequest = true;
-    fetch(apiBase + "/api/v1/projects")
+    apiFetch("/api/v1/projects")
       .then(response => { if (!response.ok) throw new Error("Project service unavailable"); return response.json(); })
       .then(records => {
         const rows = Array.isArray(records) ? records : (records.projects || []);
@@ -697,7 +704,7 @@ function App() {
     let cancelled = false;
     setWorkspaceProjectId("");
     setWorkspaceReady(false);
-    fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/workspace")
+    apiFetch("/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/workspace")
       .then(response => { if (!response.ok) throw new Error("Workspace unavailable"); return response.json(); })
       .then(({ workspace = {} }) => {
         if (cancelled) return;
@@ -1195,7 +1202,7 @@ function App() {
     const description = logline.trim();
     let next = { id: Date.now(), title, genre: genre.toUpperCase(), updated: "Created just now", progress: 5, status: "development", logline: description, tone: "violet", initials: title.split(/\\s+/).map(w => w[0]).slice(0,2).join("").toUpperCase() };
     try {
-      const response = await fetch(apiBase + "/api/v1/projects", {
+      const response = await apiFetch("/api/v1/projects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title, description, genre, format: "Feature film", data: { origin: "Hifield Studio" } })
