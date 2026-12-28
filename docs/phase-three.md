@@ -38,3 +38,10 @@ This delivery is the automated pre-production and queue-submission layer, not an
 4. Add provider preflight and per-stage budget ceilings; stop before any unapproved paid inference.
 5. Assemble and render automatically after all media and release gates pass.
 6. Add authenticated end-to-end acceptance tests using test providers.
+
+## Latest implementation update
+
+- The autonomous creator now passes the selected Hifield project ID into the orchestration API, so production plans can be associated with the selected project.
+- In Supabase-backed platform mode, the orchestration endpoint persists the production plan, creative brief, character/world bibles, shot plan, queue references, and provider-route metadata in the tenant-scoped `hifield_plan_artifacts` table.
+- The film workspace can request the plan readiness endpoint and display completed, queued, and running shot counts. Queue acceptance still does not mean that media has been generated.
+- CI caught an invalid escaped line break in the new React component. That syntax issue has been corrected in the latest source; a fresh full CI run is being requested before treating this change as verified.
