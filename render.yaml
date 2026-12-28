@@ -1,0 +1,112 @@
+# Hifield production baseline. Review the costed services before approving
+# the first Blueprint sync. Supabase remains the source of truth for durable data.
+services:
+  - type: keyvalue
+    name: hifield-rate-limit
+    region: singapore
+    plan: free
+    ipAllowList: []
+    maxmemoryPolicy: allkeys-lru
+    persistenceMode: off
+
+  - type: web
+    name: hifield-api
+    runtime: docker
+    rootDir: engine
+    dockerfilePath: ./Dockerfile
+    region: singapore
+    plan: 0.5c-512mb
+    healthCheckPath: /health
+    maxShutdownDelaySeconds: 120
+    autoDeployTrigger: checksPass
+    envVars:
+      - fromGroup: hifield-production
+      - key: HIFIELD_REDIS_URL
+        fromService:
+          type: keyvalue
+          name: hifield-rate-limit
+          property: connectionString
+      - key: HIFIELD_RENDER_WORKER_MODE
+        value: external
+      - key: HIFIELD_PUBLIC_BASE_URL
+        sync: false
+      - key: HIFIELD_CORS_ORIGINS
+        sync: false
+
+  - type: worker
+    name: hifield-orchestrator-worker
+    runtime: docker
+    rootDir: engine
+    dockerfilePath: ./Dockerfile
+    dockerCommand: python -m app.worker
+    region: singapore
+    plan: 0.5c-512mb
+    maxShutdownDelaySeconds: 300
+    autoDeployTrigger: checksPass
+    envVars:
+      - fromGroup: hifield-production
+      - key: HIFIELD_REDIS_URL
+        fromService:
+          type: keyvalue
+          name: hifield-rate-limit
+          property: connectionString
+      - key: HIFIELD_RENDER_WORKER_MODE
+        value: external
+
+  - type: worker
+    name: hifield-render-worker
+    runtime: docker
+    rootDir: engine
+    dockerfilePath: ./Dockerfile
+    dockerCommand: python -m app.render_worker
+    region: singapore
+    plan: 1c-2g
+    maxShutdownDelaySeconds: 300
+    autoDeployTrigger: checksPass
+    envVars:
+      - fromGroup: hifield-production
+      - key: HIFIELD_REDIS_URL
+        fromService:
+          type: keyvalue
+          name: hifield-rate-limit
+          property: connectionString
+      - key: HIFIELD_RENDER_WORKER_MODE
+        value: external
+
+envVarGroups:
+  - name: hifield-production
+    envVars:
+      - key: HIFIELD_AUTH_BACKEND
+        value: supabase
+      - key: HIFIELD_PLATFORM_DATA_BACKEND
+        value: supabase
+      - key: HIFIELD_PROJECTS_BACKEND
+        value: supabase
+      - key: HIFIELD_RENDER_QUEUE_BACKEND
+        value: supabase
+      - key: HIFIELD_MEDIA_STORAGE_BACKEND
+        value: supabase
+      - key: HIFIELD_SUPABASE_STORAGE_BUCKET
+        value: hifield-assets
+      - key: SUPABASE_URL
+        value: https://zslnvvoknonuxavsbvsc.supabase.co
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: HIFIELD_AUTH_SECRET
+        generateValue: true
+      - key: HIFIELD_WORKER_SECRET
+        generateValue: true
+      - key: HIFIELD_API_KEY
+        sync: false
+      - key: HIFIELD_VIDEO_API_KEY
+        sync: false
+      - key: HIFIELD_MESHY_API_KEY
+        sync: false
+      - key: HIFIELD_MALWARE_SCAN_URL
+        sync: false
+      - key: HIFIELD_MALWARE_SCAN_TOKEN
+        sync: false
+      - key: HIFIELD_SQLITE_MIGRATION_VERIFIED
+        value: "false"
+      - key: HIFIELD_ORCHESTRATOR_WORKER_DEPLOYED
+        value: "false"
