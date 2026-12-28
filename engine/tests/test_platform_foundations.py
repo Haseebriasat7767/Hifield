@@ -217,7 +217,7 @@ class PlatformFoundationTests(unittest.TestCase):
             )
             fake_boto3 = types.SimpleNamespace(client=lambda *args, **kwargs: fake_client)
             with patch.object(platform_services, "DB", database), patch.dict(
-                "os.environ", {"HIFIELD_S3_BUCKET": "private-bucket", "AWS_REGION": "us-east-1"}
+                "os.environ", {"HIFIELD_S3_BUCKET": "private-bucket", "AWS_REGION": "us-east-1", "HIFIELD_USER_UPLOADS_ENABLED": "true", "HIFIELD_PLATFORM_DATA_BACKEND": "sqlite"}
             ), patch.dict("sys.modules", {"boto3": fake_boto3}):
                 platform_services.init_platform()
                 with platform_services.db() as conn:
@@ -279,7 +279,7 @@ class PlatformFoundationTests(unittest.TestCase):
             {"filename": "empty.mp4", "content_type": "video/mp4", "size_bytes": 0},
             {"filename": "bool.png", "content_type": "image/png", "size_bytes": True},
         ]
-        with patch.dict(os.environ, {"HIFIELD_S3_BUCKET": "private-test-bucket"}):
+        with patch.dict(os.environ, {"HIFIELD_S3_BUCKET": "private-test-bucket", "HIFIELD_USER_UPLOADS_ENABLED": "true", "HIFIELD_PLATFORM_DATA_BACKEND": "sqlite"}):
             for payload in cases:
                 with self.subTest(payload=payload):
                     with self.assertRaises(HTTPException) as caught:
