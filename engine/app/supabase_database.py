@@ -128,6 +128,26 @@ def add_asset(project_id: str, payload: dict, owner_id: str, *, client=None):
     return row
 
 
+def get_asset(project_id: str, asset_id: str, owner_id: str, *, client=None):
+    owner, db = _require_owner(owner_id), _client(client)
+    _owned_project(db, project_id, owner)
+    row = _one(db.table("project_assets").select("*").eq("project_id", project_id)
+               .eq("asset_id", asset_id).eq("owner_id", owner).limit(1).execute())
+    if row is None:
+        raise FileNotFoundError("Project asset not found.")
+    return row
+
+
+def delete_asset(project_id: str, asset_id: str, owner_id: str, *, client=None):
+    owner, db = _require_owner(owner_id), _client(client)
+    row = get_asset(project_id, asset_id, owner, client=db)
+    rows = _rows(db.table("project_assets").delete().eq("project_id", project_id)
+                 .eq("asset_id", asset_id).eq("owner_id", owner).select("asset_id").execute())
+    if not rows:
+        raise FileNotFoundError("Project asset not found.")
+    return row
+
+
 def list_continuity_facts(project_id: str, owner_id: str, status: str | None = None, *, client=None):
     owner, db = _require_owner(owner_id), _client(client)
     _owned_project(db, project_id, owner)
