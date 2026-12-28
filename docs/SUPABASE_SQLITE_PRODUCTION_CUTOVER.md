@@ -69,3 +69,40 @@ Record the reconciliation report, operator, timestamp, source backup hash and ta
 ## 7. Rollback
 
 Before accepting cloud-only writes, rollback means stopping workers, restoring the environment's SQLite backend flags and restoring the verified SQLite/media backup. After cloud-only writes begin, a rollback requires a reverse export and reconciliation; simply switching the backend flag would lose those writes. Keep the Supabase project intact until the rollback window closes.
+
+
+## 8. Backfill utility (dry-run first)
+
+The repository includes `engine/scripts/migrate_sqlite_platform_data.py`. It performs an
+idempotent, batched upsert of the mapped production-plan artifacts and optionally
+the platform usage and job tables. It is deliberately separate from the media
+transfer step: it does not upload local media, rewrite media references, migrate
+authentication credentials/session families, delete source rows, or change
+backend settings.
+
+From the repository root:
+
+```bash
+cd engine
+python scripts/migrate_sqlite_platform_data.py --sqlite generated/platform.sqlite3
+```
+
+Review the JSON inventory and source SHA-256. The default invocation is read-only.
+Only after the application is in maintenance mode, workers are stopped, a verified
+backup exists, and every source owner ID is reconciled with `hifield_users`, run:
+
+```bash
+python scripts/migrate_sqlite_platform_data.py --sqlite generated/platform.sqlite3 --apply
+```
+
+To include usage metering and queued/terminal jobs, explicitly add
+`--include-usage --include-jobs`. Queue migration aborts if it encounters a
+`running` job; reconcile the provider task and stop workers before retrying.
+The script clears lease tokens on imported jobs, preserves retry counts and
+timestamps, and is safe to rerun because records are upserted by their durable
+primary keys. Use `--batch-size` to bound request sizes.
+
+The script does not set `HIFIELD_SQLITE_MIGRATION_VERIFIED`. That attestation
+must remain unset until media transfer, per-object SHA-256/size verification,
+reference reconciliation, cross-account checks, and fresh-worker playback/render
+tests have all passed and the reconciliation report is recorded.
