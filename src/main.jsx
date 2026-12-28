@@ -699,36 +699,57 @@ function App() {
     setWorkspaceReady(false);
     fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/workspace")
       .then(response => { if (!response.ok) throw new Error("Workspace unavailable"); return response.json(); })
-      .then(({workspace = {}}) => {
+      .then(({ workspace = {} }) => {
         if (cancelled) return;
-        if (!Object.keys(workspace).length) {
-          setStoryPremise(""); setStoryBrief(null); setEngineResult(null); setOutline(null);
-          setCharacters([]); setWorlds([]); setScenes([]); setShotPlans([]); setStoryboardArchive([]);
-          setMediaAssets([]); setVideoJobs([]); setVoiceAssets([]); setSoundResult(null); setSoundCues([]); setTimeline([]);
-          setSceneResult(null); setShotResult(null); setStoryboardResult(null);
-        }
-        if (workspace.storyPremise !== undefined) setStoryPremise(workspace.storyPremise);
-        if (workspace.storyGenre) setStoryGenre(workspace.storyGenre);
-        if (workspace.storyTone) setStoryTone(workspace.storyTone);
-        if (workspace.storyFormat) setStoryFormat(workspace.storyFormat);
-        if (workspace.engineResult !== undefined) setEngineResult(workspace.engineResult);
-        if (workspace.outline !== undefined) setOutline(workspace.outline);
-        if (workspace.characters) setCharacters(workspace.characters);
-        if (workspace.worlds) setWorlds(workspace.worlds);
-        if (workspace.scenes) setScenes(workspace.scenes);
-        if (workspace.shotPlans) setShotPlans(workspace.shotPlans);
-        if (workspace.storyboardArchive) setStoryboardArchive(workspace.storyboardArchive);
-        if (workspace.mediaAssets) setMediaAssets(workspace.mediaAssets);
-        if (workspace.videoJobs) setVideoJobs(workspace.videoJobs);
-        if (workspace.voiceAssets) setVoiceAssets(workspace.voiceAssets);
-        if (workspace.soundResult !== undefined) setSoundResult(workspace.soundResult);
-        if (workspace.soundCues) setSoundCues(workspace.soundCues);
-        if (workspace.timeline) setTimeline(workspace.timeline);
+        const cached = readProjectCache(activeProjectId, "workspace", {});
+        const restored = { ...cached, ...workspace };
+        setStoryPremise(restored.storyPremise || "");
+        setStoryBrief(null);
+        setStoryGenre(restored.storyGenre || "Science fiction");
+        setStoryTone(restored.storyTone || "Atmospheric");
+        setStoryFormat(restored.storyFormat || "Feature film");
+        setEngineResult(restored.engineResult ?? null);
+        setOutline(restored.outline ?? null);
+        setCharacters(restored.characters || []);
+        setWorlds(restored.worlds || []);
+        setScenes(restored.scenes || []);
+        setShotPlans(restored.shotPlans || []);
+        setStoryboardArchive(restored.storyboardArchive || []);
+        setMediaAssets(restored.mediaAssets || []);
+        setVideoJobs(restored.videoJobs || []);
+        setVoiceAssets(restored.voiceAssets || []);
+        setSoundResult(restored.soundResult ?? null);
+        setSoundCues(restored.soundCues || []);
+        setTimeline(restored.timeline || []);
         setWorkspaceSync("synced");
         setWorkspaceProjectId(activeProjectId);
         setWorkspaceReady(true);
       })
-      .catch(() => { if (!cancelled) { setWorkspaceSync("local"); setWorkspaceProjectId(activeProjectId); setWorkspaceReady(true); } });
+      .catch(() => {
+        if (cancelled) return;
+        const cached = readProjectCache(activeProjectId, "workspace", {});
+        setStoryPremise(cached.storyPremise || "");
+        setStoryBrief(null);
+        setStoryGenre(cached.storyGenre || "Science fiction");
+        setStoryTone(cached.storyTone || "Atmospheric");
+        setStoryFormat(cached.storyFormat || "Feature film");
+        setEngineResult(cached.engineResult ?? null);
+        setOutline(cached.outline ?? null);
+        setCharacters(cached.characters || []);
+        setWorlds(cached.worlds || []);
+        setScenes(cached.scenes || []);
+        setShotPlans(cached.shotPlans || []);
+        setStoryboardArchive(cached.storyboardArchive || []);
+        setMediaAssets(cached.mediaAssets || []);
+        setVideoJobs(cached.videoJobs || []);
+        setVoiceAssets(cached.voiceAssets || []);
+        setSoundResult(cached.soundResult ?? null);
+        setSoundCues(cached.soundCues || []);
+        setTimeline(cached.timeline || []);
+        setWorkspaceSync("local");
+        setWorkspaceProjectId(activeProjectId);
+        setWorkspaceReady(true);
+      });
     return () => { cancelled = true; };
   }, [activeProjectId, apiBase]);
 
@@ -737,6 +758,7 @@ function App() {
     if (!activeProjectId || !workspaceReady || workspaceProjectId !== activeProjectId) return;
     const workspace = { storyPremise, storyGenre, storyTone, storyFormat, engineResult, outline, characters, worlds, scenes, shotPlans, storyboardArchive, mediaAssets, videoJobs, voiceAssets, soundResult, soundCues, timeline };
     const timer = window.setTimeout(async () => {
+      writeProjectCache(activeProjectId, "workspace", workspace);
       try {
         const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/workspace", {
           method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(workspace)
