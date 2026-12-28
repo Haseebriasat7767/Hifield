@@ -21,7 +21,7 @@ from .audio import generate_speech, AudioProviderError
 from .creative_engine import build_story_package
 from .providers import EngineConfigurationError, ModelProviderError
 from .workflows import run_studio_task
-from .render import submit_render, get_render_status, retry_render, start_render_worker, RenderError
+from .render import submit_render, get_render_status, retry_render, start_render_worker, stop_render_worker, RenderError
 from .render_schemas import RenderRequest
 from .projects import project_owned_by, initialize_projects, create_project, list_projects, get_project, update_project, delete_project, add_asset, list_assets, get_workspace, save_workspace, initialize_continuity, list_continuity_facts, create_continuity_fact, update_continuity_fact, delete_continuity_fact, continuity_context
 from . import supabase_database
@@ -237,6 +237,12 @@ async def start_background_workers():
             _RATE_REDIS = None
             _RATE_REDIS_ERROR = "unavailable"
     init_platform()
+    init_commercial()
+    initialize_projects()
+    initialize_continuity()
+    initialize_visual_profiles()
+    if os.getenv("HIFIELD_RENDER_WORKER_MODE", "embedded").strip().lower() == "embedded":
+        start_render_worker()
 
 
 @app.on_event("shutdown")
@@ -245,11 +251,7 @@ async def close_shared_rate_limiter():
     if _RATE_REDIS is not None:
         await _RATE_REDIS.aclose()
         _RATE_REDIS = None
-    init_commercial()
-    initialize_projects()
-    initialize_continuity()
-    initialize_visual_profiles()
-    start_render_worker()
+    stop_render_worker()
 
 
 app.add_middleware(
