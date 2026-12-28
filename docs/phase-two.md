@@ -19,17 +19,23 @@ Make project media a dependable, authenticated part of each Hifield workspace. P
 ## Implemented in this pass
 
 - Added a shared authenticated API request helper for project list, project creation and workspace read/write in the Studio.
-- Added authenticated API requests for the Project Assets Library list and metadata-registration calls.
-- The browser continues to upload media bytes directly to the private Supabase bucket using the signed-in user's Supabase session.
+- Added authenticated API requests for the Project Assets Library list and metadata-registration calls, and for all Studio API features that require a signed-in project.
+- Enforced owner/project namespace validation when registering a media object key.
+- Added short-lived signed download URLs when the owner lists private project assets.
+- Added owner-scoped asset metadata lookup/deletion and private object deletion.
+- Added repository tests for owner-scoped asset retrieval and deletion.
+- The browser uploads bytes directly to the private Supabase bucket using the signed-in user's session; metadata is registered only after upload succeeds, with browser-side rollback if registration fails.
+- The UI makes the lack of a configured malware scanner explicit; the separate server upload endpoint remains fail-closed when no scanner is configured.
 
 ## Acceptance criteria
 
 - A signed-in user can create and list only their own projects.
 - Workspace GET and PUT requests carry the current access token and preserve project ownership checks.
 - A signed-in user can upload an accepted file to their own project; a second account cannot read or register it.
-- Asset metadata is visible after refresh and the signed URL is renewed rather than persisted as a permanent public URL.
+- Asset metadata is visible after refresh and a short-lived signed URL is minted on each list request; no public URL is persisted.
 - Failed metadata registration removes the newly uploaded object.
 - Deleting an asset removes only the selected owner's object and metadata.
+- Direct browser uploads are not considered malware-scanned; production malware scanning requires a configured trusted scanner endpoint.
 - Oversized, unsupported, malformed and scanner-unavailable uploads fail safely.
 - CI covers ownership, object-key isolation, upload rollback and deletion behavior.
 
