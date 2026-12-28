@@ -663,19 +663,17 @@ function App() {
       .then(records => {
         const rows = Array.isArray(records) ? records : (records.projects || []);
         if (!activeRequest || !Array.isArray(rows)) return;
-        if (rows.length) {
-          setProjects(rows.map(record => ({
-            id: record.project_id, title: record.title,
-            genre: (record.genre || "Drama").toUpperCase(),
-            updated: "Updated " + new Date(record.updated_at * 1000).toLocaleString(),
-            progress: record.status === "completed" ? 100 : 5,
-            status: (record.status || "development").replaceAll("-", " "),
-            logline: record.description || "", tone: "violet",
-            initials: record.title.split(/\\s+/).map(word => word[0]).slice(0, 2).join("").toUpperCase()
-          })));
-          const saved = localStorage.getItem("hifield-active-project");
-          setActiveProjectId(rows.some(item => item.project_id === saved) ? saved : rows[0].project_id);
-        }
+        setProjects(rows.map(record => ({
+          id: record.project_id, title: record.title,
+          genre: (record.genre || "Drama").toUpperCase(),
+          updated: "Updated " + new Date(record.updated_at * 1000).toLocaleString(),
+          progress: record.status === "completed" ? 100 : 5,
+          status: (record.status || "development").replaceAll("-", " "),
+          logline: record.description || "", tone: "violet",
+          initials: record.title.split(/\\s+/).map(word => word[0]).slice(0, 2).join("").toUpperCase()
+        })));
+        const saved = localStorage.getItem("hifield-active-project");
+        setActiveProjectId(rows.length ? (rows.some(item => item.project_id === saved) ? saved : rows[0].project_id) : "");
       })
       .catch(() => setWorkspaceSync("local"));
     return () => { activeRequest = false; };
