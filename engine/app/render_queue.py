@@ -143,6 +143,14 @@ def update_job(job: dict):
         ))
 
 
+def renew_job_lease(job_id: str, lease_token: str | None) -> bool:
+    """Renew a cloud render lease; local single-host SQLite needs no lease."""
+    if not _use_supabase():
+        return True
+    from .supabase_render_queue import renew_job_lease as renew_cloud
+    return renew_cloud(job_id, lease_token or "")
+
+
 def claim_next_job():
     if _use_supabase():
         from .supabase_render_queue import claim_next_job as claim_cloud
