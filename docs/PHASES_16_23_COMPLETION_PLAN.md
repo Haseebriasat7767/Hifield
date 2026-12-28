@@ -123,3 +123,11 @@ A zero exit code means only that required configuration values have acceptable s
 - Proprietary model training: not started.
 
 The final release decision must be based on deployment evidence, not this checklist alone.
+
+## 2026-12-29 implementation hardening
+
+- Video inference now requires the explicit `HIFIELD_VIDEO_ENABLED=true` opt-in in addition to a provider key and model. The default is disabled, so storing credentials alone cannot trigger paid video calls.
+- Provider readiness now checks both model routing and required credentials; video readiness also checks explicit opt-in. Missing requirements are returned as structured metadata instead of reporting a model name as a working provider.
+- Model fallback configuration supports task-specific `HIFIELD_<TASK>_MODEL_FALLBACKS` with the existing global fallback as a compatibility default.
+- Regression tests cover the spend guard, missing provider credentials, task-specific fallback precedence and accurate readiness reporting.
+- These changes harden provider reliability and cost safety, but do not satisfy external provider API, invoice reconciliation, or real-footage acceptance requirements.
