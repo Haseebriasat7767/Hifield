@@ -51,6 +51,7 @@ function App() {
   const [projects, setProjects] = useState(() => { try { return JSON.parse(localStorage.getItem("hifield-projects")) || initialProjects; } catch { return initialProjects; } });
   const [activeProjectId, setActiveProjectId] = useState(() => localStorage.getItem("hifield-active-project") || "");
   const [workspaceReady, setWorkspaceReady] = useState(false);
+  const [workspaceProjectId, setWorkspaceProjectId] = useState("");
   const [workspaceSync, setWorkspaceSync] = useState("local");
   useEffect(() => { localStorage.setItem("hifield-projects", JSON.stringify(projects)); }, [projects]);
   const [showCreate, setShowCreate] = useState(false);
@@ -681,9 +682,10 @@ function App() {
   }, [apiBase]);
 
   useEffect(() => {
-    if (!activeProjectId) { setWorkspaceReady(false); return; }
+    if (!activeProjectId) { setWorkspaceProjectId(""); setWorkspaceReady(false); return; }
     localStorage.setItem("hifield-active-project", activeProjectId);
     let cancelled = false;
+    setWorkspaceProjectId("");
     setWorkspaceReady(false);
     fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/workspace")
       .then(response => { if (!response.ok) throw new Error("Workspace unavailable"); return response.json(); })
@@ -713,14 +715,16 @@ function App() {
         if (workspace.soundCues) setSoundCues(workspace.soundCues);
         if (workspace.timeline) setTimeline(workspace.timeline);
         setWorkspaceSync("synced");
+        setWorkspaceProjectId(activeProjectId);
         setWorkspaceReady(true);
       })
-      .catch(() => { if (!cancelled) { setWorkspaceSync("local"); setWorkspaceReady(true); } });
+      .catch(() => { if (!cancelled) { setWorkspaceSync("local"); setWorkspaceProjectId(activeProjectId); setWorkspaceReady(true); } });
     return () => { cancelled = true; };
   }, [activeProjectId, apiBase]);
 
   useEffect(() => {
-    if (!activeProjectId || !workspaceReady) return;
+    // Do not write the previous project's in-memory state into a newly selected project.
+    if (!activeProjectId || !workspaceReady || workspaceProjectId !== activeProjectId) return;
     const workspace = { storyPremise, storyGenre, storyTone, storyFormat, engineResult, outline, characters, worlds, scenes, shotPlans, storyboardArchive, mediaAssets, videoJobs, voiceAssets, soundResult, soundCues, timeline };
     const timer = window.setTimeout(async () => {
       try {
@@ -732,7 +736,7 @@ function App() {
       } catch { setWorkspaceSync("local"); }
     }, 900);
     return () => window.clearTimeout(timer);
-  }, [activeProjectId, workspaceReady, apiBase, storyPremise, storyGenre, storyTone, storyFormat, engineResult, outline, characters, worlds, scenes, shotPlans, storyboardArchive, mediaAssets, videoJobs, voiceAssets, soundResult, soundCues, timeline]);
+  }, [activeProjectId, workspaceReady, workspaceProjectId, apiBase, storyPremise, storyGenre, storyTone, storyFormat, engineResult, outline, characters, worlds, scenes, shotPlans, storyboardArchive, mediaAssets, videoJobs, voiceAssets, soundResult, soundCues, timeline]);
 
   async function startFilmRender(){
     if(!timeline.some(c=>c.track==="V1"&&(c.kind==="video"||c.kind==="image"))){setRenderError("Add at least one video or image clip to the V1 track.");return;}
