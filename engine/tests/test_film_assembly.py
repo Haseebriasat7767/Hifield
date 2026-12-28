@@ -53,7 +53,21 @@ class FilmAssemblyTests(unittest.TestCase):
 
     def test_external_media_url_is_rejected(self):
         rows = [dict(self.rows[0], result={"shot_id": "s1", "video_url": "https://example.com/a.mp4"}), self.rows[1]]
-        with self.assertRaisesRegex(ValueError, "local /media/"):
+        with self.assertRaisesRegex(ValueError, "private Supabase"):
+            build_plan_edl("p1", rows)
+
+    def test_private_supabase_video_and_audio_references_are_accepted(self):
+        signed = "https://project.supabase.co/storage/v1/object/sign/hifield-assets/alice/videos/a.mp4?token=secret"
+        rows = [dict(self.rows[0], result={"shot_id": "s1", "video_url": signed}), self.rows[1]]
+        edl = build_plan_edl("p1", rows, voice_assets=[
+            {"url": "supabase-object://alice/audio/generated/voice.mp3", "start": 0, "duration": 2}
+        ])
+        self.assertEqual(edl["clips"][1]["url"], signed)
+        self.assertEqual(edl["clips"][2]["url"], "supabase-object://alice/audio/generated/voice.mp3")
+
+    def test_untrusted_supabase_url_without_signed_path_is_rejected(self):
+        rows = [dict(self.rows[0], result={"shot_id": "s1", "video_url": "https://project.supabase.co/anything.mp4"}), self.rows[1]]
+        with self.assertRaisesRegex(ValueError, "private Supabase"):
             build_plan_edl("p1", rows)
 
 
