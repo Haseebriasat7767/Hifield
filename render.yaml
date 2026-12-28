@@ -32,6 +32,14 @@ services:
         sync: false
       - key: HIFIELD_CORS_ORIGINS
         sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: HIFIELD_API_KEY
+        sync: false
+      - key: HIFIELD_VIDEO_API_KEY
+        sync: false
+      - key: HIFIELD_MESHY_API_KEY
+        sync: false
 
   - type: worker
     name: hifield-orchestrator-worker
@@ -52,6 +60,14 @@ services:
           property: connectionString
       - key: HIFIELD_RENDER_WORKER_MODE
         value: external
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: HIFIELD_VIDEO_API_KEY
+        sync: false
+      - key: HIFIELD_MALWARE_SCAN_URL
+        sync: false
+      - key: HIFIELD_MALWARE_SCAN_TOKEN
+        sync: false
 
   - type: worker
     name: hifield-render-worker
@@ -72,6 +88,8 @@ services:
           property: connectionString
       - key: HIFIELD_RENDER_WORKER_MODE
         value: external
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
 
 envVarGroups:
   - name: hifield-production
@@ -90,22 +108,10 @@ envVarGroups:
         value: hifield-assets
       - key: SUPABASE_URL
         value: https://zslnvvoknonuxavsbvsc.supabase.co
-      - key: SUPABASE_SERVICE_ROLE_KEY
-        sync: false
       - key: HIFIELD_AUTH_SECRET
         generateValue: true
       - key: HIFIELD_WORKER_SECRET
         generateValue: true
-      - key: HIFIELD_API_KEY
-        sync: false
-      - key: HIFIELD_VIDEO_API_KEY
-        sync: false
-      - key: HIFIELD_MESHY_API_KEY
-        sync: false
-      - key: HIFIELD_MALWARE_SCAN_URL
-        sync: false
-      - key: HIFIELD_MALWARE_SCAN_TOKEN
-        sync: false
       - key: HIFIELD_SQLITE_MIGRATION_VERIFIED
         value: "false"
       - key: HIFIELD_ORCHESTRATOR_WORKER_DEPLOYED
