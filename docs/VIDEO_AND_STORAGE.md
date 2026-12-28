@@ -26,7 +26,7 @@ The route is `POST /v1/media/videos`. It requires an authenticated Supabase sess
 
 **The route is intentionally disabled by default.** Set the Worker variable `HIFIELD_VIDEO_ENABLED=true` only after reviewing provider costs and configuring an approved payment or BYOK arrangement. The frontend requires a separate user consent checkbox too.
 
-Cloudflare documents third-party model calls as Unified Billing or BYOK. Unified Billing requires purchased credits; BYOK uses the user's own provider credentials and may still be chargeable by that provider. The free hosting plan does not make third-party video inference free. Do not enable video generation for this account without explicit approval.
+Cloudflare documents third-party model calls as Unified Billing or BYOK. Unified Billing requires purchased credits; BYOK uses the user's own provider credentials and may still be chargeable by that provider. The current 720P configuration is listed at $0.14 per second for text-to-video and $0.14 per second for image-to-video. That is approximately $0.70 for a five-second clip or $2.10 for fifteen seconds, before any changes in provider pricing. The free hosting plan does not make third-party video inference free. Do not enable video generation for this account without explicit approval.
 
 ## Reproducible Worker configuration
 
