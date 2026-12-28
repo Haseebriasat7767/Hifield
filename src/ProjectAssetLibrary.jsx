@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, FileAudio, FileImage, FileText, FileVideo, FolderOpen, RefreshCw, ShieldCheck, UploadCloud } from "lucide-react";
+import { AlertCircle, FileAudio, FileImage, FileText, FileVideo, FolderOpen, RefreshCw, ShieldCheck, UploadCloud, Trash2 } from "lucide-react";
 import "./ProjectAssetLibrary.css";
 import { supabase } from "./supabaseClient.js";
 
@@ -31,6 +31,7 @@ export default function ProjectAssetLibrary({ apiBase, projectId, projectTitle }
   const [name, setName] = useState("");
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [deletingId, setDeletingId] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -41,7 +42,7 @@ export default function ProjectAssetLibrary({ apiBase, projectId, projectTitle }
     const headers = new Headers(options.headers || {});
     if (supabase.supabaseKey) headers.set("apikey", supabase.supabaseKey);
     if (session?.access_token) headers.set("Authorization", "Bearer " + session.access_token);
-    return fetch(endpoint, { ...options, headers });
+    return fetch(endpoint + (options.path || ""), { ...options, path: undefined, headers });
   }, [endpoint]);
 
   const refresh = useCallback(async () => {
@@ -57,6 +58,20 @@ export default function ProjectAssetLibrary({ apiBase, projectId, projectTitle }
   }, [apiRequest, projectId]);
 
   useEffect(() => { refresh(); }, [refresh]);
+
+  async function removeAsset(asset) {
+    if (!asset?.asset_id || deletingId) return;
+    if (!window.confirm("Delete this project asset and its private stored file?")) return;
+    setDeletingId(asset.asset_id); setError(""); setNotice("");
+    try {
+      const response = await apiRequest({ method: "DELETE", path: "/" + encodeURIComponent(asset.asset_id) });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(explainUploadError(response.status, payload.detail));
+      setAssets(current => current.filter(item => item.asset_id !== asset.asset_id));
+      setNotice("Project asset and private file deleted.");
+    } catch (err) { setError(err.message || "Could not delete project asset."); }
+    finally { setDeletingId(""); }
+  }
 
   function chooseFile(file) {
     setError(""); setNotice("");
@@ -111,6 +126,6 @@ export default function ProjectAssetLibrary({ apiBase, projectId, projectTitle }
     {error && <div className="asset-message error"><AlertCircle size={16}/><span>{error}</span></div>}
     {notice && <div className="asset-message success"><ShieldCheck size={16}/><span>{notice}</span></div>}
     <div className="asset-list-heading"><div><h3>Project assets</h3><p>{assets.length} registered asset{assets.length === 1 ? "" : "s"}</p></div></div>
-    {loading ? <div className="asset-list-empty">Loading project assets…</div> : assets.length ? <div className="asset-list">{assets.map(asset => <article className="asset-list-item" key={asset.asset_id}><span className="asset-list-icon"><AssetIcon type={asset.asset_type}/></span><div className="asset-list-copy"><b>{asset.name || "Untitled asset"}</b><small>{asset.asset_type || "asset"} · {asset.metadata?.original_filename || "Private project media"}</small></div>{asset.signed_url ? <a className="text-button" href={asset.signed_url} target="_blank" rel="noreferrer">Open file</a> : <span className="asset-scan-state"><ShieldCheck size={13}/> Private</span>}</article>)}</div> : <div className="asset-list-empty"><FolderOpen size={24}/><b>No project assets yet</b><span>Uploaded project media will appear here and remain available after you sign in again.</span></div>}
+    {loading ? <div className="asset-list-empty">Loading project assets…</div> : assets.length ? <div className="asset-list">{assets.map(asset => <article className="asset-list-item" key={asset.asset_id}><span className="asset-list-icon"><AssetIcon type={asset.asset_type}/></span><div className="asset-list-copy"><b>{asset.name || "Untitled asset"}</b><small>{asset.asset_type || "asset"} · {asset.metadata?.original_filename || "Private project media"}</small></div>{asset.signed_url ? <a className="text-button" href={asset.signed_url} target="_blank" rel="noreferrer">Open file</a> : <span className="asset-scan-state"><ShieldCheck size={13}/> Private</span>}<button type="button" className="outline-button" onClick={() => removeAsset(asset)} disabled={!!deletingId}>{deletingId === asset.asset_id ? "Deleting…" : <><Trash2 size={13}/> Delete</>}</button></article>)}</div> : <div className="asset-list-empty"><FolderOpen size={24}/><b>No project assets yet</b><span>Uploaded project media will appear here and remain available after you sign in again.</span></div>}
   </section>;
 }
