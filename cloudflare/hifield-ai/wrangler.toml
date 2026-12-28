@@ -7,3 +7,16 @@ binding = "AI"
 
 [vars]
 HIFIELD_VIDEO_ENABLED = "false"
+
+[[queues.producers]]
+binding = "HIFIELD_JOBS"
+queue = "hifield-production-jobs"
+
+[[queues.consumers]]
+queue = "hifield-production-jobs"
+max_batch_size = 5
+max_batch_timeout = 5
+max_retries = 3
+retry_delay = 15
+dead_letter_queue = "hifield-production-jobs-dlq"
+max_concurrency = 1
