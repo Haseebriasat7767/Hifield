@@ -69,10 +69,14 @@ export default { async fetch(request,env) {
    const ratio=["16:9","9:16","1:1","4:3","3:4"].includes(body.aspect_ratio)?body.aspect_ratio:"16:9";
    if(!projectId) return json({error:"Select a saved project so the generated clip can be stored privately."},400,origin);
    if(prompt.length<8||prompt.length>2500) return json({error:"Video prompt must contain 8 to 2,500 characters."},400,origin);
+   const projectCheck=await fetch(SUPABASE_URL+"/rest/v1/projects?select=project_id&project_id=eq."+encodeURIComponent(projectId)+"&owner_id=eq."+encodeURIComponent(user.id),{headers:{apikey:SUPABASE_ANON_KEY,Authorization:request.headers.get("Authorization")}});
+   if(!projectCheck.ok) throw new Error("Could not validate project ownership before video generation.");
+   const ownedProjects=await projectCheck.json();
+   if(!Array.isArray(ownedProjects)||!ownedProjects.length) return json({error:"Project not found or not owned by this account."},404,origin);
    const imageUrl=typeof body.image_url==="string"&&body.image_url.startsWith("https://")?body.image_url:null;
    const model=imageUrl?VIDEO_IMAGE_MODEL:VIDEO_MODEL;
    const input=imageUrl?{image:imageUrl,prompt,resolution:"720P",duration}:{prompt,resolution:"720P",ratio,duration};
-   const generated=await env.AI.run(model,input);
+   const generated=await env.AI.run(model,input,{gateway:{id:"default"}});
    const videoUrl=generated?.result?.video||generated?.video||generated?.task?.content?.url;
    if(!videoUrl||typeof videoUrl!=="string") throw new Error("Video provider returned no completed video URL.");
    const videoResponse=await fetch(videoUrl);
