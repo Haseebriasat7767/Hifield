@@ -1,33 +1,21 @@
-# Hifield production baseline. Review the costed services before approving
-# the first Blueprint sync. Supabase remains the source of truth for durable data.
+# Hifield $0 preview deployment.
+# Free Render web services sleep when idle and have ephemeral local filesystems.
+# Supabase is the only durable database/media store; no paid workers or Redis.
 services:
-  - type: keyvalue
-    name: hifield-rate-limit
-    region: singapore
-    plan: free
-    ipAllowList: []
-    maxmemoryPolicy: allkeys-lru
-    persistenceMode: off
-
   - type: web
-    name: hifield-api
+    name: hifield-api-free
     runtime: docker
     rootDir: engine
     dockerfilePath: ./Dockerfile
     region: singapore
-    plan: 1c-2g
+    plan: free
     healthCheckPath: /health
     maxShutdownDelaySeconds: 120
     autoDeployTrigger: checksPass
     envVars:
-      - fromGroup: hifield-production
-      - key: HIFIELD_REDIS_URL
-        fromService:
-          type: keyvalue
-          name: hifield-rate-limit
-          property: connectionString
+      - fromGroup: hifield-free-preview
       - key: HIFIELD_RENDER_WORKER_MODE
-        value: external
+        value: embedded
       - key: HIFIELD_PUBLIC_BASE_URL
         sync: false
       - key: HIFIELD_CORS_ORIGINS
@@ -45,56 +33,8 @@ services:
       - key: HIFIELD_MESHY_API_KEY
         sync: false
 
-  - type: worker
-    name: hifield-orchestrator-worker
-    runtime: docker
-    rootDir: engine
-    dockerfilePath: ./Dockerfile
-    dockerCommand: python -m app.worker
-    region: singapore
-    plan: 0.5c-512mb
-    maxShutdownDelaySeconds: 300
-    autoDeployTrigger: checksPass
-    envVars:
-      - fromGroup: hifield-production
-      - key: HIFIELD_REDIS_URL
-        fromService:
-          type: keyvalue
-          name: hifield-rate-limit
-          property: connectionString
-      - key: HIFIELD_RENDER_WORKER_MODE
-        value: external
-      - key: SUPABASE_SERVICE_ROLE_KEY
-        sync: false
-      - key: HIFIELD_VIDEO_API_KEY
-        sync: false
-      - key: HIFIELD_VIDEO_MODEL
-        sync: false
-
-  - type: worker
-    name: hifield-render-worker
-    runtime: docker
-    rootDir: engine
-    dockerfilePath: ./Dockerfile
-    dockerCommand: python -m app.render_worker
-    region: singapore
-    plan: 1c-2g
-    maxShutdownDelaySeconds: 300
-    autoDeployTrigger: checksPass
-    envVars:
-      - fromGroup: hifield-production
-      - key: HIFIELD_REDIS_URL
-        fromService:
-          type: keyvalue
-          name: hifield-rate-limit
-          property: connectionString
-      - key: HIFIELD_RENDER_WORKER_MODE
-        value: external
-      - key: SUPABASE_SERVICE_ROLE_KEY
-        sync: false
-
 envVarGroups:
-  - name: hifield-production
+  - name: hifield-free-preview
     envVars:
       - key: HIFIELD_AUTH_BACKEND
         value: supabase
