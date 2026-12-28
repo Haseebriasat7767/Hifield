@@ -15,7 +15,8 @@ export default function AutonomousFilmCreator({request,studioRequest,projectId})
   const [stage,setStage]=useState("");
   const [completed,setCompleted]=useState([]);
   const [error,setError]=useState("");
-  const [result,setResult]=useState(null);\n  const [readiness,setReadiness]=useState(null);\n  const [refreshing,setRefreshing]=useState(false);
+  const [result,setResult]=useState(null);
+  const [readiness,setReadiness]=useState(null);\n  const [refreshing,setRefreshing]=useState(false);
 
   async function createFilm(){
     if(premise.trim().length<10){setError("Describe your film idea in at least 10 characters.");return;}
@@ -56,7 +57,9 @@ export default function AutonomousFilmCreator({request,studioRequest,projectId})
     finally{setBusy(false);}
   }
 
-  async function refreshReadiness(){if(!result?.production?.plan_id)return;setRefreshing(true);try{const report=await request("/pipeline/plans/"+encodeURIComponent(result.production.plan_id)+"/readiness");setReadiness(report);}catch(e){setError(e.message||"Could not refresh production status.");}finally{setRefreshing(false);}}\n\n  return <section className="panel pcc-panel" style={{marginBottom:18}}>
+  async function refreshReadiness(){if(!result?.production?.plan_id)return;setRefreshing(true);try{const report=await request("/pipeline/plans/"+encodeURIComponent(result.production.plan_id)+"/readiness");setReadiness(report);}catch(e){setError(e.message||"Could not refresh production status.");}finally{setRefreshing(false);}}
+
+  return <section className="panel pcc-panel" style={{marginBottom:18}}>
     <div className="eyebrow">HIFIELD AUTONOMOUS STUDIO · PHASE C</div>
     <h3>Create your film from one idea</h3>
     <p className="story-note">Give Hifield the idea. AI develops the story, cast, world and scenes, then builds the shot plan and queues available video-generation jobs automatically. {projectId?"The plan will be attached to the selected project.":"No project is selected; the plan will be saved to your account only."}</p>
