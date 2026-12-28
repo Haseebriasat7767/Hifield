@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, FileAudio, FileImage, FileText, FileVideo, FolderOpen, RefreshCw, ShieldCheck, UploadCloud } from "lucide-react";
 import "./ProjectAssetLibrary.css";
+import { supabase } from "./supabaseClient.js";
 
 const ACCEPTED = "video/mp4,video/webm,image/jpeg,image/png,image/webp,audio/mpeg,audio/wav,audio/x-wav,audio/mp4,audio/ogg,application/json";
 const MAX_BYTES = 50 * 1024 * 1024;
@@ -62,15 +63,21 @@ export default function ProjectAssetLibrary({ apiBase, projectId, projectTitle }
     event.preventDefault();
     if (!projectId || !selectedFile || uploading) return;
     setUploading(true); setError(""); setNotice("");
-    const body = new FormData();
-    body.append("file", selectedFile);
-    body.append("asset_type", assetType);
-    if (name.trim()) body.append("name", name.trim());
+    let storagePath = "";
     try {
-      const response = await fetch(endpoint + "/upload", { method: "POST", body });
+      const { data: { user }, error: userError } = await supabase.auth.getUser();
+      if (userError || !user) throw new Error("Sign in again before uploading project media.");
+      const assetId = crypto.randomUUID();
+      const safeName = selectedFile.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 160) || "asset";
+      storagePath = user.id + "/" + projectId + "/" + assetId + "/" + safeName;
+      const uploaded = await supabase.storage.from("hifield-assets").upload(storagePath, selectedFile, { contentType: selectedFile.type, upsert: false });
+      if (uploaded.error) throw new Error(uploaded.error.message || "Private storage upload failed.");
+      const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim() || selectedFile.name, asset_type: assetType, media_url: storagePath, metadata: { storage_bucket: "hifield-assets", storage_path: storagePath, original_filename: selectedFile.name, content_type: selectedFile.type, size_bytes: selectedFile.size, storage: "supabase-private" } }) });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(explainUploadError(response.status, payload.detail));
-      setAssets(current => [payload, ...current.filter(item => item.asset_id !== payload.asset_id)]);
+      if (!response.ok) { await supabase.storage.from("hifield-assets").remove([storagePath]); throw new Error(explainUploadError(response.status, payload.detail || payload.error)); }
+      const signed = await supabase.storage.from("hifield-assets").createSignedUrl(storagePath, 3600);
+      const asset = { ...payload, signed_url: signed.data?.signedUrl || null };
+      setAssets(current => [asset, ...current.filter(item => item.asset_id !== asset.asset_id)]);
       setSelectedFile(null); setName("");
       if (inputRef.current) inputRef.current.value = "";
       setNotice("Asset uploaded to permanent private storage and linked to this project.");
