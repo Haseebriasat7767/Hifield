@@ -263,7 +263,7 @@ function App() {
   const [speechLoading,setSpeechLoading]=useState(false);
   const [speechError,setSpeechError]=useState("");
   const [voiceAssets,setVoiceAssets]=useState(()=>{try{return JSON.parse(localStorage.getItem("hifield-voice-assets"))||[]}catch{return[]}});
-  useEffect(()=>{try{localStorage.setItem("hifield-voice-assets",JSON.stringify(voiceAssets))}catch{}},[voiceAssets]);
+  useEffect(()=>{try{localStorage.setItem("hifield-voice-assets",JSON.stringify(voiceAssets.filter(item=>!String(item.url||"").startsWith("blob:"))))}catch{}},[voiceAssets]);
   const [soundMood,setSoundMood]=useState("Cinematic, organic, emotionally restrained");
   const [soundFocus,setSoundFocus]=useState("Full film soundscape");
   const [soundResult,setSoundResult]=useState(()=>{try{return JSON.parse(localStorage.getItem("hifield-sound-plan"))||null}catch{return null}});
