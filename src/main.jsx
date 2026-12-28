@@ -20,6 +20,16 @@ const initialProjects = [
   { id: 3, title: "Blue Hour", genre: "DRAMA", updated: "Edited 3 days ago", progress: 100, status: "Ready to review", tone: "blue", initials: "BH" }
 ];
 
+const projectCacheKey = (projectId, key) => `hifield:${projectId || "unassigned"}:${key}`;
+const readProjectCache = (projectId, key, fallback) => {
+  try { const raw = localStorage.getItem(projectCacheKey(projectId, key)); return raw === null ? fallback : JSON.parse(raw); }
+  catch { return fallback; }
+};
+const writeProjectCache = (projectId, key, value) => {
+  if (!projectId) return;
+  try { localStorage.setItem(projectCacheKey(projectId, key), JSON.stringify(value)); } catch {}
+};
+
 const navGroups = [
   { label: "WORKSPACE", items: [
     { name: "Overview", icon: Gauge },
@@ -66,7 +76,7 @@ function App() {
   const [storyTone, setStoryTone] = useState("Atmospheric");
   const [storyFormat, setStoryFormat] = useState("Feature film");
   const [storyBrief, setStoryBrief] = useState(null);
-  const [engineResult, setEngineResult] = useState(() => { try { return JSON.parse(localStorage.getItem("hifield-engine-story")) || null; } catch { return null; } });
+  const [engineResult, setEngineResult] = useState(() => { try { return readProjectCache(localStorage.getItem("hifield-active-project"), "engine-story", null); } catch { return null; } });
   const [engineLoading, setEngineLoading] = useState(false);
   const [engineError, setEngineError] = useState("");
   const [engineHealth, setEngineHealth] = useState("unknown");
@@ -75,9 +85,9 @@ function App() {
   const [leadGoal, setLeadGoal] = useState("");
   const [mainObstacle, setMainObstacle] = useState("");
   const [stakes, setStakes] = useState("");
-  const [outline, setOutline] = useState(() => { try { return JSON.parse(localStorage.getItem("hifield-screenplay")) || null; } catch { return null; } });
-  useEffect(() => { try { if (outline) localStorage.setItem("hifield-screenplay", JSON.stringify(outline)); } catch {} }, [outline]);
-  const [characters, setCharacters] = useState(() => { try { return JSON.parse(localStorage.getItem("hifield-characters")) || []; } catch { return []; } });
+  const [outline, setOutline] = useState(() => { try { return readProjectCache(localStorage.getItem("hifield-active-project"), "screenplay", null); } catch { return null; } });
+  useEffect(() => { if (outline) writeProjectCache(activeProjectId, "screenplay", outline); }, [outline, activeProjectId]);
+  const [characters, setCharacters] = useState(() => { try { return readProjectCache(localStorage.getItem("hifield-active-project"), "characters", []); } catch { return []; } });
   const [characterName, setCharacterName] = useState("");
   const [characterRole, setCharacterRole] = useState("Protagonist");
   const [characterGoal, setCharacterGoal] = useState("");
@@ -87,8 +97,8 @@ function App() {
   const [characterResult, setCharacterResult] = useState(null);
   const [characterLoading, setCharacterLoading] = useState(false);
   const [characterError, setCharacterError] = useState("");
-  useEffect(() => { try { localStorage.setItem("hifield-characters", JSON.stringify(characters)); } catch {} }, [characters]);
-  const [worlds, setWorlds] = useState(() => { try { return JSON.parse(localStorage.getItem("hifield-worlds")) || []; } catch { return []; } });
+  useEffect(() => { writeProjectCache(activeProjectId, "characters", characters); }, [characters, activeProjectId]);
+  const [worlds, setWorlds] = useState(() => { try { return readProjectCache(localStorage.getItem("hifield-active-project"), "worlds", []); } catch { return []; } });
   const [worldName, setWorldName] = useState("");
   const [worldSetting, setWorldSetting] = useState("");
   const [worldEra, setWorldEra] = useState("Near future");
@@ -98,8 +108,8 @@ function App() {
   const [worldResult, setWorldResult] = useState(null);
   const [worldLoading, setWorldLoading] = useState(false);
   const [worldError, setWorldError] = useState("");
-  useEffect(() => { try { localStorage.setItem("hifield-worlds", JSON.stringify(worlds)); } catch {} }, [worlds]);
-  const [scenes, setScenes] = useState(() => { try { return JSON.parse(localStorage.getItem("hifield-scenes")) || []; } catch { return []; } });
+  useEffect(() => { writeProjectCache(activeProjectId, "worlds", worlds); }, [worlds, activeProjectId]);
+  const [scenes, setScenes] = useState(() => { try { return readProjectCache(localStorage.getItem("hifield-active-project"), "scenes", []); } catch { return []; } });
   const [continuityFacts, setContinuityFacts] = useState([]);
   const [continuityName, setContinuityName] = useState("");
   const [continuityType, setContinuityType] = useState("character");
@@ -227,14 +237,14 @@ function App() {
   const [sceneResult, setSceneResult] = useState(null);
   const [sceneLoading, setSceneLoading] = useState(false);
   const [sceneError, setSceneError] = useState("");
-  useEffect(() => { try { localStorage.setItem("hifield-scenes", JSON.stringify(scenes)); } catch {} }, [scenes]);
-  const [shotPlans,setShotPlans]=useState(()=>{try{return JSON.parse(localStorage.getItem("hifield-shot-plans"))||[]}catch{return[]}});
+  useEffect(() => { writeProjectCache(activeProjectId, "scenes", scenes); }, [scenes, activeProjectId]);
+  const [shotPlans,setShotPlans]=useState(()=>{try{return readProjectCache(localStorage.getItem("hifield-active-project"), "shot-plans", [])}catch{return[]}});
   const [shotResult,setShotResult]=useState(null),[shotLoading,setShotLoading]=useState(false),[shotError,setShotError]=useState("");
   const [shotStyle,setShotStyle]=useState("Cinematic naturalism"),[coverage,setCoverage]=useState("Balanced coverage");
   const [storyboardResult,setStoryboardResult]=useState(null),[storyboardLoading,setStoryboardLoading]=useState(false),[storyboardError,setStoryboardError]=useState("");
-  const [storyboardArchive,setStoryboardArchive]=useState(()=>{try{return JSON.parse(localStorage.getItem("hifield-storyboards"))||[]}catch{return[]}});
-  useEffect(()=>{try{localStorage.setItem("hifield-shot-plans",JSON.stringify(shotPlans))}catch{}},[shotPlans]);
-  useEffect(()=>{try{localStorage.setItem("hifield-storyboards",JSON.stringify(storyboardArchive))}catch{}},[storyboardArchive]);
+  const [storyboardArchive,setStoryboardArchive]=useState(()=>{try{return readProjectCache(localStorage.getItem("hifield-active-project"), "storyboards", [])}catch{return[]}});
+  useEffect(()=>{writeProjectCache(activeProjectId,"shot-plans",shotPlans)},[shotPlans,activeProjectId]);
+  useEffect(()=>{writeProjectCache(activeProjectId,"storyboards",storyboardArchive)},[storyboardArchive,activeProjectId]);
 
 
 
@@ -272,7 +282,7 @@ function App() {
   const [soundLoading,setSoundLoading]=useState(false);
   const [soundError,setSoundError]=useState("");
   const [soundCues,setSoundCues]=useState(()=>{try{return JSON.parse(localStorage.getItem("hifield-sound-cues"))||[]}catch{return[]}});
-  const [timeline,setTimeline]=useState(()=>{try{return JSON.parse(localStorage.getItem("hifield-timeline"))||[]}catch{return[]}});
+  const [timeline,setTimeline]=useState(()=>{try{return readProjectCache(localStorage.getItem("hifield-active-project"), "timeline", [])}catch{return[]}});
   const [subtitleDraft,setSubtitleDraft]=useState("");
   const [selectedTimelineId,setSelectedTimelineId]=useState("");
   const [renderJob,setRenderJob]=useState(null);
@@ -762,7 +772,7 @@ function App() {
     return ()=>window.clearInterval(timer);
   },[renderPoll,renderJob?.job_id,renderJob?.status,apiBase]);
 
-  useEffect(()=>{try{localStorage.setItem("hifield-timeline",JSON.stringify(timeline))}catch{}},[timeline]);
+  useEffect(()=>{writeProjectCache(activeProjectId,"timeline",timeline)},[timeline,activeProjectId]);
   const timelineAssets=[
     ...videoJobs.filter(j=>j.status==="succeeded"&&(j.video_url||j.url)).map(j=>({id:"video-"+j.job_id,label:j.prompt||"Generated video",kind:"video",url:j.video_url||j.url,duration:Number(j.duration)||5,meta:"VIDEO LAB"})),
     ...voiceAssets.filter(a=>a.url).map(a=>({id:"voice-"+(a.id||a.createdAt),label:(a.text||"Voice take").slice(0,72),kind:"voice",url:a.url,duration:Math.max(1,Math.ceil((a.character_count||a.text?.length||80)/14)),meta:"VOICE STUDIO"})),
@@ -794,7 +804,7 @@ function App() {
       const response = await fetch(`${base}/api/v1/story/package`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ premise: storyPremise.trim(), genre: storyGenre, format: storyFormat, tone: storyTone, target_audience: "General audience", language: "English", duration_minutes: storyFormat === "Short film" ? 15 : 100, creative_constraints: [], characters: [], include_screenplay_sample: true }) });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.detail || `Engine request failed (${response.status}).`);
-      setEngineResult(payload.content); localStorage.setItem("hifield-engine-story", JSON.stringify(payload.content));
+      setEngineResult(payload.content); writeProjectCache(activeProjectId, "engine-story", payload.content);
       setStoryBrief({ premise: storyPremise.trim(), genre: storyGenre, tone: storyTone, format: storyFormat });
       setToast("Hifield generated a story package.");
     } catch (error) { setEngineError(error.message || "Could not connect to Hifield Engine."); }
@@ -1302,7 +1312,7 @@ function App() {
                 <p className="story-note">This is a locally assembled, editable story-structure template, not AI-generated screenplay text. Connect a language model in the backend to enable full creative generation.</p>
               </form>
               <div className="outline-panel"><div className="story-preview-top"><div><div className="eyebrow">SCREENPLAY BLUEPRINT</div><h3>{outline ? outline.title : "Your act structure"}</h3></div><span className="preview-number">02</span></div>
-                {outline ? <><div className="brief-tags"><span>{outline.genre}</span><span>THREE ACTS</span><span>EDITABLE DRAFT</span></div><div className="outline-summary"><b>{outline.lead}</b><p>Wants to {outline.goal}. The central obstacle: {outline.obstacle}. Stakes: {outline.stakes}.</p></div>{outline.acts.map((act,i)=><div className="act-block" key={act.name}><div className="act-title"><span>{act.name}</span><small>{String(i+1).padStart(2,"0")}</small></div>{act.beats.map(([name,desc],j)=><div className="beat-row" key={name}><b>{name}</b><p>{desc}</p></div>)}</div>)}<button className="outline-button" onClick={()=>{setOutline(null);localStorage.removeItem("hifield-screenplay");}}>Clear structure</button></> : <div className="story-placeholder"><div className="placeholder-mark"><Film size={24}/></div><p>Complete the character and conflict fields to create a first-pass three-act structure.</p><span>SCREENPLAY ROOM / READY</span></div>}
+                {outline ? <><div className="brief-tags"><span>{outline.genre}</span><span>THREE ACTS</span><span>EDITABLE DRAFT</span></div><div className="outline-summary"><b>{outline.lead}</b><p>Wants to {outline.goal}. The central obstacle: {outline.obstacle}. Stakes: {outline.stakes}.</p></div>{outline.acts.map((act,i)=><div className="act-block" key={act.name}><div className="act-title"><span>{act.name}</span><small>{String(i+1).padStart(2,"0")}</small></div>{act.beats.map(([name,desc],j)=><div className="beat-row" key={name}><b>{name}</b><p>{desc}</p></div>)}</div>)}<button className="outline-button" onClick={()=>{setOutline(null);localStorage.removeItem(projectCacheKey(activeProjectId, "screenplay"));}}>Clear structure</button></> : <div className="story-placeholder"><div className="placeholder-mark"><Film size={24}/></div><p>Complete the character and conflict fields to create a first-pass three-act structure.</p><span>SCREENPLAY ROOM / READY</span></div>}
               </div>
             </div>
           </section>
