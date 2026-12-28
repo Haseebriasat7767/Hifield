@@ -522,11 +522,17 @@ def remove_project_record(project_id: str, request_context: Request):
 @app.post("/api/v1/projects/{project_id}/assets", status_code=201)
 def create_project_asset(project_id: str, request: ProjectAssetCreate, request_context: Request):
     user = request_context.state.hifield_user
-    if request.media_url.startswith("supabase-object://"):
-        key_parts = request.media_url[len("supabase-object://"):].split("/", 2)
-        if (len(key_parts) != 3 or key_parts[1] != project_id or
-                not account_media_url_owned(request.media_url, user["id"])):
+    if request.media_url:
+        media_key = request.media_url.removeprefix("supabase-object://")
+        key_parts = media_key.split("/", 2)
+        if (len(key_parts) != 3 or key_parts[0] != user["id"] or key_parts[1] != project_id):
             raise HTTPException(status_code=404, detail="Project asset not found.")
+        try:
+            from .supabase_storage import object_key
+            if object_key(key_parts[0], key_parts[1], key_parts[2]) != media_key:
+                raise ValueError("Invalid media key.")
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail="Project asset not found.") from exc
     try:
         if settings.project_backend == "supabase":
             return supabase_database.add_asset(project_id, request.model_dump(), user["id"])
@@ -672,10 +678,44 @@ def get_project_assets(project_id: str, request_context: Request):
     user = request_context.state.hifield_user
     try:
         if settings.project_backend == "supabase":
-            return supabase_database.list_assets(project_id, user["id"])
+            records = supabase_database.list_assets(project_id, user["id"])
+            from .supabase_storage import create_signed_download_url_for_key
+            for record in records:
+                key = (record.get("metadata") or {}).get("object_key") or record.get("media_url", "")
+                key = key.removeprefix("supabase-object://")
+                parts = str(key).split("/", 2)
+                if len(parts) == 3 and parts[0] == user["id"] and parts[1] == project_id:
+                    try:
+                        record["signed_url"] = create_signed_download_url_for_key(key, expires_in=300)
+                    except Exception:
+                        record["signed_url"] = None
+                else:
+                    record["signed_url"] = None
+            return records
         return list_assets(project_id)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Project not found.") from exc
+
+
+@app.delete("/api/v1/projects/{project_id}/assets/{asset_id}")
+def remove_project_asset(project_id: str, asset_id: str, request_context: Request):
+    user = request_context.state.hifield_user
+    try:
+        if settings.project_backend != "supabase":
+            raise HTTPException(status_code=503, detail="Private asset deletion requires the Supabase project backend.")
+        asset = supabase_database.get_asset(project_id, asset_id, user["id"])
+        metadata = asset.get("metadata") or {}
+        key = metadata.get("object_key") or asset.get("media_url", "")
+        key = str(key).removeprefix("supabase-object://")
+        parts = key.split("/", 2)
+        if len(parts) != 3 or parts[0] != user["id"] or parts[1] != project_id:
+            raise HTTPException(status_code=404, detail="Project asset not found.")
+        from .supabase_storage import delete_object
+        delete_object(user["id"], project_id, parts[2])
+        supabase_database.delete_asset(project_id, asset_id, user["id"])
+        return {"asset_id": asset_id, "deleted": True}
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Project asset not found.") from exc
 
 
 @app.get("/api/v1/projects/{project_id}/workspace")
