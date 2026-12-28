@@ -76,6 +76,19 @@ test("retries transient dispatch errors and acknowledges permanent client errors
   assert.equal(permanent.acked, true);
 });
 
+
+test("retries dispatch on authentication failures instead of dropping queued notifications", async () => {
+  for (const status of [401, 403]) {
+    const m = message(valid);
+    await consumeJobWakeups({ messages: [m] }, {
+      HIFIELD_JOB_DISPATCH_URL: "https://engine.example.com/api/v1/platform/workers/queue-dispatch",
+      HIFIELD_WORKER_SECRET: "test-secret",
+    }, async () => new Response("auth failure", { status }));
+    assert.equal(m.acked, false);
+    assert.deepEqual(m.retries, [{ delaySeconds: 15 }]);
+  }
+});
+
 test("acknowledges malformed messages without forwarding", async () => {
   const m = message({ ...valid, job_id: "../../other-tenant" });
   let called = false;
