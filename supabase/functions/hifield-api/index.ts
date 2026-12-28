@@ -20,7 +20,8 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return json({}, 204, origin);
   if (!url || !key) return json({error:"API configuration missing"},503,origin);
   const parts = new URL(req.url).pathname.split("/").filter(Boolean);
-  if (parts[0] === "hifield-api") parts.shift();
+  const functionIndex = parts.lastIndexOf("hifield-api");
+  if (functionIndex >= 0) parts.splice(0, functionIndex + 1);
   if (parts[0] === "api" && parts[1] === "v1") parts.splice(0, 2);
   if (parts.length === 1 && parts[0] === "health" && req.method === "GET") {
     return json({service:"hifield-api",status:"ok",mode:"free-edge-api",auth:"supabase"},200,origin);
