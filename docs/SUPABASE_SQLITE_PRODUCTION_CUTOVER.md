@@ -106,3 +106,45 @@ The script does not set `HIFIELD_SQLITE_MIGRATION_VERIFIED`. That attestation
 must remain unset until media transfer, per-object SHA-256/size verification,
 reference reconciliation, cross-account checks, and fresh-worker playback/render
 tests have all passed and the reconciliation report is recorded.
+
+
+## 9. Legacy media inventory and verified transfer
+
+The repository includes `engine/scripts/migrate_legacy_media.py`. Run from the
+`engine` directory against the same frozen database and backed-up media tree:
+
+```bash
+python scripts/migrate_legacy_media.py \
+  --sqlite generated/platform.sqlite3 \
+  --media-root generated \
+  --report generated/legacy-media-inventory.json
+```
+
+The default is a read-only inventory. It scans SQLite rows that carry a
+`user_id` or `owner_id`, extracts `/media/...` references from text and JSON
+columns, resolves paths under the media root, checks character-directory owner
+segments, and records file size, MIME type, SHA-256 and a deterministic
+owner-scoped object key. Missing files, traversal attempts and owner mismatches
+are reported instead of uploaded.
+
+After account IDs have been reconciled and the storage service credential is
+configured only in the backend environment, the same command with `--apply`
+uploads each eligible file to the private bucket and downloads it back through
+a short-lived signed URL to verify exact byte size and SHA-256:
+
+```bash
+python scripts/migrate_legacy_media.py \
+  --sqlite generated/platform.sqlite3 \
+  --media-root generated \
+  --report generated/legacy-media-transfer.json \
+  --apply
+```
+
+Object keys are content-addressed under `{owner}/{namespace}/legacy/sha256/`;
+reruns therefore target the same key. The tool does not rewrite any database
+reference, does not delete local media, and does not claim that a media cutover
+has occurred. Review every non-success status and separately verify all
+non-`/media/` references (including historical provider URLs and existing
+Storage keys) before planning an approved reference migration. The report may
+contain local paths and account identifiers; keep it private and do not commit
+it to the repository.
