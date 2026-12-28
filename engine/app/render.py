@@ -3,13 +3,14 @@
 Queue state can live in SQLite or Supabase/PostgreSQL. FFmpeg inputs and outputs
 remain on local disk, so this renderer is still a single-host execution design.
 """
+import logging
 import shutil
 import subprocess
 import threading
 import time
 import uuid
 from pathlib import Path
-from .render_queue import initialize_queue, create_job, get_job, get_worker_job, update_job, claim_next_job, retry_job
+from .render_queue import initialize_queue, create_job, get_job, get_worker_job, update_job, claim_next_job, retry_job, renew_job_lease
 from urllib.parse import urlsplit
 
 from .config import settings
@@ -248,6 +249,18 @@ def _run_render(job_id: str, edl: dict, title: str, width: int, height: int, fps
 
 
 _RENDER_STOP = threading.Event()
+_RENDER_LOG = logging.getLogger("hifield.render")
+
+
+def _renew_render_lease_until_stopped(job_id: str, lease_token: str, stop_event: threading.Event) -> None:
+    interval = max(5.0, min(60.0, settings.render_lease_seconds / 3))
+    while not stop_event.wait(interval):
+        try:
+            if not renew_job_lease(job_id, lease_token):
+                _RENDER_LOG.error("Render lease was lost for job %s; stale completion will be fenced.", job_id)
+                return
+        except Exception:
+            _RENDER_LOG.exception("Could not renew render lease for job %s.", job_id)
 
 
 def run_render_worker(stop_event=None) -> None:
@@ -260,11 +273,25 @@ def run_render_worker(stop_event=None) -> None:
             stop_event.wait(max(0.2, settings.render_poll_interval))
             continue
         payload = item["payload"]
+        lease_stop = threading.Event()
+        heartbeat = None
+        if item.get("lease_token"):
+            heartbeat = threading.Thread(
+                target=_renew_render_lease_until_stopped,
+                args=(item["job_id"], item["lease_token"], lease_stop),
+                name="hifield-render-lease-heartbeat",
+                daemon=True,
+            )
+            heartbeat.start()
         try:
             _run_render(item["job_id"], payload["edl"], payload["title"], payload["width"], payload["height"], payload["fps"])
         except Exception:
             # A stale cloud lease must not terminate the long-lived worker loop.
             stop_event.wait(1)
+        finally:
+            lease_stop.set()
+            if heartbeat and heartbeat.is_alive():
+                heartbeat.join(timeout=2)
 
 
 _WORKER_THREAD = None
