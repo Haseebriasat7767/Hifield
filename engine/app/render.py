@@ -247,19 +247,24 @@ def _run_render(job_id: str, edl: dict, title: str, width: int, height: int, fps
         _write_job(job)
 
 
-def _worker_loop() -> None:
+_RENDER_STOP = threading.Event()
+
+
+def run_render_worker(stop_event=None) -> None:
+    """Run the durable render queue in a dedicated process or managed thread."""
+    stop_event = stop_event or _RENDER_STOP
     initialize_queue()
-    while True:
+    while not stop_event.is_set():
         item = claim_next_job()
         if item is None:
-            time.sleep(max(0.2, settings.render_poll_interval))
+            stop_event.wait(max(0.2, settings.render_poll_interval))
             continue
         payload = item["payload"]
         try:
             _run_render(item["job_id"], payload["edl"], payload["title"], payload["width"], payload["height"], payload["fps"])
         except Exception:
             # A stale cloud lease must not terminate the long-lived worker loop.
-            time.sleep(1)
+            stop_event.wait(1)
 
 
 _WORKER_THREAD = None
@@ -271,9 +276,20 @@ def start_render_worker() -> None:
     with _WORKER_START_LOCK:
         if _WORKER_THREAD and _WORKER_THREAD.is_alive():
             return
+        _RENDER_STOP.clear()
         initialize_queue()
-        _WORKER_THREAD = threading.Thread(target=_worker_loop, name="hifield-render-worker", daemon=True)
+        _WORKER_THREAD = threading.Thread(target=run_render_worker, name="hifield-render-worker", daemon=True)
         _WORKER_THREAD.start()
+
+
+def stop_render_worker(timeout: float = 10.0) -> None:
+    global _WORKER_THREAD
+    _RENDER_STOP.set()
+    thread = _WORKER_THREAD
+    if thread and thread.is_alive() and thread is not threading.current_thread():
+        thread.join(timeout=max(0.1, timeout))
+    if thread and not thread.is_alive():
+        _WORKER_THREAD = None
 
 
 def retry_render(job_id: str, user_id: str | None = None) -> dict:
