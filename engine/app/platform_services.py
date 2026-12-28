@@ -1272,6 +1272,10 @@ def upload_signature_matches(content_type: str, prefix: bytes) -> bool:
 @router.post("/storage/upload-intent")
 def storage_upload_intent(data:dict,user=Depends(current_user)):
     """Issue a short-lived, account-scoped upload URL with a signed size/type contract."""
+    if os.getenv("HIFIELD_USER_UPLOADS_ENABLED", "false").strip().lower() != "true":
+        raise HTTPException(503, "User uploads are disabled until durable cloud metadata and scanning are configured.")
+    if _supabase_platform_data_enabled():
+        raise HTTPException(503, "Legacy S3 uploads use SQLite metadata and are disabled in Supabase cloud mode.")
     bucket=os.getenv("HIFIELD_S3_BUCKET","")
     if not bucket:raise HTTPException(503,"Cloud storage is not configured. Set HIFIELD_S3_BUCKET and AWS credentials.")
     name=str(data.get("filename","asset.bin"))
@@ -1311,8 +1315,10 @@ def storage_upload_intent(data:dict,user=Depends(current_user)):
     except ImportError:raise HTTPException(503,"Install boto3 to enable S3 storage.")
     except Exception:raise HTTPException(502,"Could not create a cloud storage upload URL.")
 
-@router.post("/storage/complete")
+@router.post("/storage/complete)
 def complete_storage_upload(data:StorageUploadComplete,user=Depends(current_user)):
+    if os.getenv("HIFIELD_USER_UPLOADS_ENABLED", "false").strip().lower() != "true" or _supabase_platform_data_enabled():
+        raise HTTPException(503, "Legacy S3 uploads are disabled until durable cloud metadata and scanning are configured.")
     with db() as c:
         row=c.execute(
             "SELECT object_key,content_type,size_bytes,status FROM storage_assets WHERE id=? AND user_id=?",
@@ -1356,8 +1362,10 @@ def complete_storage_upload(data:StorageUploadComplete,user=Depends(current_user
             "note":"The asset remains unavailable until malware scanning and file-signature validation approve it."}
 
 
-@router.get("/storage/assets")
+@router.get("/storage/assets)
 def list_storage_assets(user=Depends(current_user)):
+    if os.getenv("HIFIELD_USER_UPLOADS_ENABLED", "false").strip().lower() != "true" or _supabase_platform_data_enabled():
+        raise HTTPException(503, "Legacy S3 uploads are disabled until durable cloud metadata and scanning are configured.")
     with db() as c:
         rows=c.execute(
             "SELECT id,filename,content_type,size_bytes,status,created_at,uploaded_at "
