@@ -77,8 +77,20 @@ Deno.serve(async (req: Request) => {
     return q.error ? json({error:"Could not update project"},500,origin) : q.data ? json({project:q.data},200,origin) : json({error:"Project not found"},404,origin);
   }
   if (parts.length === 2 && req.method === "DELETE") {
+    // Remove private Storage objects before deleting the project row. Otherwise the
+    // database cascade can erase asset metadata while leaving inaccessible files behind.
+    const assetRows = await client.from("project_assets").select("media_url")
+      .eq("project_id",projectId).eq("owner_id",owner);
+    if (assetRows.error) return json({error:"Could not prepare project media cleanup; project was not deleted"},500,origin);
+    const ownedPaths = (assetRows.data ?? [])
+      .map(asset => typeof asset.media_url === "string" ? asset.media_url : "")
+      .filter(path => path.startsWith(owner+"/"+projectId+"/"));
+    if (ownedPaths.length) {
+      const removed = await client.storage.from("hifield-assets").remove(ownedPaths);
+      if (removed.error) return json({error:"Could not remove private project media; project was not deleted"},500,origin);
+    }
     const q = await client.from("projects").delete().eq("project_id",projectId).eq("owner_id",owner).select("project_id").maybeSingle();
-    return q.error ? json({error:"Could not delete project"},500,origin) : q.data ? json({deleted:true,project_id:q.data.project_id},200,origin) : json({error:"Project not found"},404,origin);
+    return q.error ? json({error:"Project media was cleaned but the project record could not be deleted"},500,origin) : q.data ? json({deleted:true,project_id:q.data.project_id,media_objects_removed:ownedPaths.length},200,origin) : json({error:"Project not found"},404,origin);
   }
 
   if (parts.length === 3 && parts[2] === "workspace" && req.method === "GET") {
