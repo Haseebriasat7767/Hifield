@@ -2,7 +2,7 @@ import React,{useState} from "react";
 
 const stages=["Screenplay package","Character bible","World bible","Scene breakdown","Shot planning and generation queue"];
 
-export default function AutonomousFilmCreator({request,studioRequest}){
+export default function AutonomousFilmCreator({request,studioRequest,projectId}){
   const [title,setTitle]=useState("Untitled Hifield Film");
   const [premise,setPremise]=useState("");
   const [genre,setGenre]=useState("Science fiction");
@@ -15,7 +15,7 @@ export default function AutonomousFilmCreator({request,studioRequest}){
   const [stage,setStage]=useState("");
   const [completed,setCompleted]=useState([]);
   const [error,setError]=useState("");
-  const [result,setResult]=useState(null);
+  const [result,setResult]=useState(null);\n  const [readiness,setReadiness]=useState(null);\n  const [refreshing,setRefreshing]=useState(false);
 
   async function createFilm(){
     if(premise.trim().length<10){setError("Describe your film idea in at least 10 characters.");return;}
@@ -50,16 +50,16 @@ export default function AutonomousFilmCreator({request,studioRequest}){
         character_bible:context.character_bible,world_bible:context.world_bible
       })});
       setCompleted(v=>[...v,stages[4]]);
-      setResult({story:context.story_package,characters:context.character_bible,world:context.world_bible,scenes:sceneData,production:queued});
+      setResult({story:context.story_package,characters:context.character_bible,world:context.world_bible,scenes:sceneData,production:queued});\n      try{const report=await request("/pipeline/plans/"+encodeURIComponent(queued.plan_id)+"/readiness");setReadiness(report);}catch{setReadiness(null);}
       setStage("Pre-production complete. Shot jobs queued.");
     }catch(e){setError(e.message||"Automatic film creation failed.");setStage("Paused — fix the reported issue and retry.");}
     finally{setBusy(false);}
   }
 
-  return <section className="panel pcc-panel" style={{marginBottom:18}}>
+  async function refreshReadiness(){if(!result?.production?.plan_id)return;setRefreshing(true);try{const report=await request("/pipeline/plans/"+encodeURIComponent(result.production.plan_id)+"/readiness");setReadiness(report);}catch(e){setError(e.message||"Could not refresh production status.");}finally{setRefreshing(false);}}\n\n  return <section className="panel pcc-panel" style={{marginBottom:18}}>
     <div className="eyebrow">HIFIELD AUTONOMOUS STUDIO · PHASE C</div>
     <h3>Create your film from one idea</h3>
-    <p className="story-note">Give Hifield the idea. AI develops the story, cast, world and scenes, then builds the shot plan and queues available video-generation jobs automatically.</p>
+    <p className="story-note">Give Hifield the idea. AI develops the story, cast, world and scenes, then builds the shot plan and queues available video-generation jobs automatically. {projectId?"The plan will be attached to the selected project.":"No project is selected; the plan will be saved to your account only."}</p>
     <label className="pcc-pipeline-label">FILM TITLE<input value={title} onChange={e=>setTitle(e.target.value)} disabled={busy}/></label>
     <label className="pcc-pipeline-label">YOUR FILM IDEA<textarea rows="4" value={premise} onChange={e=>setPremise(e.target.value)} disabled={busy} placeholder="Describe the story idea, main character, conflict or world. Hifield will develop the rest…"/></label>
     <div className="pcc-pipeline-grid">
@@ -74,6 +74,6 @@ export default function AutonomousFilmCreator({request,studioRequest}){
     {busy&&<div className="pcc-status"><b>{stage}</b><span>{completed.length} / {stages.length} stages completed</span>{stages.map((item,i)=><span key={item}>{completed.includes(item)?"✓":"○"} {item}</span>)}</div>}
     {error&&<p className="story-note" role="alert">{error}</p>}
     {stage&&!busy&&!error&&<p className="story-note">{stage}</p>}
-    {result&&<div className="pcc-status"><b>Production plan: {result.production.plan_id}</b><span>Scenes: {result.production.plan?.summary?.scene_count??result.scenes.scenes?.length??0}</span><span>Shot jobs queued: {result.production.queue?.length??0}</span><span>Execution: {result.production.execution_state}</span><span>Video provider configured: {result.production.video_route?.configured?"Yes":"No — footage generation remains blocked until a provider is configured."}</span><p className="story-note">Hifield has automated screenplay development, cast/world design, scene breakdown and shot queuing. This is not yet a finished movie: background worker execution, video-provider access, voice/audio generation and final rendering still need to be connected and verified.</p></div>}
+    {result&&<div className="pcc-status"><b>Production plan: {result.production.plan_id}</b><button type="button" className="secondary-button" onClick={refreshReadiness} disabled={refreshing}>{refreshing?"Checking…":"Refresh production status"}</button>{readiness&&<><span>Shots complete: {readiness.completed_shots??readiness.completed??0}</span><span>Shots queued/running: {readiness.pending_shots??readiness.pending??0}</span><span>Readiness: {readiness.ready?"Ready for review":"In progress / awaiting media"}</span></>}<span>Scenes: {result.production.plan?.summary?.scene_count??result.scenes.scenes?.length??0}</span><span>Shot jobs queued: {result.production.queue?.length??0}</span><span>Execution: {result.production.execution_state}</span><span>Video provider configured: {result.production.video_route?.configured?"Yes":"No — footage generation remains blocked until a provider is configured."}</span><p className="story-note">Hifield has automated screenplay development, cast/world design, scene breakdown and shot queuing. This is not yet a finished movie: background worker execution, video-provider access, voice/audio generation and final rendering still need to be connected and verified.</p></div>}
   </section>;
 }
