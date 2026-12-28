@@ -916,14 +916,18 @@ function App() {
 
   async function persistGeneratedMedia(blob, filename, assetType, displayName) {
     if (!activeProjectId) return null;
-    const form = new FormData();
-    form.append("file", blob, filename);
-    form.append("asset_type", assetType);
-    form.append("name", displayName || filename);
-    const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/assets/upload", { method: "POST", body: form });
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+    if (userError || !user) throw new Error("Sign in again before saving generated media.");
+    const assetId = crypto.randomUUID();
+    const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 160) || "generated-media";
+    const storagePath = user.id + "/" + activeProjectId + "/" + assetId + "/" + safeName;
+    const uploaded = await supabase.storage.from("hifield-assets").upload(storagePath, blob, { contentType: blob.type || "application/octet-stream", upsert: false });
+    if (uploaded.error) throw new Error(uploaded.error.message || "Could not save generated media to private storage.");
+    const response = await fetch(apiBase + "/api/v1/projects/" + encodeURIComponent(activeProjectId) + "/assets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: displayName || filename, asset_type: assetType, media_url: storagePath, metadata: { storage_bucket: "hifield-assets", storage_path: storagePath, original_filename: filename, content_type: blob.type, size_bytes: blob.size, storage: "supabase-private", generated: true } }) });
     const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(payload.detail || payload.error || "Could not save generated media to private storage.");
-    return payload;
+    if (!response.ok) { await supabase.storage.from("hifield-assets").remove([storagePath]); throw new Error(payload.detail || payload.error || "Could not register generated media."); }
+    const signed = await supabase.storage.from("hifield-assets").createSignedUrl(storagePath, 3600);
+    return { ...payload, signed_url: signed.data?.signedUrl || null };
   }
 
   async function generateMediaImage(e){
