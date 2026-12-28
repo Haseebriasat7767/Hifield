@@ -1,48 +1,58 @@
-# Phase 1 — Foundation
+# Phase A — Foundation completion
 
 ## Goal
 
-Deliver a coherent, responsive starting point for Hifield that communicates the complete film-production vision without pretending that generation services are already connected.
+Provide a dependable project workspace for the first creative-production stages: project creation, Story Architect, screenplay structure, scene planning, shot planning, storyboard archive and editing timeline. This phase establishes the project data boundary and reliable draft recovery; it does not claim that video generation or final rendering is production-ready.
 
-## UX principles
+## Implemented foundation
 
-1. A creator should always understand where they are in the production journey.
-2. The primary action — creating a movie project — should remain easy to find.
-3. Story, characters and production are separate workspaces but share one project context.
-4. Show generation capacity only when a real provider is connected; never invent credits or usage.
-5. Use progressive disclosure: keep the overview calm and move detailed controls into dedicated workspaces.
-6. Design for desktop production workflows and mobile review/management.
+- Studio navigation, project cards, project search and responsive layouts.
+- Project creation through the Hifield API, with a local fallback.
+- Story package generation through the Hifield API.
+- Three-act screenplay structure drafting.
+- Character and world bibles.
+- Scene breakdown, shot planning and storyboard archive workflows.
+- Timeline clip arrangement and edit-decision-list export.
+- Project workspace API synchronization for story, characters, worlds, scenes, shot plans, storyboard archive, media references, generated job references, audio cues and timeline state.
+- Project-scoped local draft cache for Story Architect, screenplay, characters, worlds, scenes, shot plans, storyboards and timeline.
+- Workspace restoration merges server state with that project's local draft cache, preserving local work when the API is temporarily unavailable.
+- Autosave is gated until the selected project's workspace has loaded, preventing a previous project's in-memory state from being written into the newly selected project.
+- The project cache is keyed by project ID, preventing the old single-browser global draft keys from mixing work across projects.
 
-## Implemented
+## Reliability and data boundaries
 
-- Studio sidebar and workspace switcher
-- Overview dashboard with project cards, progress and workflow overview
-- Create-project modal with title, genre and optional premise
-- Project list view and title search
-- Responsive layouts for desktop, tablet and mobile
-- Empty-state pages for planned modules
-- Accessible labels for key icon controls
-- No API keys, fake provider metrics or external generation claims
+- Never mark a project workspace as loaded before the selected project has resolved.
+- Keep local draft recovery available when the API cannot be reached.
+- Keep project-specific drafts separate.
+- Do not treat a local draft as proof that server persistence or cross-device synchronization succeeded.
+- Do not treat an edit-decision-list export as a rendered movie.
+- Do not report provider generation as available unless the provider is connected, enabled and verified.
 
 ## Acceptance criteria
 
-- `npm install` and `npm run build` complete successfully.
-- Dashboard adapts to mobile and desktop widths.
-- A user can create a project and see it in the project list during the current session.
-- Search filters visible project titles.
-- Navigation makes planned modules discoverable.
-- The UI clearly distinguishes implemented foundation features from future AI capabilities.
+- Frontend production build succeeds.
+- Engine and API unit tests pass.
+- Creating a project establishes a project ID and selects that project.
+- Switching projects loads that project's workspace without leaking the previous project's draft.
+- Refreshing or temporarily losing API connectivity restores the current project's local draft.
+- Story package and screenplay structure can be created and retained.
+- Scene breakdowns, shot plans and storyboard records remain associated with the active project.
+- Timeline edits survive refresh and can be exported as an EDL.
+- UI labels distinguish saved/synced state from local-only recovery.
+- Manual authenticated acceptance testing confirms server persistence and project isolation.
 
-## Not included yet
+## Known acceptance limitation
 
-- Authentication and multi-user permissions
-- Persistent database
-- Screenplay generation
-- Character image generation or identity embeddings
-- Voice/video model integrations
-- Billing, credit accounting and provider usage
-- Timeline editor or final movie rendering
+The repository CI can validate builds and automated engine tests, but it cannot prove authenticated browser storage, cross-account isolation or real provider inference without a test account and live acceptance session. Those checks remain separate release gates.
 
-## Next phase recommendation
+## Phase A exit gate
 
-Build the project data model and Story Architect workspace. Persist project metadata and screenplay versions before adding expensive media-generation workflows.
+Phase A is complete only after the CI run for the final commit succeeds and the project-switch, refresh/recovery and server-sync acceptance scenarios pass. Until then, mark Phase A as implementation-complete but acceptance-pending.
+
+## Explicitly outside Phase A
+
+- Production video inference and provider billing.
+- Semantic face/identity recognition.
+- Full automatic film assembly and final rendering.
+- Hosted persistent Python/FFmpeg worker.
+- Commercial billing and subscription management.
