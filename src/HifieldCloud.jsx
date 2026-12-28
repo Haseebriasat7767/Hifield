@@ -1,0 +1,83 @@
+import React, { useMemo, useState } from "react";
+import { Activity, ArrowUpRight, Boxes, CircleDot, Clock3, Cloud, Code2, GitBranch, Globe2, HardDrive, Plus, Rocket, Server, Settings2, Terminal, X } from "lucide-react";
+import "./HifieldCloud.css";
+
+const serviceKinds = [
+  { id: "web_service", label: "Web service", detail: "HTTP APIs and full-stack applications", icon: Globe2 },
+  { id: "static_site", label: "Static site", detail: "Frontend sites and documentation", icon: Code2 },
+  { id: "background_worker", label: "Background worker", detail: "Queue consumers and async processing", icon: Activity },
+  { id: "private_service", label: "Private service", detail: "Internal APIs without public ingress", icon: Server },
+  { id: "cron_job", label: "Cron job", detail: "Scheduled tasks", icon: Clock3 },
+];
+
+const starterServices = [
+  { id: "hifield-api", name: "Hifield API", type: "web_service", runtime: "Container", status: "planned", detail: "FastAPI · Python", branch: "main" },
+  { id: "hifield-render", name: "Film render worker", type: "background_worker", runtime: "Container", status: "planned", detail: "FFmpeg · Python", branch: "main" },
+  { id: "hifield-studio", name: "Studio dashboard", type: "static_site", runtime: "Cloudflare Static Assets", status: "live", detail: "React · Vite", branch: "main", url: "https://hifield.pages.dev" },
+];
+
+export default function HifieldCloud() {
+  const [services, setServices] = useState(starterServices);
+  const [filter, setFilter] = useState("all");
+  const [showCreate, setShowCreate] = useState(false);
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState("web_service");
+  const [repo, setRepo] = useState("https://github.com/Haseebriasat7767/Hifield");
+  const [branch, setBranch] = useState("main");
+  const [notice, setNotice] = useState("");
+  const visible = useMemo(() => filter === "all" ? services : services.filter(s => s.type === filter), [services, filter]);
+
+  function createDraft(event) {
+    event.preventDefault();
+    const clean = name.trim();
+    if (!clean) return;
+    setServices(current => [{ id: "draft-" + Date.now(), name: clean, type: kind, runtime: kind === "static_site" ? "Cloudflare Static Assets" : "Container", status: "draft", detail: "Deployment adapter not connected", branch, repo }, ...current]);
+    setName("");
+    setShowCreate(false);
+    setNotice("Service draft created in this browser. It has not been deployed.");
+  }
+
+  return <section className="cloud-page">
+    <div className="cloud-hero">
+      <div className="cloud-hero-copy">
+        <div className="cloud-kicker"><Cloud size={14}/> HIFIELD PLATFORM</div>
+        <h1>Hifield <span>Cloud</span></h1>
+        <p>Build, deploy and operate your applications from one control plane.</p>
+        <div className="cloud-hero-actions"><button className="cloud-primary" onClick={() => setShowCreate(true)}><Plus size={16}/> New service</button><span className="cloud-region"><CircleDot size={11}/> Free-first infrastructure</span></div>
+      </div>
+      <div className="cloud-hero-art"><div className="cloud-orbit orbit-one"/><div className="cloud-orbit orbit-two"/><div className="cloud-core"><Cloud size={34}/></div><span className="orbit-label label-a">BUILD</span><span className="orbit-label label-b">DEPLOY</span><span className="orbit-label label-c">OBSERVE</span></div>
+    </div>
+
+    <div className="cloud-stats">
+      <div><span>Services</span><b>{services.length}</b><small>Including local drafts</small></div>
+      <div><span>Live deployments</span><b>{services.filter(s => s.status === "live").length}</b><small>Verified current hosting</small></div>
+      <div><span>Build pipeline</span><b>Not connected</b><small>Build runner required</small></div>
+      <div><span>Runtime capacity</span><b>Limited</b><small>Free-tier adapters only</small></div>
+    </div>
+
+    <div className="cloud-section-head"><div><div className="cloud-kicker">YOUR INFRASTRUCTURE</div><h2>Services</h2><p>Manage apps, workers and scheduled workloads.</p></div><button className="cloud-secondary" onClick={() => setShowCreate(true)}><Plus size={15}/> Create service</button></div>
+    <div className="cloud-filters">{[["all","All services"],["web_service","Web services"],["static_site","Static sites"],["background_worker","Workers"],["private_service","Private"],["cron_job","Cron"]].map(([id,label])=><button key={id} className={filter===id?"selected":""} onClick={()=>setFilter(id)}>{label}</button>)}</div>
+    <div className="cloud-service-list">{visible.map(service => <article className="cloud-service" key={service.id}>
+      <div className="cloud-service-icon">{service.type==="static_site"?<Code2 size={19}/>:service.type==="background_worker"?<Activity size={19}/>:service.type==="cron_job"?<Clock3 size={19}/>:<Server size={19}/>}</div>
+      <div className="cloud-service-main"><div className="cloud-service-title"><b>{service.name}</b><span className={"cloud-status "+service.status}>{service.status==="live"?"Live":service.status==="planned"?"Planned":"Draft"}</span></div><p>{service.detail}</p><div className="cloud-service-meta"><span><GitBranch size={12}/>{service.branch}</span><span><Boxes size={12}/>{service.runtime}</span>{service.url&&<a href={service.url} target="_blank" rel="noreferrer">{service.url}<ArrowUpRight size={12}/></a>}</div></div>
+      <button className="cloud-icon-button" title="Service settings" onClick={()=>setNotice("Service settings become available when the deployment API is connected.")}><Settings2 size={17}/></button>
+    </article>)}</div>
+
+    <div className="cloud-lower-grid">
+      <article className="cloud-panel"><div className="cloud-panel-head"><div><div className="cloud-kicker">DEPLOYMENT PIPELINE</div><h3>From Git to production</h3></div><Rocket size={19}/></div><ol className="cloud-steps"><li className="done"><i/>Connect GitHub repository</li><li className="current"><i/>Create build and release jobs</li><li><i/>Provision isolated runtime</li><li><i/>Route traffic and issue TLS</li><li><i/>Stream logs and metrics</li></ol></article>
+      <article className="cloud-panel"><div className="cloud-panel-head"><div><div className="cloud-kicker">PLATFORM COMPONENTS</div><h3>Control plane status</h3></div><Terminal size={19}/></div><div className="cloud-component"><span><HardDrive size={14}/> Metadata & ownership</span><b className="ok">Schema committed</b></div><div className="cloud-component"><span><GitBranch size={14}/> Git integration</span><b>Pending</b></div><div className="cloud-component"><span><Boxes size={14}/> Build runners</span><b>Pending</b></div><div className="cloud-component"><span><Server size={14}/> Runtime adapters</span><b>Partial</b></div><div className="cloud-component"><span><Activity size={14}/> Logs & metrics</span><b>Pending</b></div></article>
+    </div>
+    <p className="cloud-disclaimer">This is the first control-plane interface. Only the existing Hifield Studio site is currently live. New service entries are browser-local drafts; Git builds, runtime provisioning, domains, logs and deployment execution are not yet connected.</p>
+
+    {notice&&<div className="cloud-notice" role="status">{notice}<button onClick={()=>setNotice("")} aria-label="Dismiss"><X size={14}/></button></div>}
+    {showCreate&&<div className="cloud-modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowCreate(false);}}><form className="cloud-modal" onSubmit={createDraft}>
+      <div className="cloud-modal-top"><div><div className="cloud-kicker">NEW SERVICE</div><h2>Create a service draft</h2></div><button type="button" className="cloud-icon-button" onClick={()=>setShowCreate(false)}><X size={18}/></button></div>
+      <label>Service name<input required value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. My API"/></label>
+      <label>Service type<select value={kind} onChange={e=>setKind(e.target.value)}>{serviceKinds.map(s=><option value={s.id} key={s.id}>{s.label}</option>)}</select></label>
+      <label>Git repository URL<input value={repo} onChange={e=>setRepo(e.target.value)} placeholder="https://github.com/owner/repository"/></label>
+      <label>Branch<input value={branch} onChange={e=>setBranch(e.target.value||"main")}/></label>
+      <div className="cloud-modal-warning">This saves a local draft only. It does not trigger a build, create a cloud resource or incur a charge.</div>
+      <div className="cloud-modal-actions"><button type="button" className="cloud-secondary" onClick={()=>setShowCreate(false)}>Cancel</button><button type="submit" className="cloud-primary"><Plus size={15}/> Save draft</button></div>
+    </form></div>}
+  </section>;
+}
