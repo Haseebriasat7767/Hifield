@@ -96,6 +96,18 @@ def update_job(job: dict, *, client=None):
     return True
 
 
+def renew_job_lease(job_id: str, lease_token: str, *, client=None) -> bool:
+    """Extend a render lease only while the caller still owns its fencing token."""
+    import time
+    if not lease_token:
+        return False
+    rows = _rows(_client(client).table("render_jobs").update({
+        "lease_until": time.time() + settings.render_lease_seconds,
+        "updated_at": time.time(),
+    }).eq("job_id", job_id).eq("lease_token", lease_token).select("job_id").execute())
+    return bool(rows)
+
+
 def claim_next_job(*, client=None):
     response = _client(client).rpc("claim_hifield_render_job", {
         "p_worker_id": "hifield-" + uuid.uuid4().hex,
