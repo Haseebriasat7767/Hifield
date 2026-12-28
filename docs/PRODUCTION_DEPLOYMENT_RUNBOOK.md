@@ -42,8 +42,9 @@ Dashboard/Blueprint approval flow; never send them in chat or commit them:
 
 - `SUPABASE_SERVICE_ROLE_KEY` — add to all three services (API, orchestrator,
   render worker) because each uses the backend Supabase client.
-- `HIFIELD_API_KEY` — API service only.
-- `HIFIELD_VIDEO_API_KEY` — API and orchestrator worker.
+- `HIFIELD_API_KEY` and `HIFIELD_MODEL` — API service only.
+- `HIFIELD_VIDEO_API_KEY` and `HIFIELD_VIDEO_MODEL` — API and orchestrator
+  worker. Choose a provider model slug accepted by the configured adapter.
 - `HIFIELD_MESHY_API_KEY` — API service only.
 - `HIFIELD_PUBLIC_BASE_URL` — API service, canonical HTTPS API origin.
 - `HIFIELD_CORS_ORIGINS` — API service, exact HTTPS Cloudflare Pages/custom
