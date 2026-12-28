@@ -3,7 +3,7 @@ const SUPABASE_ANON_KEY = "sb_publishable_8Ln4guJ2HPbezK2uT4bcpA_Fp4IehgI";
 const TEXT_MODEL = "@cf/zai-org/glm-4.7-flash";
 const IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
 const SPEECH_MODEL = "@cf/deepgram/aura-2-en";
-const VIDEO_MODEL = "alibaba/hh1-t2v";
+const VIDEO_MODEL = "alibaba/happywan";
 const VIDEO_IMAGE_MODEL = "alibaba/hh1.1-i2v";
 const ALLOWED_ORIGINS = new Set(["https://hifield.pages.dev", "http://localhost:5173"]);
 function cors(origin) { return {"Access-Control-Allow-Origin": ALLOWED_ORIGINS.has(origin) ? origin : "https://hifield.pages.dev","Access-Control-Allow-Methods":"GET,POST,OPTIONS","Access-Control-Allow-Headers":"Authorization,Content-Type","Access-Control-Max-Age":"86400","Vary":"Origin"}; }
