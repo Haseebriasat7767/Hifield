@@ -69,6 +69,11 @@ def evaluate_environment(env: Mapping[str, str]) -> dict:
             "The dedicated Supabase orchestrator worker deployment is attested."
             if worker_deployed
             else "Deploy and verify the dedicated orchestrator worker, then set HIFIELD_ORCHESTRATOR_WORKER_DEPLOYED=true.")
+        render_worker_deployed = env.get("HIFIELD_RENDER_WORKER_DEPLOYED", "").strip().lower() == "true"
+        add("render_worker_deployed", render_worker_deployed,
+            "The dedicated Supabase render worker deployment is attested."
+            if render_worker_deployed
+            else "Deploy and verify the independent FFmpeg render worker, then set HIFIELD_RENDER_WORKER_DEPLOYED=true.")
 
     projects_backend = env.get("HIFIELD_PROJECTS_BACKEND", "sqlite").strip().lower()
     render_backend = env.get("HIFIELD_RENDER_QUEUE_BACKEND", "sqlite").strip().lower()
@@ -105,6 +110,20 @@ def evaluate_environment(env: Mapping[str, str]) -> dict:
         "Provider task metadata and generated video objects use the shared Supabase registry and private bucket."
         if provider_task_store_ok
         else "Enable Supabase auth, platform data and private media storage before using cross-worker video recovery.")
+
+    api_key = env.get("HIFIELD_API_KEY", "").strip()
+    text_model = env.get("HIFIELD_MODEL", "").strip()
+    add("text_generation_provider", bool(api_key and text_model),
+        "Text-generation provider credentials and model are configured."
+        if api_key and text_model
+        else "Set HIFIELD_API_KEY and HIFIELD_MODEL for screenplay and creative generation.")
+
+    video_key = env.get("HIFIELD_VIDEO_API_KEY", "").strip()
+    video_model = env.get("HIFIELD_VIDEO_MODEL", "").strip()
+    add("video_generation_provider", bool(video_key and video_model),
+        "Video provider credentials and model are configured."
+        if video_key and video_model
+        else "Set HIFIELD_VIDEO_API_KEY and HIFIELD_VIDEO_MODEL for video generation.")
 
     scanner_url = env.get("HIFIELD_MALWARE_SCAN_URL", "").strip()
     scanner_token = env.get("HIFIELD_MALWARE_SCAN_TOKEN", "").strip()
