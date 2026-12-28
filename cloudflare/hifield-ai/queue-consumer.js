@@ -53,7 +53,7 @@ export async function consumeJobWakeups(batch, env, fetchImpl = fetch) {
       });
       if (response.ok) {
         message.ack();
-      } else if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
+      } else if (response.status >= 400 && response.status < 500 && ![401, 403, 408, 429].includes(response.status)) {
         console.error("Permanent queue dispatch rejection.", { status: response.status, messageId: message.id });
         message.ack();
       } else {
