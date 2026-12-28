@@ -41,10 +41,12 @@ They cannot host the current Python worker or provide a persistent Linux process
 ## Single-service free-first worker deployment
 
 The engine container now has an opt-in PID-1 supervisor at `engine/scripts/run_api_and_worker.py`.
-When `HIFIELD_ORCHESTRATOR_WORKER_MODE=embedded`, it starts `python -m app.worker` before the API,
-monitors both child processes, forwards termination, and exits non-zero if either child exits
-unexpectedly. The Docker image uses this supervisor as its entrypoint. The Render Blueprint
-sets embedded mode and keeps `HIFIELD_VIDEO_ENABLED=false`.
+It can start `python -m app.worker` (shot orchestration) and `python -m app.render_worker`
+(FFmpeg film assembly) independently before the API, monitors every child, forwards termination,
+and exits non-zero if a child exits unexpectedly. The Docker image uses this supervisor as its
+entrypoint. The Render Blueprint enables only the FFmpeg render worker; the shot orchestrator
+remains disabled while `HIFIELD_VIDEO_ENABLED=false`, so queued generation jobs are not consumed
+and failed merely because paid/provider inference is not configured.
 
 This is a single-instance, free-tier compromise rather than a durable always-on worker:
 - Render free web services can sleep when idle; a Cloudflare Queue consumer's authenticated
