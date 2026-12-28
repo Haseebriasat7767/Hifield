@@ -28,6 +28,8 @@ jobs:
         run: npm install
       - name: Build frontend
         run: npm run build
+      - name: Test Cloudflare queue consumer
+        run: npm run test:cloudflare-queue
       - name: Validate Render Blueprint YAML
         run: |
           ruby -e 'require "yaml"; YAML.load_file("render.yaml", aliases: true); puts "render.yaml syntax OK"'
