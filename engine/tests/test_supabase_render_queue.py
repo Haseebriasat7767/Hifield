@@ -76,3 +76,13 @@ def test_update_requires_current_lease_token():
     assert client.rows["render_jobs"][0]["lease_token"] is None
     with pytest.raises(queue.RenderQueueDatabaseError):
         queue.update_job({"job_id": "j1", "lease_token": "old", "status": "failed"})
+
+
+def test_render_lease_heartbeat_extends_only_current_fencing_token(monkeypatch):
+    client = FakeClient({"render_jobs": [{
+        "job_id": "j1", "lease_token": "lease-1", "lease_until": 10,
+    }]})
+    monkeypatch.setattr(queue.settings, "render_lease_seconds", 3900)
+    assert queue.renew_job_lease("j1", "lease-1", client=client) is True
+    assert client.rows["render_jobs"][0]["lease_until"] > 10
+    assert queue.renew_job_lease("j1", "stale-token", client=client) is False
