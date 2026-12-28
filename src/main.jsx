@@ -1201,30 +1201,39 @@ function App() {
     if (!projectTitle.trim()) return;
     const title = projectTitle.trim();
     const description = logline.trim();
-    let next = { id: Date.now(), title, genre: genre.toUpperCase(), updated: "Created just now", progress: 5, status: "development", logline: description, tone: "violet", initials: title.split(/\\s+/).map(w => w[0]).slice(0,2).join("").toUpperCase() };
+    const localId = "local-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now());
+    let next = { id: localId, title, genre: genre.toUpperCase(), updated: "Saved on this device", progress: 5, status: "development", logline: description, tone: "violet", initials: title.split(/\\s+/).map(w => w[0]).slice(0,2).join("").toUpperCase() };
+    let notice = "Project saved locally. Server sync is still pending.";
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 12000);
     try {
       const response = await apiFetch("/api/v1/projects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, description, genre, format: "Feature film", data: { origin: "Hifield Studio" } })
+        body: JSON.stringify({ title, description, genre, format: "Feature film", data: { origin: "Hifield Studio" } }),
+        signal: controller.signal
       });
       const payload = await response.json().catch(() => ({}));
-      if (response.ok) {
-        next = { ...next, id: payload.project_id || payload.project?.project_id, updated: "Saved to project database" };
-      } else {
-        throw new Error(payload.detail || "Project database unavailable");
-      }
+      if (!response.ok) throw new Error(payload.detail || "Project database unavailable");
+      const serverId = payload.project_id || payload.project?.project_id || payload.id;
+      if (!serverId) throw new Error("Server did not return a project ID");
+      next = { ...next, id: serverId, updated: "Saved to project database" };
+      notice = "Project created and saved to your account.";
     } catch (error) {
-      setToast("Project created locally. Connect the Hifield Engine to sync it.");
+      notice = error?.name === "AbortError"
+        ? "Server took too long. A local draft was saved; server sync is pending."
+        : "A local draft was saved. Server sync failed: " + (error?.message || "unknown error");
+    } finally {
+      window.clearTimeout(timeoutId);
     }
-    setProjects(prev => [next, ...prev.filter(project => project.id !== next.id)]);
-    if (typeof next.id === "string") setActiveProjectId(next.id);
+    setProjects(prev => [next, ...prev.filter(project => String(project.id) !== String(next.id))]);
+    setActiveProjectId(String(next.id));
     setShowCreate(false);
     setActive("My projects");
     setProjectTitle("");
     setLogline("");
-    if (!toast) setToast("Your project workspace is ready.");
-    window.setTimeout(() => setToast(""), 3200);
+    setToast(notice);
+    window.setTimeout(() => setToast(""), 5000);
   }
 
   const pageTitle = active === "Overview" ? "Good afternoon, Haseeb." : active;
