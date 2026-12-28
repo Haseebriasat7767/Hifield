@@ -9,9 +9,8 @@ Preserve the existing Cloudflare Pages site, `hifield-ai` Worker, Workers AI bin
 ## Repository and account audit (2026-12-29)
 
 - Existing Worker source: `cloudflare/hifield-ai/worker.js`.
-- Existing Worker config: `cloudflare/hifield-ai/wrangler.toml`; it declares only the AI binding and the video-off variable.
-- Deployed Worker diagram confirms the current Worker architecture; no Queue binding was discovered.
-- Cloudflare account queue listing returned zero queues.
+- Existing Worker config: `cloudflare/hifield-ai/wrangler.toml`; it preserves the AI binding and video-off variable and now declares the producer/consumer bindings for `hifield-production-jobs` and its DLQ. These are configuration declarations only; the Cloudflare Queue resources have not been created.
+- Cloudflare account queue listing returned zero queues at the initial audit.
 - Existing Python engine has a durable job lifecycle in `engine/app/platform_services.py` and worker implementation in `engine/app/worker.py`.
 - Worker API routes include authenticated claim/complete/fail operations protected by `HIFIELD_WORKER_SECRET`.
 - Existing render queue uses Supabase Postgres leases, but the FFmpeg worker still requires a Python/Linux runtime and local media paths. Existing documentation explicitly says shared media storage and a separate worker deployment are still required.
@@ -39,14 +38,21 @@ Cloudflare Worker consumers can:
 
 They cannot host the current Python worker or provide a persistent Linux process for FFmpeg/Blender. The existing Python worker must run somewhere that supports its runtime and dependencies. Do not mark final rendering or the persistent render worker complete merely because Queues are configured.
 
-## Required secure bridge before queue activation
+## Bridge implementation and activation gates
 
-1. Deploy the Python engine API and worker to a supported execution host, or implement a separately validated Cloudflare-compatible execution path for the specific job types.
-2. Configure `HIFIELD_ENGINE_URL` and `HIFIELD_WORKER_SECRET` as Cloudflare Worker secrets (never source code or frontend variables).
-3. Add a queue consumer that forwards only opaque job IDs to the engine's authenticated worker endpoints, with bounded timeouts, idempotency, exponential retry, and DLQ handling.
-4. Keep service-role keys out of the Worker unless there is a reviewed, narrowly scoped need; prefer the existing authenticated worker-secret boundary.
-5. Add unit tests for duplicate delivery, transient upstream failures, permanent failures, missing configuration, message validation, and retry/DLQ behavior.
-6. Verify queue metrics, worker logs, job lease fencing, tenant isolation, and a complete acceptance render before calling the system production-ready.
+Implemented in the repository:
+- `queue-producer.js` exposes an internal endpoint at `/internal/queue/wakeup`, authenticated by the Cloudflare secret `HIFIELD_QUEUE_PRODUCER_SECRET`. It validates the versioned message and sends only opaque IDs/metadata through the `HIFIELD_JOBS` binding.
+- `queue-consumer.js` validates wakeups, forwards them over HTTPS to the engine dispatch endpoint, and applies bounded timeouts, idempotency keys, and retry/ack rules.
+- `engine/app/platform_services.py` exposes `/api/v1/platform/workers/queue-dispatch`, authenticates the worker secret, and verifies the durable job's owner and project before accepting the notification.
+- Node tests cover producer authentication, schema validation, queue publish failure, consumer retries, and malformed messages. Python tests cover dispatch authentication and tenant/project scope.
+
+Still required before queue activation:
+1. Deploy the Python engine API and compatible Python worker to a supported execution host, or validate a Cloudflare-compatible execution path for specific job types. The existing Python/FFmpeg worker is not a Workers runtime workload.
+2. Extend the dispatch endpoint to deliver a real wake-up to that running worker. The current endpoint validates the persisted job and returns an idempotent acceptance; it does not execute or lease the job. Do not acknowledge live production jobs as though this were execution.
+3. Configure `HIFIELD_JOB_DISPATCH_URL`, `HIFIELD_WORKER_SECRET`, and `HIFIELD_QUEUE_PRODUCER_SECRET` as runtime secrets only; never put secrets in source or frontend variables.
+4. Connect job creation to the producer only after the dispatch target can process the wake-up. Preserve the existing Supabase job queue as source of truth and its polling fallback.
+5. Keep service-role keys out of the Worker; prefer the existing authenticated worker-secret boundary.
+6. Verify queue metrics, worker logs, job lease fencing, tenant isolation, retries/DLQ, and a complete non-paid acceptance workflow before production readiness.
 
 ## Rollout order
 
@@ -59,4 +65,4 @@ They cannot host the current Python worker or provide a persistent Linux process
 
 ## Current status
 
-The architecture has been audited and documented. No Cloudflare Queue has been created, no existing service has been changed, and no paid resource has been created. Queue provisioning is intentionally gated on the tested consumer and secure engine bridge so that Hifield does not accumulate unprocessed jobs.
+The repository now contains tested producer and consumer code, Wrangler binding declarations, and an authenticated owner/project-scoped dispatch validation endpoint. Queue resources have not been created, the Worker has not been redeployed with the new producer endpoint, runtime secrets are not configured, and job creation is not yet publishing wakeups. The dispatch endpoint is validation-only until a compatible execution worker is reachable. Existing Pages, Worker, Supabase services and private storage are preserved; no paid resource has been created. Queue provisioning and publishing remain gated to avoid accumulating messages that cannot trigger real work.
