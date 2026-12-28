@@ -25,7 +25,7 @@ services:
       - key: HIFIELD_RENDER_WORKER_MODE
         value: embedded
       - key: HIFIELD_ORCHESTRATOR_WORKER_MODE
-        value: embedded
+        value: disabled
       - key: HIFIELD_USER_UPLOADS_ENABLED
         value: "false"
       - key: HIFIELD_AUTH_SECRET
@@ -51,7 +51,7 @@ services:
       - key: HIFIELD_SQLITE_MIGRATION_VERIFIED
         value: "false"
       - key: HIFIELD_ORCHESTRATOR_WORKER_DEPLOYED
-        value: "true"
+        value: "false"
       - key: HIFIELD_RENDER_WORKER_DEPLOYED
         value: "true"
       - key: HIFIELD_VIDEO_ENABLED
