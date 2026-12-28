@@ -1272,12 +1272,6 @@ def upload_signature_matches(content_type: str, prefix: bytes) -> bool:
 @router.post("/storage/upload-intent")
 def storage_upload_intent(data:dict,user=Depends(current_user)):
     """Issue a short-lived, account-scoped upload URL with a signed size/type contract."""
-    if os.getenv("HIFIELD_USER_UPLOADS_ENABLED", "false").strip().lower() != "true":
-        raise HTTPException(503, "User uploads are disabled until durable cloud metadata and scanning are configured.")
-    if _supabase_platform_data_enabled():
-        raise HTTPException(503, "Legacy S3 uploads use SQLite metadata and are disabled in Supabase cloud mode.")
-    bucket=os.getenv("HIFIELD_S3_BUCKET","")
-    if not bucket:raise HTTPException(503,"Cloud storage is not configured. Set HIFIELD_S3_BUCKET and AWS credentials.")
     name=str(data.get("filename","asset.bin"))
     if (len(name)>128 or name in (".","..") or
         not __import__("re").fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}",name)):
@@ -1294,6 +1288,12 @@ def storage_upload_intent(data:dict,user=Depends(current_user)):
     size_bytes=data.get("size_bytes")
     if isinstance(size_bytes,bool) or not isinstance(size_bytes,int) or not 1<=size_bytes<=50*1024*1024:
         raise HTTPException(422,"size_bytes must be an integer between 1 and 52428800.")
+    if os.getenv("HIFIELD_USER_UPLOADS_ENABLED", "false").strip().lower() != "true":
+        raise HTTPException(503, "User uploads are disabled until durable cloud metadata and scanning are configured.")
+    if _supabase_platform_data_enabled():
+        raise HTTPException(503, "Legacy S3 uploads use SQLite metadata and are disabled in Supabase cloud mode.")
+    bucket=os.getenv("HIFIELD_S3_BUCKET","")
+    if not bucket:raise HTTPException(503,"Cloud storage is not configured. Set HIFIELD_S3_BUCKET and AWS credentials.")
     try:
         import boto3
         client=boto3.client("s3",region_name=os.getenv("AWS_REGION"))
