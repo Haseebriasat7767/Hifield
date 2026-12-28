@@ -96,15 +96,31 @@ class ProductionPreflightTests(unittest.TestCase):
             item["name"] for item in report["checks"] if item["status"] == "blocked"
         ])
 
-    def test_missing_scanner_blocks(self):
-        env = dict(self.env, HIFIELD_MALWARE_SCAN_URL="", HIFIELD_MALWARE_SCAN_TOKEN="")
-        report = evaluate_environment(env)
-        self.assertIn("malware_scanner", [x["name"] for x in report["checks"] if x["status"] == "blocked"])
+    def test_legacy_s3_uploads_are_disabled_by_default(self):
+        report = evaluate_environment(dict(self.env, HIFIELD_USER_UPLOADS_ENABLED="false"))
+        blocked = {item["name"] for item in report["checks"] if item["status"] == "blocked"}
+        self.assertNotIn("legacy_user_uploads", blocked)
+        self.assertNotIn("malware_scanner", blocked)
 
-    def test_http_scanner_endpoint_blocks(self):
-        env = dict(self.env, HIFIELD_MALWARE_SCAN_URL="http://scanner.example/scan")
+    def test_legacy_s3_uploads_cannot_be_enabled_with_supabase_metadata(self):
+        report = evaluate_environment(dict(self.env, HIFIELD_USER_UPLOADS_ENABLED="true"))
+        self.assertIn("legacy_user_uploads", [
+            item["name"] for item in report["checks"] if item["status"] == "blocked"
+        ])
+
+    def test_scanner_is_required_if_legacy_s3_uploads_are_enabled_outside_cloud_mode(self):
+        env = dict(self.env, HIFIELD_USER_UPLOADS_ENABLED="true",
+                   HIFIELD_PLATFORM_DATA_BACKEND="sqlite",
+                   HIFIELD_AUTH_BACKEND="sqlite",
+                   HIFIELD_PROJECTS_BACKEND="sqlite",
+                   HIFIELD_RENDER_QUEUE_BACKEND="sqlite",
+                   HIFIELD_MEDIA_STORAGE_BACKEND="local",
+                   HIFIELD_MALWARE_SCAN_URL="http://scanner.example/scan",
+                   HIFIELD_MALWARE_SCAN_TOKEN="")
         report = evaluate_environment(env)
-        self.assertIn("malware_scanner", [x["name"] for x in report["checks"] if x["status"] == "blocked"])
+        self.assertIn("malware_scanner", [
+            item["name"] for item in report["checks"] if item["status"] == "blocked"
+        ])
 
     def test_reused_auth_and_worker_secret_blocks(self):
         env = dict(self.env, HIFIELD_WORKER_SECRET=self.env["HIFIELD_AUTH_SECRET"])
