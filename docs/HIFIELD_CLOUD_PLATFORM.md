@@ -47,13 +47,17 @@ Hifield Cloud is a multi-tenant platform control plane for deploying and operati
 - [ ] Verify the dashboard build and Cloudflare Pages release, then perform an authenticated live API smoke test.
 
 ### Phase 2 — Git and build system
-- [ ] GitHub App/OAuth installation and webhook signature verification.
-- [ ] Build queue, idempotent build lifecycle and cancellation.
-- [ ] Isolated build runner with resource/time limits and artifact storage.
-- [ ] Build log streaming and immutable release artifacts.
+- [x] Connect static-site services to Cloudflare Pages Git integration through the authenticated control-plane API.
+- [x] Validate GitHub repository URLs and resolve public repository metadata before provisioning.
+- [x] Delegate checkout and build execution to Cloudflare Pages isolated build infrastructure; no customer source is executed in the Supabase API.
+- [x] Configure branch-based production deploys and preview-branch deployments.
+- [x] Persist Cloudflare Pages project identity, production URL, build state and deployment references.
+- [ ] Add a scoped Cloudflare API token as the Supabase secret `HIFIELD_CLOUD_CF_API_TOKEN` before enabling new project provisioning.
+- [ ] Expand repository access to private repositories through the Cloudflare GitHub App installation.
+- [ ] Add build-log ingestion, retry/cancel controls and immutable artifact retention.
 
 ### Phase 3 — Runtime adapters
-- [ ] Cloudflare static asset deployment adapter.
+- [x] Cloudflare Pages Git-connected static-site adapter (initial implementation; token configuration required).
 - [ ] Workers for Platforms script deployment adapter.
 - [ ] Container runtime adapter behind a strict capability/cost gate.
 - [ ] Health checks, routing, rollback and crash recovery.
@@ -72,4 +76,4 @@ Hifield Cloud is a multi-tenant platform control plane for deploying and operati
 
 ## Current release boundary
 
-The schema, dashboard and authenticated API are in the repository. The `hifield-cloud-api` Supabase Edge Function is deployed with JWT verification enabled. It validates the Supabase Auth identity, applies owner filters, creates and manages service metadata, records deployment requests, reads logs/deployment history and stores AES-256-GCM-encrypted environment values when the encryption key is configured. The dashboard now calls this API for service listing/creation and deployment requests. Environment-variable writes remain disabled until `HIFIELD_CLOUD_ENCRYPTION_KEY` is added to function secrets. Deployment requests remain queued because GitHub ingestion, an isolated build runner and runtime adapters are not connected; the frontend Pages release and authenticated live smoke test still need verification. The next implementation unit is dashboard/API integration, then signed Git source ingestion and an isolated build runner.
+The schema, dashboard and authenticated API are in the repository. The `hifield-cloud-api` Supabase Edge Function is deployed with JWT verification enabled. It validates the Supabase Auth identity, applies owner filters, creates and manages service metadata, records deployment requests, reads logs/deployment history and stores AES-256-GCM-encrypted environment values when the encryption key is configured. Static-site deployment now provisions a Cloudflare Pages project from a public GitHub repository and delegates checkout/build/deploy to Cloudflare's isolated Git build system; subsequent pushes to the configured production branch deploy automatically and preview branches can create preview deployments. The existing `hifield` Pages project is verified connected to `Haseebriasat7767/Hifield` and its latest build/deploy completed successfully. New Hifield Cloud static-site provisioning is guarded by the `HIFIELD_CLOUD_CF_API_TOKEN` Supabase Edge Function secret (Cloudflare account permission: Pages Write). Private repositories still require enabling the repository in the Cloudflare GitHub App installation. The first adapter is limited to static sites; other runtime types remain non-deployable drafts/queued work.
