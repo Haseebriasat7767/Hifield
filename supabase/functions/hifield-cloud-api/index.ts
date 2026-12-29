@@ -95,6 +95,69 @@ async function cloudflarePagesApi(method: string, path: string, body?: Record<st
   return payload.result;
 }
 
+
+async function cloudflareWorkerUpload(scriptName: string, source: string) {
+  const token = Deno.env.get("HIFIELD_CLOUD_CF_WORKERS_API_TOKEN") ?? "";
+  if (!token) throw new Error("Add HIFIELD_CLOUD_CF_WORKERS_API_TOKEN to Supabase Edge Function secrets. It needs Account Workers Scripts:Edit permission; the Pages token is not assumed to include it.");
+  const metadata = { main_module: "worker.mjs", compatibility_date: "2026-12-29", workers_dev: true, bindings: [] };
+  const form = new FormData();
+  form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
+  form.append("worker.mjs", new Blob([source], { type: "application/javascript+module" }), "worker.mjs");
+  const response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + cloudflareAccountId + "/workers/scripts/" + encodeURIComponent(scriptName), {
+    method: "PUT", headers: { Authorization: "Bearer " + token }, body: form,
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || payload.success !== true) {
+    const detail = Array.isArray(payload.errors) ? payload.errors.map((item: { message?: string }) => item.message).filter(Boolean).join("; ") : "";
+    throw new Error("Cloudflare Workers API request failed (" + response.status + ")" + (detail ? ": " + detail.slice(0, 400) : "."));
+  }
+  return payload.result;
+}
+
+async function deployCloudflareWorker(service: Record<string, any>, deploymentId: string, ownerId: string) {
+  if (!service.repository_url) throw new Error("Connect a public GitHub repository before deploying this Worker.");
+  const git = await githubRepositoryDetails(service.repository_url);
+  const branch = String(service.repository_branch || git.defaultBranch || "main");
+  const entrypoint = String(service.configuration?.worker_entrypoint || "worker.js");
+  if (!/^[A-Za-z0-9._/-]{1,180}$/.test(entrypoint) || entrypoint.split("/").some((part) => !part || part === "." || part === "..")) {
+    throw new Error("Worker entrypoint must be a safe repository-relative path, such as worker.js.");
+  }
+  const root = String(service.root_directory || ".").replace(/^\/+|\/+$/g, "");
+  const filePath = [root && root !== "." ? root : "", entrypoint].filter(Boolean).join("/");
+  const apiUrl = "https://api.github.com/repos/" + encodeURIComponent(git.owner) + "/" + encodeURIComponent(git.repoName) +
+    "/contents/" + filePath.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(branch);
+  const sourceResponse = await fetch(apiUrl, { headers: { Accept: "application/vnd.github+json", "User-Agent": "Hifield-Cloud" } });
+  if (!sourceResponse.ok) throw new Error(sourceResponse.status === 404 ? "Worker entrypoint not found in the selected public GitHub branch: " + filePath : "GitHub source retrieval failed (" + sourceResponse.status + ").");
+  const sourceFile = await sourceResponse.json();
+  if (sourceFile.type !== "file" || typeof sourceFile.content !== "string" || sourceFile.encoding !== "base64") throw new Error("Worker entrypoint must be a regular GitHub file.");
+  const source = atob(sourceFile.content.replace(/\s/g, ""));
+  if (!source || source.length > 1024 * 1024) throw new Error("Worker entrypoint must be between 1 byte and 1 MiB.");
+  if (!/\bexport\s+default\b/.test(source) || !/\bfetch\s*\(/.test(source)) {
+    throw new Error("This first adapter accepts a single-file ES module with a default fetch handler only; npm dependencies and bundling are not supported yet.");
+  }
+  const scriptName = "hf-" + String(service.service_id).replace(/[^a-z0-9]/gi, "").slice(0, 24).toLowerCase();
+  await cloudflareWorkerUpload(scriptName, source);
+  let productionUrl = null;
+  try {
+    const token = Deno.env.get("HIFIELD_CLOUD_CF_WORKERS_API_TOKEN") ?? "";
+    const subResponse = await fetch("https://api.cloudflare.com/client/v4/accounts/" + cloudflareAccountId + "/workers/subdomain", { headers: { Authorization: "Bearer " + token } });
+    const subPayload = await subResponse.json().catch(() => ({}));
+    const subdomain = subPayload?.result?.subdomain;
+    if (subResponse.ok && subPayload.success === true && typeof subdomain === "string" && subdomain) productionUrl = "https://" + scriptName + "." + subdomain + ".workers.dev";
+  } catch { /* Workers.dev may not be enabled for this account. */ }
+  const configuration = { ...(service.configuration || {}), cloudflare_provider: "workers", cloudflare_worker_script: scriptName, worker_entrypoint: entrypoint };
+  const { error: serviceError } = await supabase.from("hifield_cloud_services").update({ configuration, production_url: productionUrl, status: "live", updated_at: new Date().toISOString() }).eq("owner_id", ownerId).eq("service_id", service.service_id);
+  if (serviceError) throw new Error("Worker deployed, but Hifield could not update its service record.");
+  const { error: deploymentError } = await supabase.from("hifield_cloud_deployments").update({
+    status: "live", artifact_ref: scriptName, preview_url: productionUrl, commit_sha: typeof sourceFile.sha === "string" ? sourceFile.sha : null,
+    build_log: "Uploaded a single-file ES module from public GitHub branch " + branch + ". npm dependencies and build commands are not supported by this initial adapter.",
+    finished_at: new Date().toISOString(),
+  }).eq("owner_id", ownerId).eq("deployment_id", deploymentId);
+  if (deploymentError) throw new Error("Worker deployed, but Hifield could not update deployment history.");
+  await supabase.from("hifield_cloud_logs").insert({ service_id: service.service_id, deployment_id: deploymentId, owner_id: ownerId, level: "info", source: "deploy", message: "Cloudflare Worker " + scriptName + " uploaded from " + branch + ":" + filePath });
+  return { scriptName, productionUrl };
+}
+
 function safeRelativeDirectory(value: unknown, fallback: string): string {
   if (typeof value !== "string" || !value.trim()) return fallback;
   const normalized = value.trim().replace(/^\/+/, "").replace(/\/+$/, "");
@@ -306,7 +369,7 @@ Deno.serve(async (req: Request) => {
         start_command: typeof body.start_command === "string" ? body.start_command.slice(0, 500) : null,
         region: typeof body.region === "string" ? body.region.slice(0, 80) : "auto",
         plan: "free", status: "draft",
-        configuration: { output_directory: typeof body.output_directory === "string" && /^[A-Za-z0-9._/-]{1,120}$/.test(body.output_directory) ? body.output_directory : "dist" },
+        configuration: { output_directory: typeof body.output_directory === "string" && /^[A-Za-z0-9._/-]{1,120}$/.test(body.output_directory) ? body.output_directory : "dist", worker_entrypoint: typeof body.worker_entrypoint === "string" && /^[A-Za-z0-9._/-]{1,180}$/.test(body.worker_entrypoint) ? body.worker_entrypoint : "worker.js" },
       };
       // Make service creation idempotent: browser retries and local-draft migration
       // must return the existing owner-scoped service instead of failing on the unique name.
@@ -353,8 +416,8 @@ Deno.serve(async (req: Request) => {
 
       if (parts[2] === "deployments" && req.method === "POST" && parts.length === 3) {
         if (!service.repository_url) return fail(409, "Connect a GitHub repository before requesting a deployment.", origin);
-        if (service.service_type !== "static_site" || service.runtime !== "static_assets") {
-          return fail(422, "The first live deployment adapter supports static sites only. Other service types remain queued for a later runtime phase.", origin);
+        if (!((service.service_type === "static_site" && service.runtime === "static_assets") || (service.service_type === "worker" && service.runtime === "cloudflare_worker"))) {
+          return fail(422, "This runtime is not enabled yet. Static sites and single-file Cloudflare Workers are supported; container, private, background and cron runtimes remain queued.", origin);
         }
         const body = await req.json().catch(() => ({}));
         const deploymentId = crypto.randomUUID().replace(/-/g, "");
@@ -371,18 +434,20 @@ Deno.serve(async (req: Request) => {
         }).eq("owner_id", ownerId).eq("service_id", serviceId);
 
         try {
-          const connected = await connectStaticSiteToPages(service, deploymentId, ownerId);
-          const auditRecorded = await audit(ownerId, "deployment.connected_to_cloudflare_pages", "deployment", deploymentId, {
-            provider: "cloudflare_pages", project: connected.projectName, status: connected.status,
+          const isWorker = service.runtime === "cloudflare_worker";
+          const connected = isWorker
+            ? await deployCloudflareWorker(service, deploymentId, ownerId)
+            : await connectStaticSiteToPages(service, deploymentId, ownerId);
+          const status = isWorker ? "live" : connected.status;
+          const productionUrl = connected.productionUrl;
+          const auditRecorded = await audit(ownerId, isWorker ? "deployment.uploaded_to_cloudflare_workers" : "deployment.connected_to_cloudflare_pages", "deployment", deploymentId, {
+            provider: isWorker ? "cloudflare_workers" : "cloudflare_pages", status,
           });
           return reply({
-            deployment: { ...data, status: connected.status, artifact_ref: connected.latestDeployment?.id || null, preview_url: connected.latestDeployment?.url || connected.productionUrl },
-            service_status: connected.status,
-            production_url: connected.productionUrl,
-            provider: "cloudflare_pages",
-            audit_recorded: auditRecorded,
-            execution: "cloudflare_isolated_git_build",
-            message: "GitHub is connected to Cloudflare Pages. Cloudflare now builds the selected branch in its isolated build environment and automatically rebuilds on future pushes.",
+            deployment: { ...data, status, artifact_ref: isWorker ? connected.scriptName : connected.latestDeployment?.id || null, preview_url: isWorker ? productionUrl : connected.latestDeployment?.url || productionUrl },
+            service_status: status, production_url: productionUrl, provider: isWorker ? "cloudflare_workers" : "cloudflare_pages",
+            audit_recorded: auditRecorded, execution: isWorker ? "single_file_worker_upload" : "cloudflare_isolated_git_build",
+            message: isWorker ? "Single-file JavaScript Worker uploaded to Cloudflare. Future Git pushes require a manual redeploy in this initial adapter." : "GitHub is connected to Cloudflare Pages. Cloudflare builds the selected branch in its isolated build environment and automatically rebuilds on future pushes.",
           }, 202, origin);
         } catch (error) {
           const message = error instanceof Error ? error.message : "Static site connection failed.";
