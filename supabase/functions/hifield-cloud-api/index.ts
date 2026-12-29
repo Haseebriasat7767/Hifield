@@ -77,6 +77,130 @@ async function ownedService(ownerId: string, serviceId: string) {
   return data;
 }
 
+const cloudflareAccountId = "bd916f15dde6dff458279940aff53738";
+
+async function cloudflarePagesApi(method: string, path: string, body?: Record<string, unknown>) {
+  const token = Deno.env.get("HIFIELD_CLOUD_CF_API_TOKEN") ?? "";
+  if (!token) throw new Error("HIFIELD_CLOUD_CF_API_TOKEN is not configured in Supabase Edge Function secrets.");
+  const response = await fetch("https://api.cloudflare.com/client/v4" + path, {
+    method,
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || payload.success !== true) {
+    const detail = Array.isArray(payload.errors) ? payload.errors.map((item: { message?: string }) => item.message).filter(Boolean).join("; ") : "";
+    throw new Error("Cloudflare Pages API request failed (" + response.status + ")" + (detail ? ": " + detail.slice(0, 500) : "."));
+  }
+  return payload.result;
+}
+
+async function githubRepositoryDetails(repositoryUrl: string) {
+  const parsed = new URL(repositoryUrl);
+  const parts = parsed.pathname.split("/").filter(Boolean);
+  if (parts.length !== 2) throw new Error("Use a repository URL in the form https://github.com/owner/repository.");
+  const owner = parts[0];
+  const repoName = parts[1].replace(/\.git$/i, "");
+  const response = await fetch("https://api.github.com/repos/" + encodeURIComponent(owner) + "/" + encodeURIComponent(repoName), {
+    headers: { Accept: "application/vnd.github+json", "User-Agent": "Hifield-Cloud" },
+  });
+  if (!response.ok) {
+    if (response.status === 404) throw new Error("GitHub repository metadata is not publicly readable. Private repositories need to be enabled in the Cloudflare GitHub App installation first.");
+    throw new Error("GitHub repository lookup failed (" + response.status + ").");
+  }
+  const data = await response.json();
+  if (data.private) throw new Error("Private repository deployment requires Cloudflare GitHub App repository access.");
+  return {
+    owner: String(data.owner.login),
+    ownerId: String(data.owner.id),
+    repoName: String(data.name),
+    repoId: String(data.id),
+    defaultBranch: String(data.default_branch || "main"),
+  };
+}
+
+async function connectStaticSiteToPages(service: Record<string, any>, deploymentId: string, ownerId: string) {
+  const token = Deno.env.get("HIFIELD_CLOUD_CF_API_TOKEN") ?? "";
+  if (!token) throw new Error("Add HIFIELD_CLOUD_CF_API_TOKEN to Supabase Edge Function secrets before connecting a repository.");
+  if (!service.repository_url) throw new Error("Connect a GitHub repository before deploying.");
+  const git = await githubRepositoryDetails(service.repository_url);
+  const projectName = "hf-" + String(service.service_id).slice(0, 16).toLowerCase();
+  const branch = String(service.repository_branch || git.defaultBranch || "main");
+  const outputDirectory = String(service.configuration?.output_directory || "dist").replace(/^\/+/, "").replace(/\/+$/, "") || "dist";
+  const existing = await supabase.from("hifield_cloud_services").select("configuration")
+    .eq("owner_id", ownerId).eq("service_id", service.service_id).maybeSingle();
+  const priorProject = existing.data?.configuration?.cloudflare_pages_project;
+  if (priorProject) throw new Error("This site is already connected to Cloudflare Pages. Push a commit to its GitHub branch to trigger the next build.");
+
+  const project = await cloudflarePagesApi("POST", "/accounts/" + cloudflareAccountId + "/pages/projects", {
+    name: projectName,
+    production_branch: branch,
+    build_config: {
+      build_command: String(service.build_command || "npm run build"),
+      destination_dir: outputDirectory,
+      root_dir: String(service.root_directory || "/"),
+      build_caching: true,
+    },
+    source: {
+      type: "github",
+      config: {
+        deployments_enabled: true,
+        owner: git.owner,
+        owner_id: git.ownerId,
+        repo_name: git.repoName,
+        repo_id: git.repoId,
+        production_branch: branch,
+        pr_comments_enabled: false,
+        production_deployments_enabled: true,
+        preview_deployment_setting: "all",
+        preview_branch_includes: ["*"],
+        preview_branch_excludes: [],
+        path_includes: ["*"],
+        path_excludes: [],
+      },
+    },
+  });
+
+  const latest = project.latest_deployment || null;
+  const stage = latest?.latest_stage || null;
+  const status = stage?.status === "success" && stage?.name === "deploy" ? "live"
+    : stage?.status === "failure" || stage?.status === "failed" ? "failed" : "building";
+  const productionUrl = project.subdomain ? "https://" + project.subdomain : "https://" + projectName + ".pages.dev";
+  const configuration = {
+    ...(service.configuration || {}),
+    cloudflare_provider: "pages",
+    cloudflare_pages_project: projectName,
+    cloudflare_pages_project_id: project.id || null,
+    github_owner: git.owner,
+    github_repo: git.repoName,
+    output_directory: outputDirectory,
+  };
+  const { error: serviceError } = await supabase.from("hifield_cloud_services").update({
+    configuration,
+    production_url: productionUrl,
+    status,
+    updated_at: new Date().toISOString(),
+  }).eq("owner_id", ownerId).eq("service_id", service.service_id);
+  if (serviceError) throw new Error("Cloudflare Pages was connected, but Hifield could not update the service record.");
+
+  const { error: deploymentError } = await supabase.from("hifield_cloud_deployments").update({
+    status,
+    artifact_ref: latest?.id || null,
+    preview_url: latest?.url || productionUrl,
+    commit_sha: latest?.deployment_trigger?.metadata?.commit_hash || null,
+    commit_message: latest?.deployment_trigger?.metadata?.commit_message || null,
+    build_log: "GitHub repository connected to Cloudflare Pages. Builds run in Cloudflare's isolated build environment on pushes to " + branch + ".",
+    finished_at: status === "live" || status === "failed" ? new Date().toISOString() : null,
+  }).eq("owner_id", ownerId).eq("deployment_id", deploymentId);
+  if (deploymentError) throw new Error("Cloudflare Pages was connected, but Hifield could not update deployment history.");
+
+  await supabase.from("hifield_cloud_logs").insert({
+    service_id: service.service_id, deployment_id: deploymentId, owner_id: ownerId,
+    level: "info", source: "build", message: "GitHub connected to Cloudflare Pages project " + projectName + ".",
+  });
+  return { project, status, productionUrl, projectName, latestDeployment: latest };
+}
+
 Deno.serve(async (req: Request) => {
   const origin = req.headers.get("origin");
   if (req.method === "OPTIONS") {
@@ -126,11 +250,12 @@ Deno.serve(async (req: Request) => {
         service_type: body.service_type, runtime: body.runtime,
         repository_url: validRepo(body.repository_url),
         repository_branch: typeof body.repository_branch === "string" && body.repository_branch.length <= 120 ? body.repository_branch : "main",
-        root_directory: typeof body.root_directory === "string" && body.root_directory.length <= 240 ? body.root_directory : ".",
-        build_command: typeof body.build_command === "string" ? body.build_command.slice(0, 500) : null,
+        root_directory: typeof body.root_directory === "string" && body.root_directory.length <= 240 ? body.root_directory : (body.service_type === "static_site" ? "/" : "."),
+        build_command: typeof body.build_command === "string" ? body.build_command.slice(0, 500) : (body.service_type === "static_site" ? "npm run build" : null),
         start_command: typeof body.start_command === "string" ? body.start_command.slice(0, 500) : null,
         region: typeof body.region === "string" ? body.region.slice(0, 80) : "auto",
-        plan: "free", status: "draft", configuration: {},
+        plan: "free", status: "draft",
+        configuration: { output_directory: typeof body.output_directory === "string" && /^[A-Za-z0-9._/-]{1,120}$/.test(body.output_directory) ? body.output_directory : "dist" },
       };
       const { data, error } = await supabase.from("hifield_cloud_services").insert(payload).select("*").single();
       if (error) throw error;
@@ -162,6 +287,9 @@ Deno.serve(async (req: Request) => {
 
       if (parts[2] === "deployments" && req.method === "POST" && parts.length === 3) {
         if (!service.repository_url) return fail(409, "Connect a GitHub repository before requesting a deployment.", origin);
+        if (service.service_type !== "static_site" || service.runtime !== "static_assets") {
+          return fail(422, "The first live deployment adapter supports static sites only. Other service types remain queued for a later runtime phase.", origin);
+        }
         const body = await req.json().catch(() => ({}));
         const deploymentId = crypto.randomUUID().replace(/-/g, "");
         const payload = {
@@ -172,18 +300,64 @@ Deno.serve(async (req: Request) => {
         };
         const { data, error } = await supabase.from("hifield_cloud_deployments").insert(payload).select("*").single();
         if (error) throw error;
-        const { error: updateError } = await supabase.from("hifield_cloud_services").update({
-          latest_deployment_id: deploymentId, updated_at: new Date().toISOString(),
+        await supabase.from("hifield_cloud_services").update({
+          latest_deployment_id: deploymentId, status: "queued", updated_at: new Date().toISOString(),
         }).eq("owner_id", ownerId).eq("service_id", serviceId);
-        if (updateError) throw updateError;
-        const auditRecorded = await audit(ownerId, "deployment.requested", "deployment", deploymentId, { status: "queued" });
-        return reply({
-          deployment: data, audit_recorded: auditRecorded, execution: "queued_only",
-          message: "Request recorded. Build runner and runtime adapter are not connected; no customer code has been executed.",
-        }, 202, origin);
+
+        try {
+          const connected = await connectStaticSiteToPages(service, deploymentId, ownerId);
+          const auditRecorded = await audit(ownerId, "deployment.connected_to_cloudflare_pages", "deployment", deploymentId, {
+            provider: "cloudflare_pages", project: connected.projectName, status: connected.status,
+          });
+          return reply({
+            deployment: { ...data, status: connected.status, artifact_ref: connected.latestDeployment?.id || null, preview_url: connected.latestDeployment?.url || connected.productionUrl },
+            service_status: connected.status,
+            production_url: connected.productionUrl,
+            provider: "cloudflare_pages",
+            audit_recorded: auditRecorded,
+            execution: "cloudflare_isolated_git_build",
+            message: "GitHub is connected to Cloudflare Pages. Cloudflare now builds the selected branch in its isolated build environment and automatically rebuilds on future pushes.",
+          }, 202, origin);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Static site connection failed.";
+          await supabase.from("hifield_cloud_deployments").update({
+            status: "failed", error_summary: message.slice(0, 500), build_log: message.slice(0, 2000), finished_at: new Date().toISOString(),
+          }).eq("owner_id", ownerId).eq("deployment_id", deploymentId);
+          await supabase.from("hifield_cloud_services").update({ status: "failed", updated_at: new Date().toISOString() })
+            .eq("owner_id", ownerId).eq("service_id", serviceId);
+          await audit(ownerId, "deployment.failed", "deployment", deploymentId, { reason: message.slice(0, 240) });
+          return fail(502, message, origin);
+        }
       }
 
       if (parts[2] === "deployments" && req.method === "GET" && parts.length === 3) {
+        const projectName = service.configuration?.cloudflare_pages_project;
+        if (projectName) {
+          try {
+            const remote = await cloudflarePagesApi("GET", "/accounts/" + cloudflareAccountId + "/pages/projects/" + projectName + "/deployments?per_page=10");
+            const latest = Array.isArray(remote) ? remote[0] : null;
+            if (latest) {
+              const stage = latest.latest_stage || {};
+              const remoteStatus = stage.status === "success" && stage.name === "deploy" ? "live"
+                : stage.status === "failure" || stage.status === "failed" ? "failed" : "building";
+              const { data: recent } = await supabase.from("hifield_cloud_deployments").select("deployment_id")
+                .eq("owner_id", ownerId).eq("service_id", serviceId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+              if (recent?.deployment_id) {
+                await supabase.from("hifield_cloud_deployments").update({
+                  status: remoteStatus, artifact_ref: latest.id || null, preview_url: latest.url || null,
+                  commit_sha: latest.deployment_trigger?.metadata?.commit_hash || null,
+                  commit_message: latest.deployment_trigger?.metadata?.commit_message || null,
+                  finished_at: remoteStatus === "live" || remoteStatus === "failed" ? (latest.modified_on || new Date().toISOString()) : null,
+                }).eq("owner_id", ownerId).eq("deployment_id", recent.deployment_id);
+              }
+              await supabase.from("hifield_cloud_services").update({
+                status: remoteStatus, production_url: "https://" + projectName + ".pages.dev", updated_at: new Date().toISOString(),
+              }).eq("owner_id", ownerId).eq("service_id", serviceId);
+            }
+          } catch (syncError) {
+            console.warn("Cloudflare Pages deployment status refresh failed:", syncError);
+          }
+        }
         const { data, error } = await supabase.from("hifield_cloud_deployments").select("*")
           .eq("owner_id", ownerId).eq("service_id", serviceId)
           .order("created_at", { ascending: false }).limit(100);
