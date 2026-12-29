@@ -46,6 +46,28 @@ class HifieldCloudApiTests(unittest.TestCase):
         plaintext = AESGCM(b"x" * 32).decrypt(raw[:12], raw[12:], b"owner:service:TOKEN")
         self.assertEqual(plaintext, b"do-not-store-plaintext")
 
+    def test_supabase_jwt_is_resolved_to_user_identity(self):
+        class User:
+            id = "supabase-user-1"
+            email = "user@example.com"
+        class Auth:
+            def get_user(self, token):
+                self.token = token
+                return type("Response", (), {"user": User()})()
+        class Client:
+            auth = Auth()
+        client = Client()
+        with patch.object(cloud, "_client", return_value=client):
+            user = cloud.cloud_current_user("Bearer signed-supabase-token")
+        self.assertEqual(user["id"], "supabase-user-1")
+        self.assertEqual(user["email"], "user@example.com")
+        self.assertEqual(client.auth.token, "signed-supabase-token")
+
+    def test_supabase_jwt_rejects_missing_authorization(self):
+        with self.assertRaises(HTTPException) as error:
+            cloud.cloud_current_user(None)
+        self.assertEqual(error.exception.status_code, 401)
+
 
 if __name__ == "__main__":
     unittest.main()
