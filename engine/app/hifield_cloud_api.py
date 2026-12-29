@@ -9,6 +9,7 @@ import base64
 import os
 import re
 import uuid
+from datetime import datetime, timezone
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -198,7 +199,7 @@ def update_service(service_id: str, body: ServiceUpdate, user=Depends(current_us
         raise HTTPException(422, "No service settings were supplied.")
     if "name" in changes and changes["name"] is not None:
         changes["name"] = changes["name"].strip()
-    changes["updated_at"] = "now()"
+    changes["updated_at"] = datetime.now(timezone.utc).isoformat()
     try:
         result = (client.table("hifield_cloud_services").update(changes)
                   .eq("owner_id", owner_id).eq("service_id", service_id).execute())
@@ -229,7 +230,7 @@ def request_deployment(service_id: str, body: DeploymentCreate, user=Depends(cur
     try:
         result = client.table("hifield_cloud_deployments").insert(payload).execute()
         client.table("hifield_cloud_services").update({
-            "latest_deployment_id": deployment_id, "updated_at": "now()"
+            "latest_deployment_id": deployment_id, "updated_at": datetime.now(timezone.utc).isoformat()
         }).eq("owner_id", owner_id).eq("service_id", service_id).execute()
     except Exception as exc:
         raise HTTPException(502, "Could not record deployment request.") from exc
@@ -301,7 +302,9 @@ def put_environment_variable(service_id: str, body: EnvVarInput, user=Depends(cu
     except Exception as exc:
         raise HTTPException(502, "Could not save the encrypted environment variable.") from exc
     audit_ok = _audit(client, owner_id, "environment.updated", "service", service_id, {"key_name": body.key})
-    return {"environment": (result.data or [{}])[0], "audit_recorded": audit_ok, "value_returned": False}
+    saved = (result.data or [{}])[0]
+    safe_environment = {key: saved.get(key) for key in ("id", "service_id", "key", "is_secret", "created_at", "updated_at") if key in saved}
+    return {"environment": safe_environment, "audit_recorded": audit_ok, "value_returned": False}
 
 
 @router.delete("/services/{service_id}/env/{key_name}")
