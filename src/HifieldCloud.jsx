@@ -39,6 +39,7 @@ export default function HifieldCloud() {
       runtime: service.runtime === "static_assets" ? "Cloudflare Static Assets" : service.runtime === "cloudflare_worker" ? "Cloudflare Worker" : "Container (not provisioned)",
       status: service.status, detail: service.repository_url || "No repository connected",
       branch: service.repository_branch, repo: service.repository_url, url: service.production_url, remote: true,
+      hasDeploymentAdapter: Boolean(service.configuration?.cloudflare_pages_project),
     };
   }
   useEffect(() => { try { localStorage.setItem("hifield-cloud-drafts", JSON.stringify(services.filter(service => String(service.id).startsWith("draft-")))); } catch {} }, [services]);
@@ -58,17 +59,71 @@ export default function HifieldCloud() {
   const [kind, setKind] = useState("web_service");
   const [repo, setRepo] = useState("https://github.com/Haseebriasat7767/Hifield");
   const [branch, setBranch] = useState("main");
+  const [outputDirectory, setOutputDirectory] = useState("dist");
+  const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const visible = useMemo(() => filter === "all" ? services : services.filter(s => s.type === filter), [services, filter]);
 
-  function createDraft(event) {
+  async function reloadServices() {
+    const payload = await cloudApi("/services");
+    setServices([...(payload.services || []).map(mapRemoteService), ...starterServices]);
+  }
+
+  async function requestDeployment(service) {
+    setBusy(true);
+    try {
+      const payload = await cloudApi("/services/" + encodeURIComponent(service.id) + "/deployments", {
+        method: "POST", body: JSON.stringify({ trigger_type: "manual" }),
+      });
+      setNotice(payload.message || "Cloudflare Pages deployment request accepted.");
+      await reloadServices();
+    } catch (error) {
+      setNotice(error.message || "Deployment could not be started.");
+      try { await reloadServices(); } catch {}
+    } finally { setBusy(false); }
+  }
+
+  async function createService(event) {
     event.preventDefault();
     const clean = name.trim();
     if (!clean) return;
-    setServices(current => [{ id: "draft-" + Date.now(), name: clean, type: kind, runtime: kind === "static_site" ? "Cloudflare Static Assets" : "Container", status: "draft", detail: "Deployment adapter not connected", branch, repo }, ...current]);
-    setName("");
-    setShowCreate(false);
-    setNotice("Service draft created in this browser. It has not been deployed.");
+    if (kind !== "static_site") {
+      setServices(current => [{ id: "draft-" + Date.now(), name: clean, type: kind, runtime: "Not provisioned", status: "draft", detail: "This runtime is not connected yet", branch, repo }, ...current]);
+      setName("");
+      setShowCreate(false);
+      setNotice("Draft saved locally. Live deployment is currently enabled for static sites.");
+      return;
+    }
+    if (!/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/?$/.test(repo.trim())) {
+      setNotice("Enter a GitHub repository URL such as https://github.com/owner/repository.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const created = await cloudApi("/services", {
+        method: "POST",
+        body: JSON.stringify({
+          name: clean, service_type: "static_site", runtime: "static_assets",
+          repository_url: repo.trim().replace(/\/$/, ""), repository_branch: branch.trim() || "main",
+          root_directory: "/", build_command: "npm run build", output_directory: outputDirectory.trim() || "dist",
+        }),
+      });
+      const service = created.service;
+      setShowCreate(false);
+      setName("");
+      setNotice("Static site saved. Connecting its GitHub repository to Cloudflare Pages…");
+      try {
+        const deployment = await cloudApi("/services/" + encodeURIComponent(service.service_id) + "/deployments", {
+          method: "POST", body: JSON.stringify({ trigger_type: "manual" }),
+        });
+        setNotice(deployment.message || "GitHub connected. Cloudflare Pages is handling the initial build.");
+      } catch (error) {
+        setNotice("Service saved, but deployment setup is blocked: " + (error.message || "Check Cloudflare configuration."));
+      }
+      await reloadServices();
+    } catch (error) {
+      setNotice(error.message || "Could not create the static site.");
+    } finally { setBusy(false); }
   }
 
   return <section className="cloud-page">
@@ -85,7 +140,7 @@ export default function HifieldCloud() {
     <div className="cloud-stats">
       <div><span>Services</span><b>{services.length}</b><small>Including local drafts</small></div>
       <div><span>Live deployments</span><b>{services.filter(s => s.status === "live").length}</b><small>Verified current hosting</small></div>
-      <div><span>Build pipeline</span><b>Not connected</b><small>Build runner required</small></div>
+      <div><span>Build pipeline</span><b>Cloudflare Pages</b><small>Git-connected isolated builds</small></div>
       <div><span>Runtime capacity</span><b>Limited</b><small>Free-tier adapters only</small></div>
     </div>
 
@@ -93,25 +148,26 @@ export default function HifieldCloud() {
     <div className="cloud-filters">{[["all","All services"],["web_service","Web services"],["static_site","Static sites"],["background_worker","Workers"],["private_service","Private"],["cron_job","Cron"]].map(([id,label])=><button key={id} className={filter===id?"selected":""} onClick={()=>setFilter(id)}>{label}</button>)}</div>
     <div className="cloud-service-list">{visible.map(service => <article className="cloud-service" key={service.id}>
       <div className="cloud-service-icon">{service.type==="static_site"?<Code2 size={19}/>:service.type==="background_worker"?<Activity size={19}/>:service.type==="cron_job"?<Clock3 size={19}/>:<Server size={19}/>}</div>
-      <div className="cloud-service-main"><div className="cloud-service-title"><b>{service.name}</b><span className={"cloud-status "+service.status}>{service.status==="live"?"Live":service.status==="planned"?"Planned":"Draft"}</span></div><p>{service.detail}</p><div className="cloud-service-meta"><span><GitBranch size={12}/>{service.branch}</span><span><Boxes size={12}/>{service.runtime}</span>{service.url&&<a href={service.url} target="_blank" rel="noreferrer">{service.url}<ArrowUpRight size={12}/></a>}</div></div>
-      <div className="cloud-service-actions">{service.remote && service.repo && service.status !== "live" && <button className="cloud-icon-button" title="Request deployment" onClick={()=>requestDeployment(service)}><Rocket size={16}/></button>}<button className="cloud-icon-button" title="Service settings" onClick={()=>setNotice("Service settings are being connected to the control-plane API.")}><Settings2 size={17}/></button></div>
+      <div className="cloud-service-main"><div className="cloud-service-title"><b>{service.name}</b><span className={"cloud-status "+service.status}>{service.status==="live"?"Live":["building","queued","cloning","deploying"].includes(service.status)?"Building":service.status==="failed"?"Failed":service.status==="planned"?"Planned":"Draft"}</span></div><p>{service.detail}</p><div className="cloud-service-meta"><span><GitBranch size={12}/>{service.branch}</span><span><Boxes size={12}/>{service.runtime}</span>{service.url&&<a href={service.url} target="_blank" rel="noreferrer">{service.url}<ArrowUpRight size={12}/></a>}</div></div>
+      <div className="cloud-service-actions">{service.remote && service.repo && !service.hasDeploymentAdapter && <button className="cloud-icon-button" title="Connect repository and deploy" disabled={busy} onClick={()=>requestDeployment(service)}><Rocket size={16}/></button>}<button className="cloud-icon-button" title="Service settings" onClick={()=>setNotice("Service settings are being connected to the control-plane API.")}><Settings2 size={17}/></button></div>
     </article>)}</div>
 
     <div className="cloud-lower-grid">
       <article className="cloud-panel"><div className="cloud-panel-head"><div><div className="cloud-kicker">DEPLOYMENT PIPELINE</div><h3>From Git to production</h3></div><Rocket size={19}/></div><ol className="cloud-steps"><li className="done"><i/>Connect GitHub repository</li><li className="current"><i/>Create build and release jobs</li><li><i/>Provision isolated runtime</li><li><i/>Route traffic and issue TLS</li><li><i/>Stream logs and metrics</li></ol></article>
-      <article className="cloud-panel"><div className="cloud-panel-head"><div><div className="cloud-kicker">PLATFORM COMPONENTS</div><h3>Control plane status</h3></div><Terminal size={19}/></div><div className="cloud-component"><span><HardDrive size={14}/> Metadata & ownership</span><b className="ok">Schema committed</b></div><div className="cloud-component"><span><GitBranch size={14}/> Git integration</span><b>Pending</b></div><div className="cloud-component"><span><Boxes size={14}/> Build runners</span><b>Pending</b></div><div className="cloud-component"><span><Server size={14}/> Runtime adapters</span><b>Partial</b></div><div className="cloud-component"><span><Activity size={14}/> Logs & metrics</span><b>Pending</b></div></article>
+      <article className="cloud-panel"><div className="cloud-panel-head"><div><div className="cloud-kicker">PLATFORM COMPONENTS</div><h3>Control plane status</h3></div><Terminal size={19}/></div><div className="cloud-component"><span><HardDrive size={14}/> Metadata & ownership</span><b className="ok">Schema committed</b></div><div className="cloud-component"><span><GitBranch size={14}/> Git integration</span><b className="ok">Cloudflare Pages connected</b></div><div className="cloud-component"><span><Boxes size={14}/> Build runners</span><b className="ok">Isolated static builds</b></div><div className="cloud-component"><span><Server size={14}/> Runtime adapters</span><b>Partial</b></div><div className="cloud-component"><span><Activity size={14}/> Logs & metrics</span><b>Pending</b></div></article>
     </div>
-    <p className="cloud-disclaimer">The Hifield Cloud API now creates authenticated service records and deployment requests. Deployment requests are recorded as queued only: Git checkout, isolated builds, runtime provisioning, domains and live logs are not yet connected. The existing Hifield Studio site is the only verified live service.</p>
+    <p className="cloud-disclaimer">Static sites use Cloudflare Pages Git integration: Cloudflare checks out the selected repository, builds in its isolated build environment, and redeploys on pushes. The existing Hifield Studio project is verified live. New project creation requires a scoped Cloudflare API token in Supabase secrets. Other runtimes, custom domains, rollback controls and live log streaming are not connected yet.</p>
 
     {notice&&<div className="cloud-notice" role="status">{notice}<button onClick={()=>setNotice("")} aria-label="Dismiss"><X size={14}/></button></div>}
-    {showCreate&&<div className="cloud-modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowCreate(false);}}><form className="cloud-modal" onSubmit={createDraft}>
+    {showCreate&&<div className="cloud-modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowCreate(false);}}><form className="cloud-modal" onSubmit={createService}>
       <div className="cloud-modal-top"><div><div className="cloud-kicker">NEW SERVICE</div><h2>Create a service</h2></div><button type="button" className="cloud-icon-button" onClick={()=>setShowCreate(false)}><X size={18}/></button></div>
       <label>Service name<input required value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. My API"/></label>
       <label>Service type<select value={kind} onChange={e=>setKind(e.target.value)}>{serviceKinds.map(s=><option value={s.id} key={s.id}>{s.label}</option>)}</select></label>
       <label>Git repository URL<input value={repo} onChange={e=>setRepo(e.target.value)} placeholder="https://github.com/owner/repository"/></label>
       <label>Branch<input value={branch} onChange={e=>setBranch(e.target.value||"main")}/></label>
-      <div className="cloud-modal-warning">Creates a service record in the control plane when the API is available. It does not start a build, provision a runtime or create a billable resource.</div>
-      <div className="cloud-modal-actions"><button type="button" className="cloud-secondary" onClick={()=>setShowCreate(false)}>Cancel</button><button type="submit" className="cloud-primary"><Plus size={15}/> Create service</button></div>
+      {kind === "static_site" && <label>Build output directory<input value={outputDirectory} onChange={e=>setOutputDirectory(e.target.value)} placeholder="dist"/></label>}
+      <div className="cloud-modal-warning">{kind === "static_site" ? "Connects this GitHub repository to Cloudflare Pages. Cloudflare runs isolated builds and automatically deploys future pushes. Free-tier limits apply; no paid resources are created." : "This creates a local draft only. Live deployment for this service type is not available yet."}</div>
+      <div className="cloud-modal-actions"><button type="button" className="cloud-secondary" onClick={()=>setShowCreate(false)}>Cancel</button><button type="submit" className="cloud-primary" disabled={busy}><Plus size={15}/>{busy ? "Connecting…" : kind === "static_site" ? "Connect & deploy" : "Create draft"}</button></div>
     </form></div>}
   </section>;
 }
