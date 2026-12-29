@@ -40,7 +40,7 @@ class HifieldCloudApiTests(unittest.TestCase):
         key = base64.urlsafe_b64encode(b"x" * 32).decode().rstrip("=")
         with patch.dict("os.environ", {"HIFIELD_CLOUD_ENCRYPTION_KEY": key}):
             stored = cloud._encrypt_env_value("do-not-store-plaintext", "owner", "service", "TOKEN")
-        self.assertTrue(stored.startswith("\\\\x"))
+        self.assertEqual(stored[:2], chr(92) + "x")
         self.assertNotIn("do-not-store-plaintext", stored)
         raw = bytes.fromhex(stored[2:])
         plaintext = AESGCM(b"x" * 32).decrypt(raw[:12], raw[12:], b"owner:service:TOKEN")
