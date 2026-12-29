@@ -4,7 +4,8 @@ import "./HifieldCloud.css";
 import { supabase } from "./supabaseClient.js";
 
 const serviceKinds = [
-  { id: "web_service", label: "Web service", detail: "HTTP APIs and full-stack applications", icon: Globe2 },
+  { id: "web_service", label: "Web service", detail: "Python/container API — not yet provisioned", icon: Globe2 },
+  { id: "worker", label: "Edge Worker", detail: "Single-file JavaScript Cloudflare Worker", icon: Terminal },
   { id: "static_site", label: "Static site", detail: "Frontend sites and documentation", icon: Code2 },
   { id: "background_worker", label: "Background worker", detail: "Queue consumers and async processing", icon: Activity },
   { id: "private_service", label: "Private service", detail: "Internal APIs without public ingress", icon: Server },
@@ -39,7 +40,7 @@ export default function HifieldCloud() {
       runtime: service.runtime === "static_assets" ? "Cloudflare Static Assets" : service.runtime === "cloudflare_worker" ? "Cloudflare Worker" : "Container (not provisioned)",
       status: service.status, detail: service.repository_url || "No repository connected",
       branch: service.repository_branch, repo: service.repository_url, url: service.production_url, remote: true,
-      hasDeploymentAdapter: Boolean(service.configuration?.cloudflare_pages_project),
+      hasDeploymentAdapter: Boolean(service.configuration?.cloudflare_pages_project || service.configuration?.cloudflare_worker_script),
     };
   }
   useEffect(() => { try { localStorage.setItem("hifield-cloud-drafts", JSON.stringify(services.filter(service => String(service.id).startsWith("draft-")))); } catch {} }, [services]);
@@ -85,6 +86,7 @@ export default function HifieldCloud() {
   const [repo, setRepo] = useState("https://github.com/Haseebriasat7767/Hifield");
   const [branch, setBranch] = useState("main");
   const [outputDirectory, setOutputDirectory] = useState("dist");
+  const [workerEntrypoint, setWorkerEntrypoint] = useState("worker.js");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const visible = useMemo(() => filter === "all" ? services : services.filter(s => s.type === filter), [services, filter]);
@@ -112,7 +114,7 @@ export default function HifieldCloud() {
     event.preventDefault();
     const clean = name.trim();
     if (!clean) return;
-    if (kind !== "static_site") {
+    if (kind === "worker") {\n      if (!/^https:\\/\\/github\\.com\\/[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+\\/?$/.test(repo.trim())) { setNotice("Enter a public GitHub repository URL."); return; }\n      setBusy(true);\n      try {\n        const created = await cloudApi("/services", { method: "POST", body: JSON.stringify({ name: clean, service_type: "worker", runtime: "cloudflare_worker", repository_url: repo.trim().replace(/\\/$/, ""), repository_branch: branch.trim() || "main", root_directory: ".", worker_entrypoint: workerEntrypoint.trim() || "worker.js" }) });\n        const service = created.service;\n        setShowCreate(false); setName("");\n        setNotice("Worker service saved. Starting Cloudflare deployment…");\n        try { const deployed = await cloudApi("/services/" + encodeURIComponent(service.service_id) + "/deployments", { method: "POST", body: JSON.stringify({ trigger_type: "manual" }) }); setNotice(deployed.message || "Worker deployed."); }\n        catch (error) { setNotice("Worker saved, but deployment is blocked: " + (error.message || "Check Workers API token and entrypoint.")); }\n        await reloadServices();\n      } catch (error) { setNotice(error.message || "Could not create Worker service."); }\n      finally { setBusy(false); }\n      return;\n    }\n    if (kind !== "static_site") {
       setBusy(true);
       try {
         const created = await cloudApi("/services", {
@@ -205,7 +207,7 @@ export default function HifieldCloud() {
       <label>Git repository URL<input value={repo} onChange={e=>setRepo(e.target.value)} placeholder="https://github.com/owner/repository"/></label>
       <label>Branch<input value={branch} onChange={e=>setBranch(e.target.value||"main")}/></label>
       {kind === "static_site" && <label>Build output directory<input value={outputDirectory} onChange={e=>setOutputDirectory(e.target.value)} placeholder="dist"/></label>}
-      <div className="cloud-modal-warning">{kind === "static_site" ? "Connects this GitHub repository to Cloudflare Pages. Cloudflare runs isolated builds and automatically deploys future pushes. Free-tier limits apply; no paid resources are created." : "This creates a local draft only. Live deployment for this service type is not available yet."}</div>
+      <div className="cloud-modal-warning">{kind === "static_site" ? "Connects this GitHub repository to Cloudflare Pages. Cloudflare runs isolated builds and automatically deploys future pushes. Free-tier limits apply; no paid resources are created." : kind === "worker" ? "Uploads one JavaScript ES module from a public GitHub repository to Cloudflare Workers. Entry file must export a default fetch handler; npm dependencies/build steps are not supported yet. Requires a Workers Scripts:Edit token." : "This creates a saved service draft only. Container runtime is not enabled; no paid resources are created."}</div>
       <div className="cloud-modal-actions"><button type="button" className="cloud-secondary" onClick={()=>setShowCreate(false)}>Cancel</button><button type="submit" className="cloud-primary" disabled={busy}><Plus size={15}/>{busy ? "Connecting…" : kind === "static_site" ? "Connect & deploy" : "Create draft"}</button></div>
     </form></div>}
   </section>;
