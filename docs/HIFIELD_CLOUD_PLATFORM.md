@@ -37,8 +37,11 @@ Hifield Cloud is a multi-tenant platform control plane for deploying and operati
 - [x] Add tenant-owned service, deployment, environment, domain and log tables.
 - [x] Enable RLS and revoke direct client-role grants; backend-only access.
 - [x] Add foreign-key indexes.
-- [ ] Add authenticated CRUD API and ownership tests.
-- [ ] Add encrypted secret management and audit events.
+- [x] Add authenticated service CRUD/read API and server-side owner checks.
+- [x] Add deployment request/history and log-read API (requests remain queued; no build runner is connected).
+- [x] Add AES-256-GCM encrypted environment-variable write path and metadata-only listing; key configuration is required and the endpoint fails closed without it.
+- [x] Add append-only control-plane audit-event storage and API audit writes.
+- [ ] Connect the dashboard to the authenticated API and configure backend-only Supabase credentials plus the encryption key.
 
 ### Phase 2 — Git and build system
 - [ ] GitHub App/OAuth installation and webhook signature verification.
@@ -66,4 +69,4 @@ Hifield Cloud is a multi-tenant platform control plane for deploying and operati
 
 ## Current release boundary
 
-The Phase 1 schema and dashboard are implemented. They do not yet create a service on Cloudflare or start a build. The next implementation unit is the authenticated control-plane API, followed by safe Git source ingestion and an isolated build runner.
+The schema, dashboard and first authenticated API are in the repository. The API can create and manage service metadata, record deployment requests, read logs/deployment history and store encrypted environment values when the backend encryption key is configured. The dashboard is still using browser-local drafts, the API has not been deployed, and deployment requests remain queued because GitHub ingestion, an isolated build runner and runtime adapters are not connected. The next implementation unit is dashboard/API integration, then signed Git source ingestion and an isolated build runner.
