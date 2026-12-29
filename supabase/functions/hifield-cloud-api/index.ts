@@ -95,6 +95,22 @@ async function cloudflarePagesApi(method: string, path: string, body?: Record<st
   return payload.result;
 }
 
+function safeRelativeDirectory(value: unknown, fallback: string): string {
+  if (typeof value !== "string" || !value.trim()) return fallback;
+  const normalized = value.trim().replace(/^\/+/, "").replace(/\/+$/, "");
+  if (!normalized) return fallback;
+  const segments = normalized.split("/");
+  if (segments.some((segment) => segment === "." || segment === ".." || !/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(segment))) {
+    throw new Error("Build directory must be a safe relative path without dot segments.");
+  }
+  return segments.join("/");
+}
+
+function safeRootDirectory(value: unknown): string {
+  if (typeof value !== "string" || !value.trim() || value.trim() === "/" || value.trim() === ".") return "/";
+  return "/" + safeRelativeDirectory(value, "");
+}
+
 async function githubRepositoryDetails(repositoryUrl: string) {
   const parsed = new URL(repositoryUrl);
   const parts = parsed.pathname.split("/").filter(Boolean);
@@ -126,7 +142,8 @@ async function connectStaticSiteToPages(service: Record<string, any>, deployment
   const git = await githubRepositoryDetails(service.repository_url);
   const projectName = "hf-" + String(service.service_id).slice(0, 16).toLowerCase();
   const branch = String(service.repository_branch || git.defaultBranch || "main");
-  const outputDirectory = String(service.configuration?.output_directory || "dist").replace(/^\/+/, "").replace(/\/+$/, "") || "dist";
+  const outputDirectory = safeRelativeDirectory(service.configuration?.output_directory, "dist");
+  const rootDirectory = safeRootDirectory(service.root_directory);
   const existing = await supabase.from("hifield_cloud_services").select("configuration")
     .eq("owner_id", ownerId).eq("service_id", service.service_id).maybeSingle();
   const priorProject = existing.data?.configuration?.cloudflare_pages_project;
@@ -138,7 +155,7 @@ async function connectStaticSiteToPages(service: Record<string, any>, deployment
     build_config: {
       build_command: String(service.build_command || "npm run build"),
       destination_dir: outputDirectory,
-      root_dir: String(service.root_directory || "/"),
+      root_dir: rootDirectory,
       build_caching: true,
     },
     source: {
