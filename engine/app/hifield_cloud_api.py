@@ -199,7 +199,7 @@ def create_service(body: ServiceCreate, user=Depends(cloud_current_user)):
 
 
 @router.get("/services")
-def list_services(user=Depends(current_user)):
+def list_services(user=Depends(cloud_current_user)):
     owner_id = _owner(user)
     client = _client()
     try:
@@ -211,7 +211,7 @@ def list_services(user=Depends(current_user)):
 
 
 @router.get("/services/{service_id}")
-def get_service(service_id: str, user=Depends(current_user)):
+def get_service(service_id: str, user=Depends(cloud_current_user)):
     owner_id = _owner(user)
     client = _client()
     service = _service(client, owner_id, service_id)
@@ -219,7 +219,7 @@ def get_service(service_id: str, user=Depends(current_user)):
 
 
 @router.patch("/services/{service_id}")
-def update_service(service_id: str, body: ServiceUpdate, user=Depends(current_user)):
+def update_service(service_id: str, body: ServiceUpdate, user=Depends(cloud_current_user)):
     owner_id = _owner(user)
     client = _client()
     _service(client, owner_id, service_id)
@@ -244,7 +244,7 @@ def update_service(service_id: str, body: ServiceUpdate, user=Depends(current_us
 
 
 @router.post("/services/{service_id}/deployments", status_code=202)
-def request_deployment(service_id: str, body: DeploymentCreate, user=Depends(current_user)):
+def request_deployment(service_id: str, body: DeploymentCreate, user=Depends(cloud_current_user)):
     owner_id = _owner(user)
     client = _client()
     service = _service(client, owner_id, service_id)
@@ -273,7 +273,7 @@ def request_deployment(service_id: str, body: DeploymentCreate, user=Depends(cur
 
 
 @router.get("/services/{service_id}/deployments")
-def list_deployments(service_id: str, user=Depends(current_user)):
+def list_deployments(service_id: str, user=Depends(cloud_current_user)):
     owner_id = _owner(user)
     client = _client()
     _service(client, owner_id, service_id)
@@ -287,7 +287,7 @@ def list_deployments(service_id: str, user=Depends(current_user)):
 
 
 @router.get("/services/{service_id}/logs")
-def list_logs(service_id: str, limit: int = 100, user=Depends(current_user)):
+def list_logs(service_id: str, limit: int = 100, user=Depends(cloud_current_user)):
     owner_id = _owner(user)
     client = _client()
     _service(client, owner_id, service_id)
@@ -302,7 +302,7 @@ def list_logs(service_id: str, limit: int = 100, user=Depends(current_user)):
 
 
 @router.get("/services/{service_id}/env")
-def list_environment_keys(service_id: str, user=Depends(current_user)):
+def list_environment_keys(service_id: str, user=Depends(cloud_current_user)):
     owner_id = _owner(user)
     client = _client()
     _service(client, owner_id, service_id)
@@ -315,7 +315,7 @@ def list_environment_keys(service_id: str, user=Depends(current_user)):
 
 
 @router.put("/services/{service_id}/env")
-def put_environment_variable(service_id: str, body: EnvVarInput, user=Depends(current_user)):
+def put_environment_variable(service_id: str, body: EnvVarInput, user=Depends(cloud_current_user)):
     owner_id = _owner(user)
     if not ENV_KEY.fullmatch(body.key):
         raise HTTPException(422, "Environment-variable name is invalid.")
@@ -337,7 +337,7 @@ def put_environment_variable(service_id: str, body: EnvVarInput, user=Depends(cu
 
 
 @router.delete("/services/{service_id}/env/{key_name}")
-def delete_environment_variable(service_id: str, key_name: str, user=Depends(current_user)):
+def delete_environment_variable(service_id: str, key_name: str, user=Depends(cloud_current_user)):
     owner_id = _owner(user)
     if not ENV_KEY.fullmatch(key_name):
         raise HTTPException(422, "Environment-variable name is invalid.")
