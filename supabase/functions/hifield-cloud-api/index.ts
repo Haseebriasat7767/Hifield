@@ -135,6 +135,39 @@ async function githubRepositoryDetails(repositoryUrl: string) {
   };
 }
 
+async function refreshPagesServiceStatus(service: Record<string, any>, ownerId: string) {
+  const projectName = service.configuration?.cloudflare_pages_project;
+  if (!projectName || !Deno.env.get("HIFIELD_CLOUD_CF_API_TOKEN")) return service;
+  try {
+    const remote = await cloudflarePagesApi("GET", "/accounts/" + cloudflareAccountId + "/pages/projects/" + projectName + "/deployments?per_page=10");
+    const latest = Array.isArray(remote) ? remote[0] : null;
+    if (!latest) return service;
+    const stage = latest.latest_stage || {};
+    const status = stage.status === "success" && stage.name === "deploy" ? "live"
+      : stage.status === "failure" || stage.status === "failed" ? "failed" : "building";
+    const { data: recent } = await supabase.from("hifield_cloud_deployments").select("deployment_id")
+      .eq("owner_id", ownerId).eq("service_id", service.service_id).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (recent?.deployment_id) {
+      await supabase.from("hifield_cloud_deployments").update({
+        status,
+        artifact_ref: latest.id || null,
+        preview_url: latest.url || null,
+        commit_sha: latest.deployment_trigger?.metadata?.commit_hash || null,
+        commit_message: latest.deployment_trigger?.metadata?.commit_message || null,
+        finished_at: status === "live" || status === "failed" ? (latest.modified_on || new Date().toISOString()) : null,
+      }).eq("owner_id", ownerId).eq("deployment_id", recent.deployment_id);
+    }
+    const productionUrl = service.production_url || ("https://" + projectName + ".pages.dev");
+    await supabase.from("hifield_cloud_services").update({
+      status, production_url: productionUrl, updated_at: new Date().toISOString(),
+    }).eq("owner_id", ownerId).eq("service_id", service.service_id);
+    return { ...service, status, production_url: productionUrl };
+  } catch (error) {
+    console.warn("Cloudflare Pages status refresh failed:", error);
+    return service;
+  }
+}
+
 async function connectStaticSiteToPages(service: Record<string, any>, deploymentId: string, ownerId: string) {
   const token = Deno.env.get("HIFIELD_CLOUD_CF_API_TOKEN") ?? "";
   if (!token) throw new Error("Add HIFIELD_CLOUD_CF_API_TOKEN to Supabase Edge Function secrets before connecting a repository.");
@@ -248,7 +281,8 @@ Deno.serve(async (req: Request) => {
       const { data, error } = await supabase.from("hifield_cloud_services").select("*")
         .eq("owner_id", ownerId).order("created_at", { ascending: false }).limit(100);
       if (error) throw error;
-      return reply({ services: data ?? [] }, 200, origin);
+      const services = await Promise.all((data ?? []).map((service: Record<string, any>) => refreshPagesServiceStatus(service, ownerId)));
+      return reply({ services }, 200, origin);
     }
 
     if (req.method === "POST" && parts.length === 1 && parts[0] === "services") {
