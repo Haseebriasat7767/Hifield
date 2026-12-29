@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from .platform_services import router as platform_router, init_platform, record_usage_event, current_user, account_media_url_owned
 from .commercial_research import router as commercial_router, init_commercial
+from .hifield_cloud_api import router as hifield_cloud_router
 from .video_adapters import submit_kling_omni_repair
 from .schemas import StoryPackageRequest, StudioTaskRequest, GenerationResult, ImageGenerationRequest
 from .media import generate_image, MediaProviderError
@@ -54,6 +55,7 @@ app.mount("/media", StaticFiles(directory=str(MEDIA_PATH)), name="media")
 app.include_router(platform_router)
 
 app.include_router(commercial_router)
+app.include_router(hifield_cloud_router)
 
 
 _RATE_BUCKETS = defaultdict(deque)
