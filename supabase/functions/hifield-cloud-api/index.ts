@@ -105,7 +105,7 @@ async function githubRepositoryDetails(repositoryUrl: string) {
     headers: { Accept: "application/vnd.github+json", "User-Agent": "Hifield-Cloud" },
   });
   if (!response.ok) {
-    if (response.status === 404) throw new Error("GitHub repository metadata is not publicly readable. Private repositories need to be enabled in the Cloudflare GitHub App installation first.");
+    if (response.status === 404) throw new Error("This first static-site adapter supports public GitHub repositories only. Private-repository authorization and metadata lookup are not implemented yet.");
     throw new Error("GitHub repository lookup failed (" + response.status + ").");
   }
   const data = await response.json();
