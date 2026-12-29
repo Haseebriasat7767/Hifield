@@ -45,12 +45,37 @@ export default function HifieldCloud() {
   useEffect(() => { try { localStorage.setItem("hifield-cloud-drafts", JSON.stringify(services.filter(service => String(service.id).startsWith("draft-")))); } catch {} }, [services]);
   useEffect(() => {
     let active = true;
-    cloudApi("/services").then(payload => {
-      if (!active) return;
-      const drafts = services.filter(service => String(service.id).startsWith("draft-"));
-      setServices([...(payload.services || []).map(mapRemoteService), ...drafts, ...starterServices]);
-      setApiStatus("connected");
-    }).catch(() => { if (active) setApiStatus("offline"); });
+    (async () => {
+      try {
+        let payload = await cloudApi("/services");
+        // Migrate older browser-only drafts into the authenticated control plane once.
+        const localDrafts = (() => { try { return JSON.parse(localStorage.getItem("hifield-cloud-drafts") || "[]"); } catch { return []; } })();
+        const knownNames = new Set((payload.services || []).map(service => String(service.name || "").toLowerCase()));
+        for (const draft of localDrafts) {
+          if (!draft?.name || knownNames.has(String(draft.name).toLowerCase())) continue;
+          const serviceType = serviceKinds.some(item => item.id === draft.type) ? draft.type : "web_service";
+          const created = await cloudApi("/services", {
+            method: "POST",
+            body: JSON.stringify({
+              name: draft.name, service_type: serviceType, runtime: "container",
+              repository_url: draft.repo || null, repository_branch: draft.branch || "main",
+              root_directory: ".", build_command: "pip install -r engine/requirements.txt",
+              start_command: "python engine/scripts/run_api_and_worker.py", region: "auto",
+            }),
+          });
+          if (created.service) {
+            knownNames.add(String(created.service.name).toLowerCase());
+            payload.services = [...(payload.services || []), created.service];
+          }
+        }
+        localStorage.removeItem("hifield-cloud-drafts");
+        if (!active) return;
+        setServices([...(payload.services || []).map(mapRemoteService), ...starterServices]);
+        setApiStatus("connected");
+      } catch {
+        if (active) setApiStatus("offline");
+      }
+    })();
     return () => { active = false; };
   }, []);
   const [filter, setFilter] = useState("all");
@@ -88,10 +113,24 @@ export default function HifieldCloud() {
     const clean = name.trim();
     if (!clean) return;
     if (kind !== "static_site") {
-      setServices(current => [{ id: "draft-" + Date.now(), name: clean, type: kind, runtime: "Not provisioned", status: "draft", detail: "This runtime is not connected yet", branch, repo }, ...current]);
-      setName("");
-      setShowCreate(false);
-      setNotice("Draft saved locally. Live deployment is currently enabled for static sites.");
+      setBusy(true);
+      try {
+        const created = await cloudApi("/services", {
+          method: "POST",
+          body: JSON.stringify({
+            name: clean, service_type: kind, runtime: "container",
+            repository_url: repo.trim() || null, repository_branch: branch.trim() || "main",
+            root_directory: ".", build_command: "pip install -r engine/requirements.txt",
+            start_command: "python engine/scripts/run_api_and_worker.py", region: "auto",
+          }),
+        });
+        setServices(current => [mapRemoteService(created.service), ...current.filter(item => item.name !== clean)]);
+        setName("");
+        setShowCreate(false);
+        setNotice("Service saved to Hifield Cloud. Container deployment is not enabled yet, so it remains a persistent draft; no paid resources were created.");
+      } catch (error) {
+        setNotice(error.message || "Could not save the service to Hifield Cloud.");
+      } finally { setBusy(false); }
       return;
     }
     if (!/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/?$/.test(repo.trim())) {
