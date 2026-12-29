@@ -86,7 +86,7 @@ export default function HifieldCloud() {
   const [repo, setRepo] = useState("https://github.com/Haseebriasat7767/Hifield");
   const [branch, setBranch] = useState("main");
   const [outputDirectory, setOutputDirectory] = useState("dist");
-  const [workerEntrypoint, setWorkerEntrypoint] = useState("worker.js");
+  const [workerEntrypoint, setWorkerEntrypoint] = useState("examples/cloudflare-worker/worker.js");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const visible = useMemo(() => filter === "all" ? services : services.filter(s => s.type === filter), [services, filter]);
