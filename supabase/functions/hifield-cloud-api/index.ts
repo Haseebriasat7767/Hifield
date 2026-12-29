@@ -308,8 +308,23 @@ Deno.serve(async (req: Request) => {
         plan: "free", status: "draft",
         configuration: { output_directory: typeof body.output_directory === "string" && /^[A-Za-z0-9._/-]{1,120}$/.test(body.output_directory) ? body.output_directory : "dist" },
       };
+      // Make service creation idempotent: browser retries and local-draft migration
+      // must return the existing owner-scoped service instead of failing on the unique name.
+      const { data: existingService, error: lookupError } = await supabase.from("hifield_cloud_services")
+        .select("*").eq("owner_id", ownerId).eq("name", payload.name).maybeSingle();
+      if (lookupError) throw lookupError;
+      if (existingService) {
+        return reply({ service: existingService, already_exists: true, runtime_state: "not_deployed" }, 200, origin);
+      }
       const { data, error } = await supabase.from("hifield_cloud_services").insert(payload).select("*").single();
-      if (error) throw error;
+      if (error) {
+        if (error.code === "23505") {
+          const { data: racedService } = await supabase.from("hifield_cloud_services")
+            .select("*").eq("owner_id", ownerId).eq("name", payload.name).maybeSingle();
+          if (racedService) return reply({ service: racedService, already_exists: true, runtime_state: "not_deployed" }, 200, origin);
+        }
+        throw error;
+      }
       const auditRecorded = await audit(ownerId, "service.created", "service", serviceId);
       return reply({ service: data, audit_recorded: auditRecorded, runtime_state: "not_deployed" }, 201, origin);
     }
