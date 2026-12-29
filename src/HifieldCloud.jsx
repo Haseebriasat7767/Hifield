@@ -20,7 +20,7 @@ const starterServices = [
 export default function HifieldCloud() {
   const [services, setServices] = useState(() => { try { return [...JSON.parse(localStorage.getItem("hifield-cloud-drafts") || "[]"), ...starterServices]; } catch { return starterServices; } });
   const [apiStatus, setApiStatus] = useState("connecting");
-  const apiBase = (import.meta.env.VITE_HIFIELD_CLOUD_API_URL || "https://zslnvvoknonuxavsbvsc.supabase.co/functions/v1/hifield-cloud-api").replace(/\\/$/, "");
+  const apiBase = import.meta.env.VITE_HIFIELD_CLOUD_API_URL || "https://zslnvvoknonuxavsbvsc.supabase.co/functions/v1/hifield-cloud-api";
   async function cloudApi(path, options = {}) {
     const { data: { session } } = await supabase.auth.getSession();
     if (!session?.access_token) throw new Error("Sign in to manage Hifield Cloud services.");
