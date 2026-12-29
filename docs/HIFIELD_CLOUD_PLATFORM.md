@@ -38,10 +38,13 @@ Hifield Cloud is a multi-tenant platform control plane for deploying and operati
 - [x] Enable RLS and revoke direct client-role grants; backend-only access.
 - [x] Add foreign-key indexes.
 - [x] Add authenticated service CRUD/read API and server-side owner checks.
+- [x] Deploy `hifield-cloud-api` as a Supabase Edge Function with gateway JWT verification enabled.
+- [x] Connect the Hifield Cloud dashboard to the Edge Function for service listing/creation and queued deployment requests.
 - [x] Add deployment request/history and log-read API (requests remain queued; no build runner is connected).
 - [x] Add AES-256-GCM encrypted environment-variable write path and metadata-only listing; key configuration is required and the endpoint fails closed without it.
 - [x] Add append-only control-plane audit-event storage and API audit writes.
-- [ ] Connect the dashboard to the authenticated API and configure backend-only Supabase credentials plus the encryption key.
+- [ ] Configure `HIFIELD_CLOUD_ENCRYPTION_KEY` in Supabase Edge Function secrets; until then, environment-variable writes intentionally fail closed.
+- [ ] Verify the dashboard build and Cloudflare Pages release, then perform an authenticated live API smoke test.
 
 ### Phase 2 — Git and build system
 - [ ] GitHub App/OAuth installation and webhook signature verification.
@@ -69,4 +72,4 @@ Hifield Cloud is a multi-tenant platform control plane for deploying and operati
 
 ## Current release boundary
 
-The schema, dashboard and first authenticated API are in the repository. The API validates the Supabase Auth access token used by the Studio login, applies owner filters to every service query, creates and manages service metadata, records deployment requests, reads logs/deployment history and stores AES-256-GCM-encrypted environment values when the backend encryption key is configured. The dashboard is still using browser-local drafts, the API has not been deployed, and deployment requests remain queued because GitHub ingestion, an isolated build runner and runtime adapters are not connected. The next implementation unit is dashboard/API integration, then signed Git source ingestion and an isolated build runner.
+The schema, dashboard and authenticated API are in the repository. The `hifield-cloud-api` Supabase Edge Function is deployed with JWT verification enabled. It validates the Supabase Auth identity, applies owner filters, creates and manages service metadata, records deployment requests, reads logs/deployment history and stores AES-256-GCM-encrypted environment values when the encryption key is configured. The dashboard now calls this API for service listing/creation and deployment requests. Environment-variable writes remain disabled until `HIFIELD_CLOUD_ENCRYPTION_KEY` is added to function secrets. Deployment requests remain queued because GitHub ingestion, an isolated build runner and runtime adapters are not connected; the frontend Pages release and authenticated live smoke test still need verification. The next implementation unit is dashboard/API integration, then signed Git source ingestion and an isolated build runner.
