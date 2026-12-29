@@ -114,7 +114,24 @@ export default function HifieldCloud() {
     event.preventDefault();
     const clean = name.trim();
     if (!clean) return;
-    if (kind === "worker") {\n      if (!/^https:\\/\\/github\\.com\\/[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+\\/?$/.test(repo.trim())) { setNotice("Enter a public GitHub repository URL."); return; }\n      setBusy(true);\n      try {\n        const created = await cloudApi("/services", { method: "POST", body: JSON.stringify({ name: clean, service_type: "worker", runtime: "cloudflare_worker", repository_url: repo.trim().replace(/\\/$/, ""), repository_branch: branch.trim() || "main", root_directory: ".", worker_entrypoint: workerEntrypoint.trim() || "worker.js" }) });\n        const service = created.service;\n        setShowCreate(false); setName("");\n        setNotice("Worker service saved. Starting Cloudflare deployment…");\n        try { const deployed = await cloudApi("/services/" + encodeURIComponent(service.service_id) + "/deployments", { method: "POST", body: JSON.stringify({ trigger_type: "manual" }) }); setNotice(deployed.message || "Worker deployed."); }\n        catch (error) { setNotice("Worker saved, but deployment is blocked: " + (error.message || "Check Workers API token and entrypoint.")); }\n        await reloadServices();\n      } catch (error) { setNotice(error.message || "Could not create Worker service."); }\n      finally { setBusy(false); }\n      return;\n    }\n    if (kind !== "static_site") {
+    if (kind === "worker") {
+      if (!/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/?$/.test(repo.trim())) { setNotice("Enter a public GitHub repository URL."); return; }
+      setBusy(true);
+      try {
+        const created = await cloudApi("/services", { method: "POST", body: JSON.stringify({ name: clean, service_type: "worker", runtime: "cloudflare_worker", repository_url: repo.trim().replace(/\/$/, ""), repository_branch: branch.trim() || "main", root_directory: ".", worker_entrypoint: workerEntrypoint.trim() || "worker.js" }) });
+        const service = created.service;
+        setShowCreate(false); setName("");
+        setNotice("Worker service saved. Starting Cloudflare deployment…");
+        try {
+          const deployed = await cloudApi("/services/" + encodeURIComponent(service.service_id) + "/deployments", { method: "POST", body: JSON.stringify({ trigger_type: "manual" }) });
+          setNotice(deployed.message || "Worker deployed.");
+        } catch (error) { setNotice("Worker saved, but deployment is blocked: " + (error.message || "Check Workers API token and entrypoint.")); }
+        await reloadServices();
+      } catch (error) { setNotice(error.message || "Could not create Worker service."); }
+      finally { setBusy(false); }
+      return;
+    }
+    if (kind !== "static_site") {
       setBusy(true);
       try {
         const created = await cloudApi("/services", {
