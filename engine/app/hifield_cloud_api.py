@@ -13,10 +13,9 @@ from datetime import datetime, timezone
 from typing import Literal
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from .platform_services import current_user
 from .supabase_storage import get_supabase_client
 
 router = APIRouter(prefix="/api/v1/cloud", tags=["hifield-cloud"])
@@ -64,6 +63,36 @@ def _client():
         return get_supabase_client()
     except Exception as exc:
         raise HTTPException(503, "Hifield Cloud database is not configured.") from exc
+
+
+
+
+def cloud_current_user(authorization: str | None = Header(default=None)) -> dict:
+    """Validate the Supabase Auth JWT used by the Hifield Studio frontend."""
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Authentication required.")
+    token = authorization[7:].strip()
+    if not token or len(token) > 8192:
+        raise HTTPException(401, "Invalid access token.")
+    client = _client()
+    try:
+        response = client.auth.get_user(token)
+        auth_user = getattr(response, "user", None)
+        if auth_user is None and isinstance(response, dict):
+            auth_user = response.get("user")
+        user_id = getattr(auth_user, "id", None)
+        if user_id is None and isinstance(auth_user, dict):
+            user_id = auth_user.get("id")
+        email = getattr(auth_user, "email", None)
+        if email is None and isinstance(auth_user, dict):
+            email = auth_user.get("email")
+        if not user_id:
+            raise ValueError("Supabase Auth returned no user.")
+        return {"id": str(user_id), "email": email or ""}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(401, "Invalid or expired Supabase access token.") from exc
 
 
 def _owner(user: dict) -> str:
@@ -143,7 +172,7 @@ def _encrypt_env_value(value: str, owner_id: str, service_id: str, key_name: str
 
 
 @router.post("/services", status_code=201)
-def create_service(body: ServiceCreate, user=Depends(current_user)):
+def create_service(body: ServiceCreate, user=Depends(cloud_current_user)):
     owner_id = _owner(user)
     client = _client()
     repository_url = _validate_repository_url(body.repository_url)
