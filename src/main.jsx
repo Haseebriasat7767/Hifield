@@ -58,7 +58,7 @@ const navGroups = [
 ];
 
 function App() {
-  const [active, setActive] = useState("Overview");
+  const [active, setActive] = useState(() => new URLSearchParams(window.location.search).get("view") === "cloud" ? "Hifield Cloud" : "Overview");
   const [projects, setProjects] = useState(() => { try { return JSON.parse(localStorage.getItem("hifield-projects")) || initialProjects; } catch { return initialProjects; } });
   const [activeProjectId, setActiveProjectId] = useState(() => localStorage.getItem("hifield-active-project") || "");
   const [workspaceReady, setWorkspaceReady] = useState(false);
