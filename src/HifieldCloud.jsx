@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Activity, ArrowUpRight, Boxes, CircleDot, Clock3, Cloud, Code2, GitBranch, Globe2, HardDrive, Plus, Rocket, Server, Settings2, Terminal, X } from "lucide-react";
 import "./HifieldCloud.css";
+import { supabase } from "./supabaseClient.js";
 
 const serviceKinds = [
   { id: "web_service", label: "Web service", detail: "HTTP APIs and full-stack applications", icon: Globe2 },
@@ -18,7 +19,39 @@ const starterServices = [
 
 export default function HifieldCloud() {
   const [services, setServices] = useState(() => { try { return [...JSON.parse(localStorage.getItem("hifield-cloud-drafts") || "[]"), ...starterServices]; } catch { return starterServices; } });
+  const [apiStatus, setApiStatus] = useState("connecting");
+  const apiBase = (import.meta.env.VITE_HIFIELD_CLOUD_API_URL || "https://zslnvvoknonuxavsbvsc.supabase.co/functions/v1/hifield-cloud-api").replace(/\\/$/, "");
+  async function cloudApi(path, options = {}) {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) throw new Error("Sign in to manage Hifield Cloud services.");
+    const headers = new Headers(options.headers || {});
+    headers.set("Authorization", "Bearer " + session.access_token);
+    headers.set("apikey", supabase.supabaseKey);
+    if (options.body) headers.set("Content-Type", "application/json");
+    const response = await fetch(apiBase + path, { ...options, headers });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || payload.detail || "Hifield Cloud API request failed (" + response.status + ").");
+    return payload;
+  }
+  function mapRemoteService(service) {
+    return {
+      id: service.service_id, name: service.name, type: service.service_type,
+      runtime: service.runtime === "static_assets" ? "Cloudflare Static Assets" : service.runtime === "cloudflare_worker" ? "Cloudflare Worker" : "Container (not provisioned)",
+      status: service.status, detail: service.repository_url || "No repository connected",
+      branch: service.repository_branch, repo: service.repository_url, url: service.production_url, remote: true,
+    };
+  }
   useEffect(() => { try { localStorage.setItem("hifield-cloud-drafts", JSON.stringify(services.filter(service => String(service.id).startsWith("draft-")))); } catch {} }, [services]);
+  useEffect(() => {
+    let active = true;
+    cloudApi("/services").then(payload => {
+      if (!active) return;
+      const drafts = services.filter(service => String(service.id).startsWith("draft-"));
+      setServices([...(payload.services || []).map(mapRemoteService), ...drafts, ...starterServices]);
+      setApiStatus("connected");
+    }).catch(() => { if (active) setApiStatus("offline"); });
+    return () => { active = false; };
+  }, []);
   const [filter, setFilter] = useState("all");
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState("");
@@ -44,7 +77,7 @@ export default function HifieldCloud() {
         <div className="cloud-kicker"><Cloud size={14}/> HIFIELD PLATFORM</div>
         <h1>Hifield <span>Cloud</span></h1>
         <p>Build, deploy and operate your applications from one control plane.</p>
-        <div className="cloud-hero-actions"><button className="cloud-primary" onClick={() => setShowCreate(true)}><Plus size={16}/> New service</button><span className="cloud-region"><CircleDot size={11}/> Free-first infrastructure</span></div>
+        <div className="cloud-hero-actions"><button className="cloud-primary" onClick={() => setShowCreate(true)}><Plus size={16}/> New service</button><span className="cloud-region"><CircleDot size={11}/> Free-first infrastructure</span><span className={"cloud-region cloud-api-state " + apiStatus}>{apiStatus === "connected" ? "Cloud API connected" : apiStatus === "connecting" ? "Connecting API…" : "API unavailable"}</span></div>
       </div>
       <div className="cloud-hero-art"><div className="cloud-orbit orbit-one"/><div className="cloud-orbit orbit-two"/><div className="cloud-core"><Cloud size={34}/></div><span className="orbit-label label-a">BUILD</span><span className="orbit-label label-b">DEPLOY</span><span className="orbit-label label-c">OBSERVE</span></div>
     </div>
@@ -61,24 +94,24 @@ export default function HifieldCloud() {
     <div className="cloud-service-list">{visible.map(service => <article className="cloud-service" key={service.id}>
       <div className="cloud-service-icon">{service.type==="static_site"?<Code2 size={19}/>:service.type==="background_worker"?<Activity size={19}/>:service.type==="cron_job"?<Clock3 size={19}/>:<Server size={19}/>}</div>
       <div className="cloud-service-main"><div className="cloud-service-title"><b>{service.name}</b><span className={"cloud-status "+service.status}>{service.status==="live"?"Live":service.status==="planned"?"Planned":"Draft"}</span></div><p>{service.detail}</p><div className="cloud-service-meta"><span><GitBranch size={12}/>{service.branch}</span><span><Boxes size={12}/>{service.runtime}</span>{service.url&&<a href={service.url} target="_blank" rel="noreferrer">{service.url}<ArrowUpRight size={12}/></a>}</div></div>
-      <button className="cloud-icon-button" title="Service settings" onClick={()=>setNotice("Service settings become available when the deployment API is connected.")}><Settings2 size={17}/></button>
+      <div className="cloud-service-actions">{service.remote && service.repo && service.status !== "live" && <button className="cloud-icon-button" title="Request deployment" onClick={()=>requestDeployment(service)}><Rocket size={16}/></button>}<button className="cloud-icon-button" title="Service settings" onClick={()=>setNotice("Service settings are being connected to the control-plane API.")}><Settings2 size={17}/></button></div>
     </article>)}</div>
 
     <div className="cloud-lower-grid">
       <article className="cloud-panel"><div className="cloud-panel-head"><div><div className="cloud-kicker">DEPLOYMENT PIPELINE</div><h3>From Git to production</h3></div><Rocket size={19}/></div><ol className="cloud-steps"><li className="done"><i/>Connect GitHub repository</li><li className="current"><i/>Create build and release jobs</li><li><i/>Provision isolated runtime</li><li><i/>Route traffic and issue TLS</li><li><i/>Stream logs and metrics</li></ol></article>
       <article className="cloud-panel"><div className="cloud-panel-head"><div><div className="cloud-kicker">PLATFORM COMPONENTS</div><h3>Control plane status</h3></div><Terminal size={19}/></div><div className="cloud-component"><span><HardDrive size={14}/> Metadata & ownership</span><b className="ok">Schema committed</b></div><div className="cloud-component"><span><GitBranch size={14}/> Git integration</span><b>Pending</b></div><div className="cloud-component"><span><Boxes size={14}/> Build runners</span><b>Pending</b></div><div className="cloud-component"><span><Server size={14}/> Runtime adapters</span><b>Partial</b></div><div className="cloud-component"><span><Activity size={14}/> Logs & metrics</span><b>Pending</b></div></article>
     </div>
-    <p className="cloud-disclaimer">This is the first control-plane interface. Only the existing Hifield Studio site is currently live. New service entries are browser-local drafts; Git builds, runtime provisioning, domains, logs and deployment execution are not yet connected.</p>
+    <p className="cloud-disclaimer">The Hifield Cloud API now creates authenticated service records and deployment requests. Deployment requests are recorded as queued only: Git checkout, isolated builds, runtime provisioning, domains and live logs are not yet connected. The existing Hifield Studio site is the only verified live service.</p>
 
     {notice&&<div className="cloud-notice" role="status">{notice}<button onClick={()=>setNotice("")} aria-label="Dismiss"><X size={14}/></button></div>}
     {showCreate&&<div className="cloud-modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setShowCreate(false);}}><form className="cloud-modal" onSubmit={createDraft}>
-      <div className="cloud-modal-top"><div><div className="cloud-kicker">NEW SERVICE</div><h2>Create a service draft</h2></div><button type="button" className="cloud-icon-button" onClick={()=>setShowCreate(false)}><X size={18}/></button></div>
+      <div className="cloud-modal-top"><div><div className="cloud-kicker">NEW SERVICE</div><h2>Create a service</h2></div><button type="button" className="cloud-icon-button" onClick={()=>setShowCreate(false)}><X size={18}/></button></div>
       <label>Service name<input required value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. My API"/></label>
       <label>Service type<select value={kind} onChange={e=>setKind(e.target.value)}>{serviceKinds.map(s=><option value={s.id} key={s.id}>{s.label}</option>)}</select></label>
       <label>Git repository URL<input value={repo} onChange={e=>setRepo(e.target.value)} placeholder="https://github.com/owner/repository"/></label>
       <label>Branch<input value={branch} onChange={e=>setBranch(e.target.value||"main")}/></label>
-      <div className="cloud-modal-warning">This saves a local draft only. It does not trigger a build, create a cloud resource or incur a charge.</div>
-      <div className="cloud-modal-actions"><button type="button" className="cloud-secondary" onClick={()=>setShowCreate(false)}>Cancel</button><button type="submit" className="cloud-primary"><Plus size={15}/> Save draft</button></div>
+      <div className="cloud-modal-warning">Creates a service record in the control plane when the API is available. It does not start a build, provision a runtime or create a billable resource.</div>
+      <div className="cloud-modal-actions"><button type="button" className="cloud-secondary" onClick={()=>setShowCreate(false)}>Cancel</button><button type="submit" className="cloud-primary"><Plus size={15}/> Create service</button></div>
     </form></div>}
   </section>;
 }
