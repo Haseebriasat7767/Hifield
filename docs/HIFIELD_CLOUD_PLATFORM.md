@@ -19,7 +19,7 @@ Hifield Cloud is a multi-tenant platform control plane for deploying and operati
    - JavaScript/TypeScript edge services: Workers for Platforms dispatch namespaces.
    - Container services: a separately provisioned container runtime adapter. Cloudflare Containers APIs are an option to evaluate; availability, account eligibility and pricing must be verified before activation.
 4. **Operations plane:** deployment event stream, structured logs, health probes, metrics, alerts, quotas and cleanup.
-5. **Secrets:** service environment values are stored only as authenticated ciphertext. Encryption/decryption keys live in backend secret storage; never in the browser, database plaintext, or Git.
+5. **Secrets:** service environment values are stored only as AES-256-GCM authenticated ciphertext. Set `HIFIELD_CLOUD_ENCRYPTION_KEY` as a URL-safe base64 encoding of exactly 32 random bytes in the backend secret store. The key is never placed in the browser, database plaintext, or Git. The API fails closed if it is absent or invalid.
 
 ## Free-first constraints
 
@@ -69,4 +69,4 @@ Hifield Cloud is a multi-tenant platform control plane for deploying and operati
 
 ## Current release boundary
 
-The schema, dashboard and first authenticated API are in the repository. The API can create and manage service metadata, record deployment requests, read logs/deployment history and store encrypted environment values when the backend encryption key is configured. The dashboard is still using browser-local drafts, the API has not been deployed, and deployment requests remain queued because GitHub ingestion, an isolated build runner and runtime adapters are not connected. The next implementation unit is dashboard/API integration, then signed Git source ingestion and an isolated build runner.
+The schema, dashboard and first authenticated API are in the repository. The API validates the Supabase Auth access token used by the Studio login, applies owner filters to every service query, creates and manages service metadata, records deployment requests, reads logs/deployment history and stores AES-256-GCM-encrypted environment values when the backend encryption key is configured. The dashboard is still using browser-local drafts, the API has not been deployed, and deployment requests remain queued because GitHub ingestion, an isolated build runner and runtime adapters are not connected. The next implementation unit is dashboard/API integration, then signed Git source ingestion and an isolated build runner.
